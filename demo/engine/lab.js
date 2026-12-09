@@ -620,13 +620,23 @@ async function main() {
 	async function lockCamera() {
 
 		// 取证相机钉在基准姿态上。顿帧仍由 hitfeel 写给 Director，这里只停震屏。
-		hitfeel.lockCamera = true;
-		hitfeel.apply( camera, stage.cameraBase );
-		director.beforeRender();
-		const drawn = pipe.render();
-		if ( drawn && typeof drawn.then === 'function' ) await drawn;
-		if ( typeof director._waitGpu === 'function' ) await director._waitGpu();
-		return { frame: director.steps, t: director.time };
+		// 与 stepFrames 一样占住 stepping，主循环在这次渲染结束前不抢管线。
+		state.stepping = true;
+		try {
+
+			hitfeel.lockCamera = true;
+			hitfeel.apply( camera, stage.cameraBase );
+			director.beforeRender();
+			const drawn = pipe.render();
+			if ( drawn && typeof drawn.then === 'function' ) await drawn;
+			if ( typeof director._waitGpu === 'function' ) await director._waitGpu();
+			return { frame: director.steps, t: director.time };
+
+		} finally {
+
+			state.stepping = false;
+
+		}
 
 	}
 
@@ -653,8 +663,10 @@ async function main() {
 
 		},
 		step: ( n = 1 ) => stepFrames( n ),
+		measureEnd: () => ( typeof demo.measureDissipation === 'function' ? demo.measureDissipation() : null ),
+		casts: () => ( typeof demo.casts === 'function' ? demo.casts() : null ),
 		hitTime: demo.hitTime ?? null,
-		endTime: demo.endTime ?? demoUsed.cycle
+		endTime: Object.prototype.hasOwnProperty.call( demo, 'endTime' ) ? demo.endTime : demoUsed.cycle
 	};
 	window.__lab = {
 		ready: true,

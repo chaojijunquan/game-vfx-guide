@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 from contact_sheet import (
-    assert_outside_repo, classify_capture, frame_phases, frame_steps, js_round,
-    output_is_inside_repo, phase_counts, strip_indices,
+    assert_outside_repo, classify_capture, frame_phases, frame_steps, is_gpu_environment,
+    js_round, output_is_inside_repo, peak_index, phase_counts, strip_indices,
 )
 from _harness import EnvError
 
@@ -93,6 +93,23 @@ class FrameStepsTest(unittest.TestCase):
         self.assertEqual(classify_capture("D2", None, {**ok, "demo": "D1", "cam": None}), "mismatch")
         self.assertEqual(classify_capture("D1", "nope", ok), "param")
         self.assertEqual(classify_capture("ZZ", None, {"demo": "D1", "cam": None, "demoKnown": False, "camKnown": True}), "param")
+
+    def test_peak_without_hit_scans_every_frame(self):
+        phases = frame_phases(None, 20)
+        bright = [0.0] * 20
+        bright[1] = 0.4
+        self.assertEqual(peak_index(phases, bright), 1)
+        self.assertNotIn(1, strip_indices(phases))
+        hit = frame_phases(1.0, 20)
+        bright_hit = [0.0] * 20
+        bright_hit[0] = 0.9
+        bright_hit[4] = 0.2
+        self.assertEqual(peak_index(hit, bright_hit), 4)
+
+    def test_gpu_environment_is_adapter_or_context_only(self):
+        self.assertTrue(is_gpu_environment("THREE.WebGPUBackend: Unable to create WebGPU adapter."))
+        self.assertTrue(is_gpu_environment("Failed to create WebGL context"))
+        self.assertFalse(is_gpu_environment("WebGL shader compile failed: gpu program link error"))
 
 
 if __name__ == "__main__":

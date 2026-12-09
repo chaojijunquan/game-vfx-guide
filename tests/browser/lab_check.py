@@ -288,10 +288,17 @@ def run(args) -> dict:
             lab.open(DET_QS + fq(primary) + "&r=2")
             b = lab.capture("detB")
             c = lab.compare("detA", "detB")
-            golden = a.get("backend") != "WebGPU" or (a["hash"] == "6af8da4d" and abs(float(a["brightPct"]) - 1.6547) < 5e-5)
-            ok = a["hash"] == b["hash"] and c.get("maxAbsDiff") == 0 and golden
-            results.append(check("3-determinism", ok, method, backend=a["backend"], hashA=a["hash"], hashB=b["hash"],
-                                 brightPct=a.get("brightPct"), goldenHash="6af8da4d", goldenBrightPct=1.6547, compare=c))
+            match = a["hash"] == b["hash"] and c.get("maxAbsDiff") == 0
+            results.append(check("3-determinism", match, method, backend=a["backend"], hashA=a["hash"], hashB=b["hash"],
+                                 brightPct=a.get("brightPct"), compare=c))
+            if a.get("backend") == "WebGPU":
+                golden_ok = a["hash"] == "6af8da4d" and abs(float(a["brightPct"]) - 1.6547) < 5e-5
+                results.append(check("3-determinism-golden", golden_ok, method, backend=a["backend"],
+                                     hashA=a["hash"], brightPct=a.get("brightPct"),
+                                     goldenHash="6af8da4d", goldenBrightPct=1.6547))
+            else:
+                results.append(check("3-determinism-golden", None, method, backend=a.get("backend"),
+                                     reason="主后端不是 WebGPU，跳过基准哈希 6af8da4d 与 t=1.2 高亮 1.6547% 的对照"))
         if primary:
             guarded("3-determinism", det)
 
@@ -450,32 +457,81 @@ def run(args) -> dict:
                 import io
                 from PIL import Image
                 from _metrics import expand_bbox, frame_metrics
-                base_qs = "fx=D1&seed=1&paused=1&hud=0&meter=off&tier=high" + fq(primary)
+                base_qs = "fx=D1&seed=1&paused=1&hud=0&meter=off&tier=high&bg=scene&cam=shoulder" + fq(primary)
+
+                def patch_shift(a, b, x, y, size=36, radius=8):
+                    w, h = a.size
+                    if x < radius or y < radius or x + size + radius > w or y + size + radius > h:
+                        return 0
+                    src = a.crop((x, y, x + size, y + size)).tobytes()
+                    best_at = (0, 0)
+                    best = None
+                    for dy in range(-radius, radius + 1):
+                        for dx in range(-radius, radius + 1):
+                            samp = b.crop((x + dx, y + dy, x + dx + size, y + dy + size)).tobytes()
+                            sad = 0
+                            for p, q in zip(src, samp):
+                                sad += abs(p - q)
+                            if best is None or sad < best:
+                                best = sad
+                                best_at = (dx, dy)
+                    return max(abs(best_at[0]), abs(best_at[1]))
+
+                def bg_shift(a, b):
+                    w, h = b.size
+                    spots = ((20, 20), (w - 64, 20), (20, h - 64), (w - 64, h - 64))
+                    return max(patch_shift(a, b, x, y) for x, y in spots)
+
+                def edges(p, q):
+                    return max(max(abs(a - b) for a, b in zip(p, q)), 0)
+
+                lab.open(base_qs)
+                found = page.evaluate("""async () => {
+                  const base = __lab.cameraBase;
+                  const cam = __lab.director.camera;
+                  const hit = Math.round(__vfx.hitTime * 60);
+                  let best = -1, bestStep = hit;
+                  for (let s = hit; s <= hit + 12; s++) {
+                    await __vfx.step(s - __lab.director.steps);
+                    const off = Math.hypot(cam.position.x - base.x, cam.position.y - base.y, cam.position.z - base.z);
+                    if (off > best) { best = off; bestStep = __lab.director.steps; }
+                  }
+                  return { bestStep, best };
+                }""")
 
                 def crop(extra, lock):
                     lab.open(base_qs + extra)
                     baseline = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
-                    info = page.evaluate("""async (lock) => {
-                      const n = Math.round(__vfx.hitTime * 60) + 5;
-                      await __vfx.step(n);
-                      if (lock) await __vfx.lockCamera();
-                      return n;
-                    }""", lock)
+                    info = page.evaluate("""async (arg) => {
+                      await __vfx.step(arg.step - __lab.director.steps);
+                      if (arg.lock) await __vfx.lockCamera();
+                      const base = __lab.cameraBase, cam = __lab.director.camera;
+                      return {
+                        step: __lab.director.steps,
+                        off: Math.hypot(cam.position.x - base.x, cam.position.y - base.y, cam.position.z - base.z)
+                      };
+                    }""", {"step": found["bestStep"], "lock": lock})
                     frame = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
                     m = frame_metrics(frame, baseline, baseline)
                     b = m["bbox"] if m["bbox"] else (-1, 0, -1, 0)
                     raw = (b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1) if b[2] >= b[0] else (0, 0, frame.size[0], frame.size[1])
                     box = expand_bbox(b[0], b[1], b[2], b[3], frame.size[0], frame.size[1])
                     errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
-                    return raw, box, info, errs
+                    return raw, box, info, errs, bg_shift(baseline, frame)
 
-                shaken = crop("", True)
+                free = crop("", False)
+                locked = crop("", True)
                 still = crop("&evidence=1", False)
-                delta = max(max(abs(a - b) for a, b in zip(shaken[0], still[0])), max(abs(a - b) for a, b in zip(shaken[1], still[1])))
-                errs = shaken[3] + still[3]
-                ok = delta <= 4 and not errs
-                results.append(check("8-shake-crop", ok, method, delta=delta, rawOn=list(shaken[0]), rawOff=list(still[0]),
-                                      shakeOn=list(shaken[1]), shakeOff=list(still[1]), step=shaken[2], console=errs))
+                delta = max(edges(locked[0], still[0]), edges(locked[1], still[1]))
+                free_delta = max(edges(free[0], still[0]), edges(free[1], still[1]))
+                errs = free[3] + locked[3] + still[3]
+                # 不钉相机时，裁框要明显变大，或背景块的位移要大于钉住之后。两边一样大的块匹配不算。
+                seen = free_delta > 4 or free[4] > locked[4]
+                ok = delta <= 4 and seen and found["best"] > 0.004 and not errs
+                results.append(check("8-shake-crop", ok, method, delta=delta, freeDelta=free_delta, seen=seen,
+                                      camOff=round(found["best"], 5), step=found["bestStep"],
+                                      rawLock=list(locked[0]), rawStill=list(still[0]), rawFree=list(free[0]),
+                                      shiftFree=free[4], shiftLock=locked[4], console=errs))
             guarded("8-shake-crop", shake_crop)
 
         # D1 接触表（不是检查项，只导出图给人看）

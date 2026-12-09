@@ -139,6 +139,39 @@ class MetricsTest(unittest.TestCase):
         self.assertLessEqual(y + h, 540)
         self.assertEqual(w * 9, h * 16)
 
+    def test_expand_bbox_grows_twenty_percent(self):
+        # 240×135 已是 16:9，且离画面边缘够远，外扩只乘 1.2。
+        x, y, w, h = M.expand_bbox(200, 150, 439, 284, 960, 540)
+        self.assertEqual((w, h), (288, 162))
+        self.assertEqual(w * 9, h * 16)
+        self.assertAlmostEqual(x + w / 2, (200 + 439) / 2, delta=1)
+        self.assertAlmostEqual(y + h / 2, (150 + 284) / 2, delta=1)
+        self.assertGreaterEqual(x, 0)
+        self.assertLessEqual(x + w, 960)
+
+    def test_expand_bbox_clamps_at_the_edge(self):
+        x, y, w, h = M.expand_bbox(0, 200, 239, 334, 960, 540)
+        self.assertEqual(x, 0)
+        self.assertEqual((w, h), (288, 162))
+        self.assertGreaterEqual(y, 0)
+        self.assertLessEqual(y + h, 540)
+        self.assertLessEqual(x + w, 960)
+
+    def test_body_bbox_keeps_the_hot_core(self):
+        base = _solid(32, 32, (0, 0, 0))
+        cur = _solid(32, 32, (30, 0, 0))
+        px = cur.load()
+        for y in range(12, 20):
+            for x in range(12, 20):
+                px[x, y] = (255, 255, 255)
+        m = M.frame_metrics(cur, base, base)
+        self.assertEqual(m["bbox"], (0, 0, 31, 31))
+        box = m["body_bbox"]
+        self.assertGreaterEqual(box[0], 12)
+        self.assertGreaterEqual(box[1], 12)
+        self.assertLessEqual(box[2], 19)
+        self.assertLessEqual(box[3], 19)
+
 
 if __name__ == "__main__":
     unittest.main()

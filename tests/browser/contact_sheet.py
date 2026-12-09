@@ -46,7 +46,7 @@ FILES = {
 }
 
 CAMS = ("action", "wuxia", "far", "iso", "fps", "shoulder", "side", "top")
-_GPU_MARKERS = ("webgpu", "webgl", "adapter", "gpu")
+CROP_WIDE = 0.60
 
 
 def js_round(x: float) -> int:
@@ -161,6 +161,29 @@ def strip_indices(phases: list[str]) -> list[int]:
     return out
 
 
+def peak_index(phases: list[str], bright: list[float]) -> int:
+    """有命中窗时在冲击条里挑最亮帧。没有命中时间时扫描全部帧，不限于冲击条那 8 帧。"""
+    if any(name == "impact" for name in phases):
+        pool = [i for i, name in enumerate(phases) if name == "impact"]
+    else:
+        pool = list(range(len(bright)))
+    if not pool:
+        return 0
+    return max(pool, key=lambda i: (bright[i], -i))
+
+
+def is_gpu_environment(text: str) -> bool:
+    """只有拿不到适配器或建上下文失败才算环境问题。报文里带 gpu / webgl 不够。"""
+    low = text.lower()
+    if "unable to create webgpu adapter" in low:
+        return True
+    if "unable to create webgl" in low or "failed to create webgl" in low:
+        return True
+    names_api = "webgl" in low or "webgpu" in low
+    failed = "fail" in low or "unable" in low or "could not" in low
+    return names_api and "context" in low and failed
+
+
 def classify_capture(requested_demo: str, requested_cam: str | None, actual: dict) -> str:
     """ok：请求与页面一致。param：未知示范或机位（退出码 2）。mismatch：回退后不一致（退出码 1）。"""
     if requested_cam is not None and requested_cam not in CAMS:
@@ -239,10 +262,11 @@ def _row(images: list[Image.Image], cell: tuple[int, int] = CELL) -> Image.Image
     return _grid(images, len(images) or 1, cell)
 
 
-def _union(metrics: list[dict]) -> tuple[int, int, int, int]:
+def _union(metrics: list[dict], key: str = "bbox", indices: list[int] | None = None) -> tuple[int, int, int, int]:
     minx, miny, maxx, maxy = 10 ** 9, 10 ** 9, -1, -1
-    for m in metrics:
-        b = m.get("bbox")
+    chosen = metrics if indices is None else [metrics[i] for i in indices]
+    for m in chosen:
+        b = m.get(key)
         if not b:
             continue
         minx = min(minx, b[0])
@@ -250,6 +274,14 @@ def _union(metrics: list[dict]) -> tuple[int, int, int, int]:
         maxx = max(maxx, b[2])
         maxy = max(maxy, b[3])
     return minx, miny, maxx, maxy
+
+
+def crop_ratio(box: tuple[int, int, int, int], w: int = FRAME_W, h: int = FRAME_H) -> float:
+    return (box[2] * box[3]) / (w * h) if w and h else 1.0
+
+
+def crop_is_wide(box: tuple[int, int, int, int], w: int = FRAME_W, h: int = FRAME_H) -> bool:
+    return crop_ratio(box, w, h) > CROP_WIDE
 
 
 def _qs(fx: str, seed: int, bg: str, cam: str | None, extra: str = "") -> str:
@@ -315,8 +347,7 @@ def _force_canvas(page) -> None:
 
 
 def _gpu_environment(text: str) -> bool:
-    low = text.lower()
-    return any(k in low for k in _GPU_MARKERS)
+    return is_gpu_environment(text)
 
 
 def _page_errors(console) -> None:
@@ -377,9 +408,48 @@ def _public_metrics(m: dict) -> dict:
     )}
 
 
+def _probe_devices(page) -> None:
+    """两种上下文都建不起来才是环境问题。只有 WebGPU 没有时，实验室会退回 WebGL。"""
+    page.goto("about:blank", wait_until="load")
+    info = page.evaluate("""async () => {
+      const out = { webgpu: false, webgl: false, detail: '' };
+      if (navigator.gpu && navigator.gpu.requestAdapter) {
+        try { out.webgpu = !!(await navigator.gpu.requestAdapter()); }
+        catch (e) { out.detail = String(e && e.message || e); }
+      }
+      if (!out.webgpu) out.detail = out.detail || 'Unable to create WebGPU adapter';
+      try {
+        const c = document.createElement('canvas');
+        out.webgl = !!(c.getContext('webgl2') || c.getContext('webgl'));
+        if (!out.webgl) out.detail += '; Unable to create WebGL context';
+      } catch (e) {
+        out.webgl = false;
+        out.detail = String(e && e.message || e);
+      }
+      return out;
+    }""")
+    if not info["webgpu"] and not info["webgl"]:
+        raise EnvError(info.get("detail") or "Unable to create WebGPU adapter")
+
+
+def _read_dissipation(page) -> dict | None:
+    return page.evaluate("() => (window.__vfx.measureEnd ? window.__vfx.measureEnd() : null)")
+
+
 def _capture_frames(page, base, qs, console, fx: str, cam: str | None) -> tuple[dict, Image.Image, list[Image.Image], list[int], list[str]]:
     origin = _open(page, base, qs, console)
     _require_actual(origin, fx, cam)
+    measured = _read_dissipation(page)
+    end_step = None
+    if measured:
+        if measured.get("timeout") or measured.get("active") != 0:
+            raise SheetError(f"dissipation end not reached: {measured}")
+        if measured.get("casts") != 1:
+            raise SheetError(f"casts at dissipation want 1, got {measured.get('casts')}")
+        origin = _open(page, base, qs, console)
+        _require_actual(origin, fx, cam)
+        origin["endTime"] = measured["time"]
+        end_step = measured["steps"]
     baseline = _shoot(page)
     th, te = origin["hitTime"], origin["endTime"]
     steps = frame_steps(th, te, 20)
@@ -391,6 +461,16 @@ def _capture_frames(page, base, qs, console, fx: str, cam: str | None) -> tuple[
     for step in steps:
         current = _step_to(page, step, current)
         frames.append(_shoot(page))
+    if end_step is not None:
+        tail = page.evaluate("""(endStep) => {
+          const d = __lab.director;
+          while (d.steps < endStep) d.step();
+          const at = d.kernel.activeCount;
+          d.step();
+          return { at, after: d.kernel.activeCount, casts: __vfx.casts() };
+        }""", end_step)
+        if tail["at"] != 0 or tail["after"] != 0 or tail["casts"] != 1:
+            raise SheetError(f"residual after last frame: {tail}")
     _page_errors(console)
     return origin, baseline, frames, steps, phases
 
@@ -399,11 +479,13 @@ def _write_group(page, base, console, dest: Path, fx: str, seed: int, bg: str, c
     assert_outside_repo(dest)
     origin, baseline, frames, steps, phases = _capture_frames(page, base, _qs(fx, seed, bg, cam), console, fx, cam)
     metrics = _metrics_of(frames, baseline)
-    box = expand_bbox(*_union(metrics), FRAME_W, FRAME_H)
     impact = strip_indices(phases)
     if len(impact) != 8:
         raise SheetError(f"impact strip wants 8 frames, got {len(impact)}")
-    peak_i = max(impact, key=lambda i: (metrics[i]["bright_ratio"], -i))
+    body_pool = impact if any(name == "impact" for name in phases) else list(range(len(metrics)))
+    box = expand_bbox(*_union(metrics, "body_bbox", body_pool), FRAME_W, FRAME_H)
+    wide = crop_is_wide(box)
+    peak_i = peak_index(phases, [m["bright_ratio"] for m in metrics])
     peak_step = steps[peak_i]
 
     frames_dir = dest / "frames"
@@ -447,6 +529,8 @@ def _write_group(page, base, console, dest: Path, fx: str, seed: int, bg: str, c
         "peakStep": peak_step,
         "impactIndices": impact,
         "crop": list(box),
+        "cropRatio": _q(crop_ratio(box)),
+        "crop_wide": wide,
         "crowdSteps": crowd_steps,
         "frames": [
             {
@@ -489,6 +573,15 @@ def _check_group(dest: Path) -> list[str]:
     steps = [f.get("step") for f in frames]
     if steps != sorted(steps) or len(set(steps)) != len(steps):
         problems.append(f"steps not strictly increasing: {steps}")
+    crop = manifest.get("crop") or []
+    if len(crop) != 4:
+        problems.append("missing crop")
+    else:
+        ratio = crop_ratio((crop[0], crop[1], crop[2], crop[3]))
+        if manifest.get("crop_wide") is not (ratio > CROP_WIDE):
+            problems.append(f"crop_wide {manifest.get('crop_wide')} ratio {ratio}")
+        if manifest.get("demo") == "D1" and ratio > CROP_WIDE:
+            problems.append(f"D1 impact crop ratio {ratio}")
     for i, frame in enumerate(frames):
         rel = frame.get("file")
         if not rel or not (dest / rel).is_file():
@@ -533,6 +626,7 @@ def run(args) -> dict:
         ctx = browser.new_context(viewport={"width": 1400, "height": 900}, device_scale_factor=1)
         page = ctx.new_page()
         console = ConsoleLog(page)
+        _probe_devices(page)
         try:
             for seed, bg, cam in groups:
                 dest = out / f"seed{seed}-{bg}-{cam or 'default'}"
@@ -546,6 +640,8 @@ def run(args) -> dict:
                     "peakStep": manifest["peakStep"],
                     "bright_ratio": peak["bright_ratio"],
                     "near_white_ratio": peak["near_white_ratio"],
+                    "cropRatio": manifest.get("cropRatio"),
+                    "crop_wide": manifest.get("crop_wide"),
                 })
             if args.self_check:
                 for seed, bg, cam in groups:

@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import math
+
 from PIL import Image
 
 # 与 meters.js PROBE_CONSTANTS / vfx_probe.py PROBE_DEFAULTS 同名同值。
@@ -15,6 +17,8 @@ BRIGHT_SAT_MIN = 0.65
 
 # 暂定，首批特效出图后校准
 EFFECT_CHANNEL_DELTA = 24
+# 裁框用的特效本体：效果像素里差值最高的这一比例。照亮的地面在直方图低段，不进框。
+BODY_KEEP = 0.02
 # 暂定，首批特效出图后校准
 NEAR_WHITE_MIN = 243
 
@@ -143,6 +147,7 @@ def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.I
     sum_lum = 0.0
     prev_sum = 0.0
     minx, miny, maxx, maxy = w, h, -1, -1
+    hist = [0] * 256
     stride = w * 3
     delta = EFFECT_CHANNEL_DELTA
     white = NEAR_WHITE_MIN
@@ -153,8 +158,14 @@ def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.I
             r, g, b = cur[i], cur[i + 1], cur[i + 2]
             sum_lum += rel_lum8(r, g, b)
             prev_sum += rel_lum8(prev[i], prev[i + 1], prev[i + 2])
-            if (abs(r - base[i]) > delta or abs(g - base[i + 1]) > delta or abs(b - base[i + 2]) > delta):
+            dch = abs(r - base[i])
+            if abs(g - base[i + 1]) > dch:
+                dch = abs(g - base[i + 1])
+            if abs(b - base[i + 2]) > dch:
+                dch = abs(b - base[i + 2])
+            if dch > delta:
                 effect += 1
+                hist[dch] += 1
                 if x < minx:
                     minx = x
                 if y < miny:
@@ -167,6 +178,36 @@ def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.I
                     bright += 1
                 if r >= white and g >= white and b >= white:
                     near += 1
+    body_minx, body_miny, body_maxx, body_maxy = w, h, -1, -1
+    if effect:
+        need = max(1, math.ceil(effect * BODY_KEEP))
+        acc = 0
+        thr = 255
+        for v in range(255, -1, -1):
+            acc += hist[v]
+            if acc >= need:
+                thr = v
+                break
+        for y in range(h):
+            row = y * stride
+            for x in range(w):
+                i = row + x * 3
+                dch = abs(cur[i] - base[i])
+                dg = abs(cur[i + 1] - base[i + 1])
+                db = abs(cur[i + 2] - base[i + 2])
+                if dg > dch:
+                    dch = dg
+                if db > dch:
+                    dch = db
+                if dch >= thr:
+                    if x < body_minx:
+                        body_minx = x
+                    if y < body_miny:
+                        body_miny = y
+                    if x > body_maxx:
+                        body_maxx = x
+                    if y > body_maxy:
+                        body_maxy = y
     mean_lum = sum_lum / total if total else 0.0
     prev_mean = prev_sum / total if total else 0.0
     prev_blocks = _block_means(prev, w, h)
@@ -183,6 +224,7 @@ def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.I
         "delta_rel_lum": mean_lum - prev_mean,
         "blocks_brighter_ratio": brighter / len(cur_blocks) if cur_blocks else 0.0,
         "bbox": None if maxx < 0 else (minx, miny, maxx, maxy),
+        "body_bbox": None if body_maxx < 0 else (body_minx, body_miny, body_maxx, body_maxy),
     }
 
 

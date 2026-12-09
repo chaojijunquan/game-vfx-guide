@@ -24,7 +24,13 @@ export const D1 = {
 		director.register( impactDef() );
 		director.register( scorchDef() );
 		director.register( embersDef() );
-		const cast = ( d, from, to ) => d.spawn( 'fireball', { from, to, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
+		let casts = 0;
+		const cast = ( d, from, to ) => {
+
+			casts += 1;
+			d.spawn( 'fireball', { from, to, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
+
+		};
 		let nextAt = 0;
 		let next = slots ? slots.map( ( s ) => s.delay ) : null;
 		// 不传 slots 时与原来逐字同一条路径（确定性哈希不能变）
@@ -45,6 +51,7 @@ export const D1 = {
 
 			if ( d.time + 1e-9 >= nextAt ) {
 
+				casts += 1;
 				d.spawn( 'fireball', { from: stage.casterHand, to: stage.targetPoint, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
 				nextAt = Infinity;
 
@@ -54,6 +61,7 @@ export const D1 = {
 
 			if ( d.time + 1e-9 >= nextAt ) {
 
+				casts += 1;
 				d.spawn( 'fireball', { from: stage.casterHand, to: stage.targetPoint, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
 				nextAt += D1.cycle;
 
@@ -67,13 +75,34 @@ export const D1 = {
 			reset() {
 
 				nextAt = 0;
+				casts = 0;
 				if ( slots ) next = slots.map( ( s ) => s.delay );
 
 			},
 			// 本次飞行的命中时刻（秒，相对本轮开始），预算 JSON 的 start_ms 用
 			hitTime,
-			// 焦痕是最长的一层（命中后 2.6 s）。接触表的 Te 用这个，不拿循环周期当结束
-			endTime: hitTime + 2.6,
+			// 不用 hitTime+2.6：顿帧把 ambient 时钟放到 0.05，理论时长会早于焦痕真正消失。
+			endTime: null,
+			measureDissipation() {
+
+				const limit = director.steps + 60 * 30;
+				let saw = false;
+				while ( director.steps < limit ) {
+
+					director.step();
+					const n = director.kernel.activeCount;
+					if ( n > 0 ) saw = true;
+					if ( saw && n === 0 ) return { time: director.time, steps: director.steps, casts, active: 0, timeout: false };
+
+				}
+				return { time: director.time, steps: director.steps, casts, active: director.kernel.activeCount, timeout: true };
+
+			},
+			casts() {
+
+				return casts;
+
+			},
 			spawnAt( { origin, target } ) {
 
 				director.spawn( 'fireball', { from: origin, to: target, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
