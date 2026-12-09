@@ -1,0 +1,18 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.gd text eol=lf
+*.cs text eol=lf
+*.png binary
+*.gif binary
+*.mjs text eol=lf
+*.json text eol=lf
+*.glsl text eol=lf
+*.jpg binary
+*.webp binary
+*.glb binary
+*.ktx2 binary
