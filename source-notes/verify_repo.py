@@ -163,10 +163,15 @@ def check_code_sync() -> None:
 
 def check_markdown_links() -> None:
     link_re = re.compile(r'(?:!\[[^\]]*\]\(|\[[^\]]*\]\(|src="|srcset=")([^)"\s#]+)')
+    # 围栏代码块（``` 或 ~~~）与行内代码里的 [x](y) 只是示例文本，不算链接
+    fence_re = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$", re.S | re.M)
+    inline_code_re = re.compile(r"(`+)[^`\n]*?\1")
     for md in iter_files():
         if md.suffix.lower() != ".md":
             continue
         txt = md.read_text(encoding="utf-8")
+        txt = fence_re.sub("", txt)
+        txt = inline_code_re.sub("", txt)
         for target in link_re.findall(txt):
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
