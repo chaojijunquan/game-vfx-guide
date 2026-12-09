@@ -3,24 +3,26 @@
 //
 // 层（各自独立的混合模式与时间曲线，错峰起止；时间相对命中时刻，秒）：
 //   光源      加法照明   起势 20 ms、保持 30 ms、0.28 s 衰减；放在命中点朝施法者一侧 1.0 m、强度 12，免得把贴脸的目标照成白板
-//   星芒      加法       0–0.135 s，最先最短最亮，过闪光限流（减闪封顶 0.15）
+//   星芒      加法       0–0.135 s，最先最短最亮，过闪光限流（减闪封顶 0.15）；芒尖橙、芒身黄，只有正中白热（L02）
 //   热核      加法 TSL   0–0.18 s：半径 ≤ 0.42 m 的白热小核（不是盖住目标的大球），偏在来向一侧；轮廓从第一帧起就被噪声啃碎
 //   光晕      加法       0.03 s 起势、0.38 s 内退，只铺一层暖光（low 档没有 bloom 时加强）
 //   火球团    预乘       一次爆发 12 颗（G6 L05）：朝「来向 + 上方」的半球冲出 → 头 12% 寿命刹住 → 膨胀上浮；
 //                        每颗按「年龄 + 离团心远近」查七色标：团心白热 → 黄 → 橙 → 红 → 煤烟壳（C12 fireBillowBurst）
 //   次级小爆  预乘       同一个系统的不等距爆点表：晚 0.06–0.34 s 的 5 次小爆，各 2 颗，落在主爆周围（位置取实例随机流）
-//   火花      加法拉伸   一次爆发 30 颗（L07）：初速 6–22 m/s、真阻尼 4 /s、重力 9；顿帧期间冻结（sparks 层）
+//   放射火花线 加法 TSL  冲击那一下的 8 道暖色尖刺（一个网格）：两头收尖、长短粗细不一、0.1–0.22 s，尖端不超出火团；顿帧期间停住
+//   火星针    加法拉伸   一次爆发 14 颗（L07）：初速 4–15 m/s、真阻尼 4 /s、重力 9，橙黄起步、出生时透明；顿帧期间冻结（sparks 层）
 //   碎块      预乘       一次爆发 16 块（L09）：抛物线，落地即灭并扑一小团尘（onFloor → 尘烟系统）
-//   尘环      预乘       晚 0.07 s 的 14 团灰褐尘（L11 色）：贴着地面从命中点正下方向四周推开、刹住、往上翻（不贴地时在爆点处）
+//   尘环      预乘       晚 0.07 s 的 18 团尘（L11 色）：贴着地面从命中点正下方向四周推开、刹住、越滚越大；按场景环境光上色，头半程被火照成暖褐
 //   地面环    加法 TSL   3 道（L06），逐道晚 70 ms，半径 outExpo，噪声侵蚀 0.15 → 0.85 把环啃碎；只在离地 < 1.7 m 时出
 //   扭曲波    扰动       0–0.4 s 的圆环冲击波（L14）；只在接法 c 且管线开了 distortion 时画，low 档关
 //   焦痕 / 余烬  另 spawn（M15 / EmbersInstance）
-// 粒子合计（high，力量 1）：12 + 10 + 30 + 16 + 14 + 落地扑尘 ≤ 4 = 86。超过 N1「每次命中 ≤ 60」是因为这是爆炸档（G6 §8.1 D1 = S4，
-// L07 爆炸 50–200 颗），不是普通命中；普通命中要守 60 的另写轻档。
+// 粒子合计（high，力量 1）：12 + 10 + 14 + 16 + 18 + 落地扑尘 ≤ 4 = 74。超过 N1「每次命中 ≤ 60」是因为这是爆炸档（G6 §8.1 D1 = S4），
+// 不是普通命中；普通命中要守 60 的另写轻档。
 import {
-	Mesh, PlaneGeometry, SphereGeometry, Sprite, MeshBasicNodeMaterial, SpriteNodeMaterial, AdditiveBlending, Vector3, Quaternion
+	Mesh, PlaneGeometry, SphereGeometry, BufferGeometry, BufferAttribute, Sprite, MeshBasicNodeMaterial, SpriteNodeMaterial, AdditiveBlending, DoubleSide,
+	Vector3, Quaternion
 } from 'three/webgpu';
-import { uniform, uv, float, color, texture, smoothstep, positionLocal, vec3, mix } from 'three/tsl';
+import { uniform, uv, float, color, texture, attribute, smoothstep, positionLocal, vec3, mix } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
 import { radialTexture, puffTexture, starTexture } from '../textures.js';
 import { envelope, EASE } from '../envelope.js';
@@ -34,6 +36,7 @@ const clamp01 = ( x ) => Math.min( 1, Math.max( 0, x ) );
 const FIRE = PALETTE.fire;
 const UP = new Vector3( 0, 1, 0 );
 const AXIS_Z = new Vector3( 0, 0, 1 );
+const ZERO_DT = Object.freeze( { h: 0, core: 0, sparks: 0, ambient: 0 } );
 
 /** 各层时间曲线（envelope.js）。改节奏只改这里。星芒 / 光晕 / 尘烟的时长取 G6 §3.2 N1 时间表（星芒 135–220 ms、光晕 300–450、尘烟晚 60–80）。 */
 export const IMPACT_LAYERS = Object.freeze( {
@@ -45,13 +48,15 @@ export const IMPACT_LAYERS = Object.freeze( {
 } );
 
 /** 星芒（暂定）：size 米；tilt 把四芒转成斜十字 —— 正十字的横芒埋在火团里，只剩一道竖线露在外面（ART-D1 第 3 版看到的）。 */
-export const IMPACT_STAR = Object.freeze( { size: 1.1, tilt: 0.62 } );
+export const IMPACT_STAR = Object.freeze( { size: 1.1, tilt: 0.62, hdr: 2.4 } );
+/** 星芒色标（G6 L02：中心 core → 边缘 main）：按贴图亮度取色，芒尖橙、芒身黄、只有正中是白热 —— 冲击帧带暖色，不是一朵纯白（第 6 版评审）。 */
+export const STAR_RAMP = Object.freeze( [ [ 0, FIRE.deep ], [ 0.22, FIRE.main ], [ 0.6, FIRE.hi ], [ 1, FIRE.core ] ] );
 
 /**
  * 热核（暂定，ART-D1 看图定）：半径 r0 → r0 + grow（outExpo，growTime 秒内）再慢涨 drift；back / lift 是相对命中点往来向、往上的偏移（米）。
- * hdr 取 G6 L05 色标顶端的 3.4。
+ * hdr 取 G6 L05 色标顶端的 3.4；heatMax 是热度上限（< 1：最热处是暖黄白）。
  */
-export const IMPACT_BLAST = Object.freeze( { r0: 0.14, grow: 0.2, growTime: 0.08, drift: 0.08, back: 0.3, lift: 0.04, hdr: 3.4, gain: 0.65, erodeStart: 0.05 } );
+export const IMPACT_BLAST = Object.freeze( { r0: 0.14, grow: 0.2, growTime: 0.08, drift: 0.08, back: 0.3, lift: 0.04, hdr: 3.4, gain: 0.65, heatMax: 0.88, erodeStart: 0.05 } );
 
 /** 瞬时光源（暂定）：P2b 是强度 22、离命中点 0.7 m，贴脸的目标被照成一块白板；收到 12、挪到 1.0 m。 */
 export const IMPACT_LIGHT = Object.freeze( { intensity: 12, back: 1.0, distance: 6 } );
@@ -68,11 +73,30 @@ export const IMPACT_BILLOWS = Object.freeze( { count: 12, aimBack: 0.85, aimUp: 
  */
 export const IMPACT_SECONDARY = Object.freeze( { table: [ [ 0.06, 2 ], [ 0.12, 2 ], [ 0.18, 2 ], [ 0.26, 2 ], [ 0.34, 2 ] ], size: 0.62, near: 0.5, far: 1.0 } );
 
-/** 火花（G6 L07）：初速 6–22 m/s、阻尼 1.8–6.5（取 4）、重力 6–12（取 9）、常规寿命 0.3–0.75 s、长 = 速度 × 0.025–0.045 s（取 0.028）；宽 14–24 mm（暂定：再宽过了 bloom 就是一把白刺）。 */
-export const IMPACT_SPARKS = Object.freeze( { count: 30, speed: [ 6, 22 ], damp: 4, gravity: 9, life: [ 0.3, 0.75 ], width: [ 0.014, 0.024 ], stretch: 0.028 } );
-/** 火花色标与 HDR（G6 L07）：core → hi@30% → main@65% → accent；HDR 3 → 1.5。 */
-export const SPARK_RAMP = Object.freeze( [ [ 0, FIRE.core ], [ 0.3, FIRE.hi ], [ 0.65, FIRE.main ], [ 1, FIRE.accent ] ] );
-export const SPARK_HDR = Object.freeze( [ [ 0, 3 ], [ 1, 1.5 ] ] );
+/**
+ * 火星针（G6 L07 的常规档）：从火团里甩出来、急停、往下掉的细针。第 6 版评审：原来 30 根从白热起步、等宽等长，冲击后头几帧是一把
+ * 纯白的放射线，伸出火团一倍半 —— 放射的那一下改交给下面的「放射火花线」，这里只留 14 根小的：初速 4–15 m/s（max / min ≥ 3，
+ * §3.0 第 8 条）、阻尼 4、重力 9、寿命 0.3–0.75 s、长 = 速度 × 0.025 s（L07 下限）、宽 12–30 mm；出生时透明（前 fadeIn 寿命淡入），
+ * 顿帧那几帧不留一团冻住的刺。颗数、宽度、fadeIn 是暂定。
+ */
+export const IMPACT_SPARKS = Object.freeze( { count: 14, speed: [ 4, 15 ], damp: 4, gravity: 9, life: [ 0.3, 0.75 ], width: [ 0.012, 0.03 ], stretch: 0.025, fadeIn: 0.12 } );
+/** 火星针的色标与 HDR：L07 是 core → hi@30% → main@65% → accent、HDR 3 → 1.5；按评审不从白热起步：hi → main@35% → deep@70% → accent，HDR 2.2 → 1.2。 */
+export const SPARK_RAMP = Object.freeze( [ [ 0, FIRE.hi ], [ 0.35, FIRE.main ], [ 0.7, FIRE.deep ], [ 1, FIRE.accent ] ] );
+export const SPARK_HDR = Object.freeze( [ [ 0, 2.2 ], [ 1, 1.2 ] ] );
+
+/**
+ * 放射火花线（第 6 版评审；都是暂定）：冲击那一下从热核往外刺的几道暖色尖刺。一个网格里 count 个方片，每步由配方摆位（沿各自的方向，侧边朝相机）。
+ *   count        6–10 条（取 8），方向在 aim 半球里按方位角分格取，不扎堆；cone 是和 aim 的夹角范围（弧度）
+ *   reach        尖端最远离爆心多少米：不超过火团半径（冲击后 0.1–0.2 s 约 0.6–0.9 m）的 1 倍
+ *   len / width  最长时的长度、最粗处的宽度（米）；max / min 都 ≥ 2.5，长短粗细不一
+ *   life / delay 每条的寿命（L07 快档 0.08–0.25 s）与晚出来多少秒（错开）
+ *   r0           尾端离爆心的起始距离；hold：顿帧那几帧停在寿命的这个比例上（冲击帧里是几根短刺，放开后才刺出去）
+ *   minSin       方向和视线夹角的正弦小于它的（正对着相机刺过来）不画
+ *   hdr / heat   中线最热处的倍率与热度上限（< 1：色标到不了纯 core，中线是黄白不是死白）；两头收尖、往两侧和两头退到橙红
+ *                （STREAK_RAMP：accent → deep → main → hi → core）
+ */
+export const IMPACT_STREAKS = Object.freeze( { count: 8, cone: [ 0.5, 1.45 ], reach: [ 0.4, 0.85 ], len: [ 0.2, 0.55 ], width: [ 0.05, 0.14 ], life: [ 0.1, 0.22 ], delay: [ 0, 0.03 ], r0: 0.08, hold: 0.18, hdr: 2.1, heat: 0.8, minSin: 0.2 } );
+export const STREAK_RAMP = Object.freeze( [ [ 0, FIRE.accent ], [ 0.25, FIRE.deep ], [ 0.5, FIRE.main ], [ 0.8, FIRE.hi ], [ 1, FIRE.core ] ] );
 
 /**
  * 碎块（G6 L09）：16 块、0.07–0.13 m、#c8663a → #6e5a4a@15% → #5e4c40。lit：冷下来之后的受光倍率（碎块不发光；
@@ -81,13 +105,21 @@ export const SPARK_HDR = Object.freeze( [ [ 0, 3 ], [ 1, 1.5 ] ] );
 export const IMPACT_DEBRIS = Object.freeze( { count: 16, size: [ 0.07, 0.13 ], speed: [ 2.6, 6.5 ], gravity: 14, damp: 0.9, life: [ 1.0, 1.6 ], lit: 0.14, puffChance: 0.5, puffCap: 4 } );
 
 /**
- * 尘环（G6 L11）：#8a7c70 → #4a443e，侵蚀 0.25 → 0.85，0.8–1.2 s，晚 60–70 ms。出生在半径 r 的圆上，贴着地面向外推（和竖直方向夹 angle 弧度）。
- * 颗数、alpha、lit（受光倍率：暗场里尘不发光）、size、速度、落地小尘团的尺寸倍数 puffSize 与受光倍率 puffLit（落地时火已经灭了）、
- * tierGain（med / low 档补颗数：一圈只剩 4 团就是几个孤零零的灰球）是暂定。
+ * 尘环（G6 L11）：#8a7c70 → #4a443e，侵蚀 0.25 → 0.85，0.8–1.2 s，晚 60–70 ms，12–34 颗、阻尼 3.2、尘团越滚越大（L11：0.4–0.5 → 1.5–1.6 m）。
+ * 出生在半径 r 的圆上，贴着地面向外推（和竖直方向夹 angle 弧度），damp 把它刹住，之后慢慢往上翻（lift）。
+ * 第 6 版评审：尘环偏弱、暗场里像灰盘、low 档不成形 ——
+ *   受光    不发光的尘按场景的环境光上色（sceneAmbient：spawn 时扫一次场景里的环境光 / 半球光 / 平行光，折成亮度和冷暖两个数，
+ *           随粒子颜色的 r、b 通道带进着色器）：暗场里是一圈暗影，亮场里是浅尘，不再是一个固定的灰。ambGain 是尘的多次散射补偿，
+ *           ambRange 把亮度夹在这个范围里，fallback 是场景里一盏灯都没有时的亮度，sun 是平行光算进来的比例
+ *   火光    头 fireFade 寿命被火团照成暖褐（粒子颜色的 g 通道，随寿命退掉）；fire 是倍率，fireColor 是火光的颜色
+ *   体积感  面片基本不转（rotation / spin 很小），顶上受光、底下压暗（top：[底, 顶] 的受光倍率），噪声给明暗起伏
+ * 颗数、alpha、size、grow、速度、落地小尘团的尺寸倍数 puffSize 与受光倍率 puffLit、tierGain（med / low 档补颗数）是暂定。
  * 第 2 版试过 L11 的「开口短圆柱尘墙」：D1 的机位俯角小，近墙和远墙叠成一块灰盘子，改成一圈尘团。
  */
-export const IMPACT_DUST = Object.freeze( { count: 14, from: 0x8a7c70, to: 0x4a443e, erode: [ 0.25, 0.85 ], life: [ 0.8, 1.2 ], alpha: 0.42, lit: 0.7, size: [ 0.7, 1.15 ], r: 0.45, angle: 1.35, speed: [ 2.4, 4.6 ],
-	puffSize: 0.42, puffLit: 0.45, tierGain: { high: 1, med: 1.25, low: 2 } } );
+export const IMPACT_DUST = Object.freeze( { count: 18, from: 0x8a7c70, to: 0x4a443e, erode: [ 0.25, 0.85 ], life: [ 0.8, 1.2 ], alpha: 0.62,
+	size: [ 0.5, 0.85 ], grow: [ [ 0, 0.5 ], [ 0.25, 1.0 ], [ 1, 1.75 ] ], r: 0.5, angle: 1.42, speed: [ 3.2, 5.6 ], damp: 3.2, lift: 0.45,
+	ambGain: 1.6, ambRange: [ 0.04, 1 ], fallback: 0.45, sun: 0.5, fire: 1.0, fireColor: 0xff9a50, fireFade: 0.55, top: [ 0.55, 1.15 ],
+	puffSize: 0.42, puffLit: 0.75, tierGain: { high: 1, med: 1.25, low: 2.4 } } );
 
 /**
  * 多道地面环（G6 L06）：3 道，逐道晚 70 ms，每道 0.55 + 0.1·i s，半径 outExpo，侵蚀 0.15 → 0.85，HDR 3 起。
@@ -101,7 +133,7 @@ export const IMPACT_WAVE = Object.freeze( { size0: 1, size1: 7, amp: 0.055, life
 
 /**
  * 层清单（E8，layer-lint.js 格式；冲击帧 = 0）。life 取包络长度或粒子最长寿命；hdr 是色标顶端 × 倍率的估算：
- * 热核 3.4 × IMPACT_BLAST.gain 0.65 ≈ 2.2、火球团 3.4 × FIREBALL_SHADE.hdrGain 0.8 ≈ 2.7（3.4 是 G6 L05 顶端）、火花 3、
+ * 热核 3.4 × IMPACT_BLAST.gain 0.65 ≈ 2.2、火球团 3.4 × FIREBALL_SHADE.hdrGain 0.8 ≈ 2.7（3.4 是 G6 L05 顶端）、放射火花线 2.1、火星针 2.2、
  * 地面环 3 / 2.3 / 1.6、星芒 2.4。没有超过 4 的层（§3.0 第 5 条）。
  */
 export const IMPACT_LAYER_LIST = Object.freeze( [
@@ -110,7 +142,8 @@ export const IMPACT_LAYER_LIST = Object.freeze( [
 	{ id: 'blast', role: 'core', start: 0, life: 0.18, blend: 'additive', hdr: 2.2 },
 	{ id: 'billows', role: 'body', start: 0, life: 1.55, blend: 'premult', hdr: 2.7 },
 	{ id: 'secondary', role: 'body', start: 0.06, life: 1.83, blend: 'premult', hdr: 2.7 },
-	{ id: 'sparks', role: 'sparks', start: 0, life: 0.75, blend: 'additive', hdr: 3 },
+	{ id: 'streaks', role: 'sparks', start: 0, life: 0.22, blend: 'additive', hdr: 2.1 },
+	{ id: 'sparks', role: 'sparks', start: 0, life: 0.75, blend: 'additive', hdr: 2.2 },
 	{ id: 'debris', role: 'sparks', start: 0, life: 1.6, blend: 'premult', hdr: 1 },
 	{ id: 'ring1', role: 'ground', start: 0.02, life: 0.55, blend: 'additive', hdr: 3 },
 	{ id: 'ring2', role: 'ground', start: 0.09, life: 0.65, blend: 'additive', hdr: 2.3 },
@@ -128,7 +161,7 @@ function starMaterial() {
 	const uIntensity = uniform( 0 );
 	const m = new SpriteNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
 	const s = texture( starTexture( { size: 64 } ), uv() );
-	m.colorNode = color( FIRE.core ).mul( s.r ).mul( uIntensity );
+	m.colorNode = holdHue( colorRamp( s.r, STAR_RAMP ).mul( s.r ).mul( uIntensity ) );
 	m.opacityNode = s.a;
 	m.userData.uIntensity = uIntensity;
 	return m;
@@ -161,9 +194,11 @@ function blastMaterial() {
 	const m = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
 	const f = facing();
 	const n = fbm01( positionLocal.mul( 2.6 ).add( vec3( 0, uTime.mul( - 1.6 ), 0 ) ), 4 );
-	const heat = f.pow( 1.4 ).mul( 0.72 ).add( n.mul( 0.46 ) ).sub( uAge.mul( 0.6 ) ).clamp( 0, 1 );
-	// 轮廓处侵蚀进度提前 0.5：从第一帧起就是参差的火团轮廓，而不是光滑的球
-	const prog = uErode.add( float( 1 ).sub( f ).mul( 0.5 ) ).clamp( 0, 1 );
+	// 热度封顶 heatMax：色标到不了纯 core —— 冲击帧里的热核是暖黄白，不是一团奶白（第 6 版评审：冲击首帧不要纯白）
+	const heat = f.pow( 1.4 ).mul( 0.72 ).add( n.mul( 0.46 ) ).sub( uAge.mul( 0.6 ) ).clamp( 0, IMPACT_BLAST.heatMax );
+	// 轮廓处侵蚀进度提前 0.5：参差的火团轮廓，而不是光滑的球；头四分之一寿命里渐进 —— 冲击帧是一颗实心的小热核，
+	// 一出来就啃的话，那一帧是几粒散开的浅色小团
+	const prog = uErode.add( float( 1 ).sub( f ).mul( 0.5 ).mul( smoothstep( 0.0, 0.25, uAge ) ) ).clamp( 0, 1 );
 	const mask = erode( n, prog, 0.07 );
 	const edge = erodeEdge( n, prog, 0.07, 0.035 );
 	const hot = holdHue( colorRamp( heat, BLAST_RAMP ).mul( heat.mul( IMPACT_BLAST.hdr - 0.4 ).add( 0.4 ) ) );
@@ -197,14 +232,104 @@ function ringMaterial( seed ) {
 
 }
 
-/** 尘团的粒子着色（K01 shade.node）：L11 两色随寿命过渡，噪声侵蚀 0.25 → 0.85；粒子颜色 r 当受光倍率，alpha 当淡入淡出。 */
+/** 放射火花线的几何：count 个方片（每片 4 个顶点），位置和 streak 属性（亮度, 热度）每步由配方写。uv.x 横向、uv.y 从尾 0 到尖 1。 */
+function streakGeometry( count ) {
+
+	const g = new BufferGeometry();
+	const uvs = new Float32Array( count * 8 ), idx = [];
+	for ( let i = 0; i < count; i ++ ) {
+
+		uvs.set( [ 0, 0, 1, 0, 1, 1, 0, 1 ], i * 8 );
+		const a = i * 4;
+		idx.push( a, a + 1, a + 2, a, a + 2, a + 3 );
+
+	}
+
+	g.setAttribute( 'position', new BufferAttribute( new Float32Array( count * 12 ), 3 ) );
+	g.setAttribute( 'uv', new BufferAttribute( uvs, 2 ) );
+	g.setAttribute( 'streak', new BufferAttribute( new Float32Array( count * 8 ), 2 ) );
+	g.setIndex( idx );
+	return g;
+
+}
+
+/**
+ * 放射火花线的材质（加法）：形状是两头收尖的梭形（最粗处略靠尖端），横截面是软边；
+ * 颜色按「离中线多近 × 这条的热度」查 STREAK_RAMP：中线一小条白热 → 黄 → 橙，两侧和两头退到橙红；越老越冷。
+ */
+function streakMaterial() {
+
+	const K = IMPACT_STREAKS;
+	const uGain = uniform( 1 );
+	const m = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide } );
+	const q = uv();
+	const st = attribute( 'streak', 'vec2' ); // x = 亮度，y = 热度
+	const d = q.x.sub( 0.5 ).abs().mul( 2 ); // 0 中线 → 1 边
+	const pv = q.y.pow( 1.25 );
+	const half = pv.mul( float( 1 ).sub( pv ) ).mul( 4 ).pow( 0.7 ); // 这一截的半宽（0 尾、0 尖）
+	const shape = float( 1 ).sub( smoothstep( 0, 1, d.div( half.max( 0.03 ) ) ) ).mul( smoothstep( 0.0, 0.1, half ) ); // 软边的梭形
+	const heat = shape.pow( 1.6 ).mul( st.y ).mul( K.heat ); // 最热只在中线一小条
+	const col = holdHue( colorRamp( heat, STREAK_RAMP ).mul( heat.mul( K.hdr - 0.5 ).add( 0.5 ) ) );
+	m.colorNode = col.mul( st.x ).mul( uGain );
+	m.opacityNode = shape;
+	m.userData.uGain = uGain;
+	return m;
+
+}
+
+const _amb = { lum: null, cool: 0.5 };
+
+/**
+ * 场景的环境受光估计（给不发光的尘、烟用）：把场景里看得见的环境光、半球光、平行光（乘 sun）按线性加起来，折成
+ * lum（亮度，已除 π：朗伯面在这种光下的出射亮度 ÷ 反照率）和 cool（冷暖：0 暖 → 1 冷）。点光、聚光是局部的，不算。
+ * Director 目前没有环境光接口，配方在 spawn 时自己扫一次场景。一盏灯都没有（全是不受光材质的场景）时 lum = null，调用方回退。
+ */
+export function sceneAmbient( scene, sun = 0.5, out = { lum: null, cool: 0.5 } ) {
+
+	let r = 0, g = 0, b = 0, n = 0;
+	if ( scene ) scene.traverseVisible( ( o ) => {
+
+		if ( ! o.isLight ) return;
+		const c = o.color, i = o.intensity;
+		if ( o.isAmbientLight ) {
+
+			r += c.r * i; g += c.g * i; b += c.b * i; n ++;
+
+		} else if ( o.isHemisphereLight ) {
+
+			const k = o.groundColor;
+			r += ( c.r + k.r ) * 0.5 * i; g += ( c.g + k.g ) * 0.5 * i; b += ( c.b + k.b ) * 0.5 * i; n ++;
+
+		} else if ( o.isDirectionalLight ) {
+
+			r += c.r * i * sun; g += c.g * i * sun; b += c.b * i * sun; n ++;
+
+		}
+
+	} );
+	out.lum = n ? ( 0.2126 * r + 0.7152 * g + 0.0722 * b ) / Math.PI : null;
+	out.cool = n ? clamp01( 0.5 + ( b - r ) / ( 2 * Math.max( r, b, 1e-4 ) ) ) : 0.5;
+	return out;
+
+}
+
+/** 尘的环境光色调（线性）：暖光下偏米黄、冷光下偏灰蓝，按 sceneAmbient 的 cool 插值。 */
+const DUST_WARM = [ 1.0, 0.88, 0.74 ], DUST_COOL = [ 0.72, 0.86, 1.0 ];
+
+/**
+ * 尘团的粒子着色（K01 shade.node）：L11 两色随寿命过渡，噪声侵蚀 0.25 → 0.85。粒子颜色当参数用（同一批里各次命中各带各的）：
+ * r = 环境受光亮度、b = 冷暖、g = 火光（随寿命退掉）、alpha = 淡入淡出。顶上受光、底下压暗 —— 一团有体积的尘，不是一片灰。
+ */
 function dustNode( { age, seed, uv: quv, tex, color: pc } ) {
 
 	const D = IMPACT_DUST;
 	const n = fbm01( vec3( quv.mul( 2.8 ), seed.mul( 37.0 ) ), 3 );
 	const prog = mix( float( D.erode[ 0 ] ), float( D.erode[ 1 ] ), age );
 	const a = smoothstep( 0.02, 0.5, tex.a ).mul( erode( n.mul( 0.7 ).add( tex.a.mul( 0.3 ) ), prog, 0.12 ) ).mul( pc.a ).mul( D.alpha );
-	return { rgb: mix( color( D.from ), color( D.to ), age ).mul( pc.r ).mul( D.lit ).mul( a ), a };
+	const top = mix( float( D.top[ 0 ] ), float( D.top[ 1 ] ), smoothstep( 0.2, 0.85, quv.y ) ).mul( n.mul( 0.5 ).add( 0.75 ) );
+	const amb = mix( vec3( ...DUST_WARM ), vec3( ...DUST_COOL ), pc.b ).mul( pc.r );
+	const light = amb.add( color( D.fireColor ).mul( pc.g ).mul( D.fire ) ).mul( top );
+	return { rgb: mix( color( D.from ), color( D.to ), age ).mul( light ).mul( a ), a };
 
 }
 
@@ -230,6 +355,11 @@ export class ImpactInstance extends VFXInstance {
 		this.glow.renderOrder = 6;
 		this.blast.renderOrder = 7;
 
+		// 放射火花线：一个网格、8 个方片，方向与长短在 start 里取
+		this.streaks = this.addMesh( new Mesh( streakGeometry( IMPACT_STREAKS.count ), streakMaterial() ), 0.8 );
+		this.streaks.renderOrder = 8;
+		this.streakData = Array.from( { length: IMPACT_STREAKS.count }, () => ( { dir: new Vector3(), reach: 0, len: 0, width: 0, life: 1, delay: 0 } ) );
+
 		const ringGeo = new PlaneGeometry( 1, 1 );
 		ringGeo.rotateX( - Math.PI / 2 );
 		this.rings = [];
@@ -251,25 +381,26 @@ export class ImpactInstance extends VFXInstance {
 
 		const SP = IMPACT_SPARKS;
 		this.sparks = this.addSystem( burstSystem( {
-			material: additiveMaterial( radialTexture( { size: 16, power: 1.0 } ), { emissive: 0.9 } ),
+			material: additiveMaterial( radialTexture( { size: 16, power: 1.0 } ), { emissive: 0.8 } ),
 			life: SP.life, speed: SP.speed, startSize: SP.width, shape: new HemisphereEmitter( { radius: 0.15, thickness: 1 } ),
 			// 拉伸面片的长度 = 速度 × speedFactor × 宽度（quarks）；要「长 = 速度 × stretch 秒」，speedFactor = stretch / 平均宽度
 			renderMode: RenderMode.StretchedBillBoard, speedFactor: SP.stretch / ( ( SP.width[ 0 ] + SP.width[ 1 ] ) / 2 ),
-			color: gradient( [ [ 0, 1, 1, 1, 1 ], [ 0.75, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 0 ] ] ),
+			// 出生时透明：顿帧那几帧（寿命不走）看不到一团冻住的刺，放开后才淡入
+			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ SP.fadeIn, 1, 1, 1, 1 ], [ 0.75, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 0 ] ] ),
 			size: curveKeys( [ [ 0, 1 ], [ 0.6, 0.85 ], [ 1, 0.3 ] ] ),
 			shade: { ramp: SPARK_RAMP, hdr: SPARK_HDR },
 			force: [ 0, - 1, 0, SP.gravity ], damp: SP.damp, renderOrder: 8
 		} ), { layer: 'sparks', baseBurst: SP.count } );
 
-		// 尘环：晚一拍的一圈灰褐尘团，贴地向外推；碎块落地时在落点再扑一小团（同一个系统，update 里把发射器缩小）
+		// 尘环：晚一拍的一圈尘团，贴地向外推、越滚越大；碎块落地时在落点再扑一小团（同一个系统，update 里把发射器缩小）
 		const DU = IMPACT_DUST;
 		this.smoke = this.addSystem( burstSystem( {
-			material: premultMaterial( puffTexture( { seed: 11, size: 64, power: 0.9 } ), { emissive: 0.1 } ),
+			material: premultMaterial( puffTexture( { seed: 11, size: 64, power: 0.9 } ), { emissive: 0 } ),
 			life: DU.life, speed: DU.speed, startSize: DU.size, shape: new ConeEmitter( { radius: DU.r, thickness: 0.3, angle: DU.angle } ),
-			// r 通道 = 受光倍率：刚翻起来时被火光照亮，之后暗下去
-			color: gradient( [ [ 0, 1.0, 1, 1, 0 ], [ 0.1, 0.95, 1, 1, 1 ], [ 0.5, 0.7, 1, 1, 1 ], [ 1, 0.6, 1, 1, 0.6 ] ] ),
-			size: curveKeys( [ [ 0, 0.4 ], [ 0.2, 0.9 ], [ 1, 1.3 ] ] ), force: [ 0, 1, 0, 0.7 ], drag: [ [ 0, 1 ], [ 0.25, 0.3 ], [ 1, 0.08 ] ],
-			turbulence: { scale: 1.1, strength: 1.2, timeScale: 0.5, seed: 21 }, spin: [ - 0.6, 0.6 ],
+			// 粒子颜色当参数用（dustNode）：r = 环境受光（随寿命略降）、g = 火光（fireFade 寿命内退掉）、b = 冷暖；起始值在 start 里按场景写
+			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.08, 1, 0.95, 1, 1 ], [ DU.fireFade * 0.5, 0.95, 0.6, 1, 1 ], [ DU.fireFade, 0.9, 0, 1, 1 ], [ 1, 0.85, 0, 1, 0.5 ] ] ),
+			size: curveKeys( DU.grow ), force: [ 0, 1, 0, DU.lift ], damp: DU.damp,
+			turbulence: { scale: 1.1, strength: 1.0, timeScale: 0.5, seed: 21 }, rotation: [ - 0.3, 0.3 ], spin: [ - 0.2, 0.2 ],
 			shade: { node: dustNode }, soft: true, softFar: 0.3, renderOrder: 1
 		} ), { layer: 'ambient', baseBurst: DU.count } );
 
@@ -277,8 +408,9 @@ export class ImpactInstance extends VFXInstance {
 		this.debris = this.addSystem( burstSystem( {
 			material: premultMaterial( radialTexture( { size: 16, power: 0.4, premultiplied: true } ), { emissive: 0 } ),
 			life: DB.life, speed: DB.speed, startSize: DB.size, shape: new HemisphereEmitter( { radius: 0.2, thickness: 1 } ),
-			// 刚崩出来带一点余温的橙褐，15% 寿命冷成石灰褐
-			color: gradient( [ [ 0, 0.78, 0.4, 0.23, 1 ], [ 0.15, 0.43 * DB.lit, 0.35 * DB.lit, 0.29 * DB.lit, 1 ], [ 0.85, 0.37 * DB.lit, 0.3 * DB.lit, 0.25 * DB.lit, 1 ], [ 1, 0.37 * DB.lit, 0.3 * DB.lit, 0.25 * DB.lit, 0 ] ] ),
+			// 刚崩出来带一点余温的橙褐，15% 寿命冷成石灰褐；出生时透明（顿帧那几帧不留一把冻住的浅色点）。
+			// 预乘材质没有 shade 时 rgb 不会跟着 alpha 淡：淡入淡出要把 rgb 一起写到 0，只写 alpha = 0 画出来是加法的亮团
+			color: gradient( [ [ 0, 0, 0, 0, 0 ], [ 0.05, 0.78, 0.4, 0.23, 1 ], [ 0.15, 0.43 * DB.lit, 0.35 * DB.lit, 0.29 * DB.lit, 1 ], [ 0.85, 0.37 * DB.lit, 0.3 * DB.lit, 0.25 * DB.lit, 1 ], [ 1, 0.37 * DB.lit, 0.3 * DB.lit, 0.25 * DB.lit, 0 ] ] ),
 			force: [ 0, - 1, 0, DB.gravity ], damp: DB.damp, renderOrder: 6
 		} ), { layer: 'sparks', baseBurst: DB.count, onFloor: { puff: this.smoke, puffCount: 1, chance: DB.puffChance, cap: DB.puffCap, kill: true } } );
 
@@ -298,6 +430,7 @@ export class ImpactInstance extends VFXInstance {
 		this.t = 0;
 		this.smokePending = true;
 		this.secIdx = 0;
+		this.ts = 0; // 放射火花线的时钟（sparks 层：顿帧期间不走）
 		const sp = Math.sqrt( this.power );
 		const nearGround = this.pos.y - this.floorY < 1.7 * S;
 		this.nearGround = nearGround;
@@ -353,7 +486,10 @@ export class ImpactInstance extends VFXInstance {
 		this.billows.ps.emitter.scale.setScalar( S );
 		this.billows.ps.startColor.color.x = Math.pow( heatGain, 1 / 2.2 ); // r = 亮度倍率（显示值，着色时解码成线性）
 		this.smoke.ps.emitter.scale.setScalar( S );
-		this.smoke.ps.startColor.color.x = 1;
+		// 尘的受光：按场景的环境光（暗场是一圈暗影，亮场是浅尘）；g = 1：这一圈带火光
+		const DU = IMPACT_DUST, amb = sceneAmbient( this.director.scene, DU.sun, _amb );
+		this.dustLum = amb.lum === null ? DU.fallback : Math.min( DU.ambRange[ 1 ], Math.max( DU.ambRange[ 0 ], amb.lum * DU.ambGain ) );
+		this.smoke.ps.startColor.color.set( Math.pow( this.dustLum, 1 / 2.2 ), 1, Math.pow( amb.cool, 1 / 2.2 ), 1 ); // 显示值，着色时解码成线性
 		this.smoke.ps.emitter.quaternion.setFromUnitVectors( AXIS_Z, UP );
 		if ( nearGround ) this.smoke.ps.emitter.position.set( this.center.x, this.floorY + 0.12 * S, this.center.z );
 		else this.smoke.ps.emitter.position.copy( this.center ).y += 0.3 * S;
@@ -366,6 +502,27 @@ export class ImpactInstance extends VFXInstance {
 			v.set( Math.cos( a ) * r, Math.sin( a ) * r, up ).applyQuaternion( this.q ).multiplyScalar( this.rng.range( SEC.near, SEC.far ) * sp * S ).add( this.center );
 
 		}
+
+		// 放射火花线：方向在 aim 半球里按方位角分格取（不扎堆）；长的也偏粗，寿命和先后各取各的（实例随机流，同 seed 重播一致）
+		const K = IMPACT_STREAKS, lerp = ( r, x ) => r[ 0 ] + ( r[ 1 ] - r[ 0 ] ) * x;
+		for ( let i = 0; i < K.count; i ++ ) {
+
+			const sd = this.streakData[ i ];
+			const az = ( i + this.rng.range( 0.15, 0.85 ) ) / K.count * Math.PI * 2, pol = lerp( K.cone, this.rng.range( 0, 1 ) );
+			sd.dir.set( Math.sin( pol ) * Math.cos( az ), Math.sin( pol ) * Math.sin( az ), Math.cos( pol ) ).applyQuaternion( this.q );
+			const big = this.rng.range( 0, 1 );
+			sd.reach = lerp( K.reach, big );
+			sd.len = lerp( K.len, big );
+			sd.width = lerp( K.width, 0.6 * big + 0.4 * this.rng.range( 0, 1 ) );
+			sd.life = lerp( K.life, this.rng.range( 0, 1 ) );
+			sd.delay = lerp( K.delay, this.rng.range( 0, 1 ) );
+
+		}
+
+		this.streaks.position.copy( this.blast.position );
+		this.streaks.material.userData.uGain.value = 0.4 + 0.6 * this.flash;
+		this.streaks.geometry.attributes.streak.array.fill( 0 );
+		this.streaks.visible = true;
 
 		this.fire( this.billows, this.power * ( B.tierGain[ this.director.tier ] ?? 1 ) );
 		this.fire( this.sparks, this.power );
@@ -388,6 +545,10 @@ export class ImpactInstance extends VFXInstance {
 		if ( nearGround ) this.child( 'scorch', { position: this.pos, floorY: this.floorY, power: this.power, scale: this.spawnScale } );
 		this.child( 'embers', { position: this.pos, power: this.power, scale: this.spawnScale } );
 
+		// 冲击帧：spawn 这一帧就把网格层摆到 t = 0（星芒、热核、放射火花线的短刺）。冲击是在弹体的 update 里 spawn 的，
+		// 自己的第一次 update 要到下一步；不摆的话这一帧只有刚发出来、被顿帧冻住的粒子（第 6 版的冲击帧就是一团白刺）
+		this.update( ZERO_DT );
+
 	}
 
 	onTier( tier ) {
@@ -406,7 +567,7 @@ export class ImpactInstance extends VFXInstance {
 
 		// 星芒：强度乘闪光放行系数；尺寸略涨
 		const ks = envelope( t, L.star );
-		this.star.material.userData.uIntensity.value = 2.4 * this.flash * ks;
+		this.star.material.userData.uIntensity.value = IMPACT_STAR.hdr * this.flash * ks;
 		this.star.scale.setScalar( IMPACT_STAR.size * ss * ( 1.3 - 0.3 * ks ) );
 		this.star.visible = ks > 0;
 
@@ -428,6 +589,10 @@ export class ImpactInstance extends VFXInstance {
 		bm.uIntensity.value = ( t < life ? IMPACT_BLAST.gain : 0 ) * ( 0.35 + 0.65 * this.flash );
 		this.blast.visible = t < life;
 
+		// 放射火花线：sparks 层的时钟（顿帧期间停住）
+		this.ts += dt.sparks;
+		this._streaks( ss );
+
 		// 次级小爆：这一步要放的那次，先把发射器挪过去、缩小（爆点表在本步稍后的模拟里放）
 		const SEC = IMPACT_SECONDARY;
 		while ( this.secIdx < SEC.table.length && SEC.table[ this.secIdx ][ 0 ] <= t + 1e-9 ) {
@@ -447,7 +612,9 @@ export class ImpactInstance extends VFXInstance {
 		} else if ( ! this.smokePending && t >= L.smokeDelay + 0.05 ) {
 
 			this.smoke.ps.emitter.scale.setScalar( S * IMPACT_DUST.puffSize );
-			this.smoke.ps.startColor.color.x = Math.pow( IMPACT_DUST.puffLit, 1 / 2.2 ); // r = 受光倍率（显示值）
+			// 落地扑尘：受光压一档，不带火光（火已经在灭了）
+			this.smoke.ps.startColor.color.x = Math.pow( this.dustLum * IMPACT_DUST.puffLit, 1 / 2.2 );
+			this.smoke.ps.startColor.color.y = 0;
 
 		}
 
@@ -483,6 +650,60 @@ export class ImpactInstance extends VFXInstance {
 		} else this.showDistortion( this.waveMesh, false );
 
 		return t < 0.6 || this.smokePending || this.liveParticles() > 0;
+
+	}
+
+	/** 放射火花线：每条沿自己的方向刺出去、急停、缩短变细；方片的侧边取「方向 × 视线」，始终正对相机。ss = √力量 × 尺度。 */
+	_streaks( ss ) {
+
+		const K = IMPACT_STREAKS, g = this.streaks.geometry;
+		const pa = g.attributes.position, sa = g.attributes.streak, a = pa.array, b = sa.array;
+		// 相机在网格局部系里的位置（实例根节点只平移）
+		const ce = this.director.camera.matrixWorld.elements, gp = this.group.position, mp = this.streaks.position;
+		const cx = ce[ 12 ] - gp.x - mp.x, cy = ce[ 13 ] - gp.y - mp.y, cz = ce[ 14 ] - gp.z - mp.z;
+		let any = false;
+		for ( let i = 0; i < K.count; i ++ ) {
+
+			const sd = this.streakData[ i ], o = i * 12, o2 = i * 8, d = sd.dir;
+			const x = this.ts + K.hold * sd.life - sd.delay, k = x / sd.life;
+			if ( x <= 0 || k >= 1 ) {
+
+				a.fill( 0, o, o + 12 );
+				b.fill( 0, o2, o2 + 8 );
+				continue;
+
+			}
+
+			any = true;
+			const r0 = K.r0 * ss, len = sd.len * ss;
+			const tip = r0 + 0.35 * len + ( sd.reach * ss - r0 - 0.35 * len ) * EASE.outCubic( k );
+			const L = len * ( 0.35 + 0.65 * EASE.outCubic( Math.min( 1, k / 0.3 ) ) ) * ( 1 - 0.6 * EASE.smooth( clamp01( ( k - 0.5 ) / 0.5 ) ) );
+			const tail = Math.max( r0 * 0.5, tip - L ), mid = ( tip + tail ) * 0.5;
+			const w = 0.5 * sd.width * ss * ( 1 - 0.45 * k );
+			const vx = cx - d.x * mid, vy = cy - d.y * mid, vz = cz - d.z * mid;
+			let sx = d.y * vz - d.z * vy, sy = d.z * vx - d.x * vz, sz = d.x * vy - d.y * vx;
+			// 透视缩短：方向越对着相机，屏幕上越短 —— 宽度跟着收、亮度压掉（不然是一颗颗又短又胖的浅色团，第 7 版途中看到的）
+			const sn = Math.hypot( sx, sy, sz ), sin = sn / ( Math.hypot( vx, vy, vz ) || 1 );
+			const sl = w * Math.max( K.minSin, sin ) / ( sn || 1 );
+			sx *= sl; sy *= sl; sz *= sl;
+			const tx = d.x * tail, ty = d.y * tail, tz = d.z * tail, hx = d.x * tip, hy = d.y * tip, hz = d.z * tip;
+			a[ o ] = tx - sx; a[ o + 1 ] = ty - sy; a[ o + 2 ] = tz - sz;
+			a[ o + 3 ] = tx + sx; a[ o + 4 ] = ty + sy; a[ o + 5 ] = tz + sz;
+			a[ o + 6 ] = hx + sx; a[ o + 7 ] = hy + sy; a[ o + 8 ] = hz + sz;
+			a[ o + 9 ] = hx - sx; a[ o + 10 ] = hy - sy; a[ o + 11 ] = hz - sz;
+			const gain = Math.min( 1, k / 0.08 ) * Math.pow( 1 - k, 1.2 ) * EASE.smooth( clamp01( ( sin - K.minSin ) / 0.35 ) ), heat = 1 - 0.55 * k;
+			for ( let j = 0; j < 8; j += 2 ) {
+
+				b[ o2 + j ] = gain;
+				b[ o2 + j + 1 ] = heat;
+
+			}
+
+		}
+
+		pa.needsUpdate = true;
+		sa.needsUpdate = true;
+		this.streaks.visible = any;
 
 	}
 
@@ -526,7 +747,7 @@ export class EmbersInstance extends VFXInstance {
 
 /**
  * 冲击叠层：priority 3（命中，满额也不被拒）。flashes 声明局部闪光时刻（相对开始，秒）。
- * 粒子上限 140：力量 1 时 86 颗（见文件头的合计），留出力量 1.5 的余量（火球团颗数还要乘 med / low 档的补偿）。
+ * 粒子上限 140：力量 1 时 74 颗（见文件头的合计），留出力量 1.5 的余量（火球团颗数还要乘 med / low 档的补偿）。
  */
 export function impactDef( { id = 'impact', maxPool = 4, preload = 2, scorch = 'scorch', embers = 'embers' } = {} ) {
 

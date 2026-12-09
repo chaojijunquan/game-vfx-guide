@@ -135,8 +135,9 @@ export function fireBillowBurst( { life = [ 1.15, 1.55 ], startSize = [ 0.85, 1.
 		speed,
 		startSize,
 		shape: new HemisphereEmitter( { radius, thickness: 1 } ),
-		// 颜色交给 shade：这里只管 alpha —— 3% 寿命内到满，最后一段由噪声侵蚀收，alpha 只在末尾 15% 兜底防跳变
-		color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.03, 1, 1, 1, 1 ], [ 0.85, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 0 ] ] ),
+		// 颜色交给 shade：这里只管 alpha —— 头 1.2% 寿命（约 1 帧）不显、4.5% 到满：发出来的那一帧是星芒的冲击帧，火从下一帧开出来
+		// （不然冲击帧里是几团半透明的浅色小球）；最后一段由噪声侵蚀收，alpha 只在末尾 15% 兜底防跳变
+		color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.012, 1, 1, 1, 0 ], [ 0.045, 1, 1, 1, 1 ], [ 0.85, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 0 ] ] ),
 		size: curveKeys( FIREBALL_SIZE ),
 		force: [ 0, 1, 0, rise ],
 		drag: FIREBALL_DRAG,

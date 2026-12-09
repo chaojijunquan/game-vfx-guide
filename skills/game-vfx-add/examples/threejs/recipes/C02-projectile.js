@@ -3,7 +3,7 @@
 // 层的取值按 G6 美术标尺 §3.2 N2（投射物）与 §8.1 D1 行。默认：蓄力 0.7 s、平均 18 m/s（G2 §1.2 ultra Fireball）。
 //
 // 蓄力（0 – chargeTime）：
-//   弹体      核心 + 火焰外壳 + 光晕，先胀后收（N2：×(1 + swell·sin πk²)，出手前收回原大）
+//   弹体      火焰本体（预乘：流动的火焰纹理、破碎的暗红边）+ 偏前的白热小芯 + 光晕，先胀后收（N2：×(1 + swell·sin πk²)，出手前收回原大）
 //   收拢轨迹  拉伸面片沿旋入的轨迹飞向掌心（SpiralIn：向心 + 切向，越近越快），不是一团散点
 //   预兆形状  两道收拢的断续弧环（公告板），第二道更亮，出手那一刻正好收到弹体上
 //   火舌      蓄力时朝上舔（和飞行是同一个网格，出手后甩到身后）
@@ -16,8 +16,11 @@
 //   掉落火星  持续发射，真阻尼 + 重力往下掉
 //   光源      跟随弹体
 // 命中：派发 hit 事件（建议 trauma 0.5、顿帧 50 ms，ultra Fireball），并 spawn 冲击预设（默认 'impact'）。
-import { Mesh, SphereGeometry, BufferGeometry, BufferAttribute, Sprite, MeshBasicNodeMaterial, SpriteNodeMaterial, AdditiveBlending, Vector3, Quaternion } from 'three/webgpu';
-import { uniform, vec3, uv, positionLocal, float, color, texture, attribute, smoothstep, cos, sin, atan, abs } from 'three/tsl';
+import {
+	Mesh, SphereGeometry, BufferGeometry, BufferAttribute, Sprite, MeshBasicNodeMaterial, SpriteNodeMaterial, AdditiveBlending,
+	CustomBlending, OneFactor, OneMinusSrcAlphaFactor, Vector3, Quaternion
+} from 'three/webgpu';
+import { uniform, vec3, uv, positionLocal, float, color, texture, attribute, smoothstep, mix, cos, sin, atan, abs } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
 import { radialTexture, starTexture } from '../textures.js';
 import { EASE } from '../envelope.js';
@@ -37,10 +40,27 @@ export const FIRE_CORE_RAMP = Object.freeze( [ [ 0, FIRE.accent ], [ 0.3, FIRE.d
 /** 核心亮度倍率（暂定）：P2b 是 1.9，叠上火舌、光团、光晕和 bloom 之后头部是一团白，收到 1.2。 */
 export const PROJECTILE_CORE_GAIN = 1.2;
 
-/** 弹体半径（米，× √power × scale）：火焰外壳按它的 1.5 倍、火舌按 1.35 倍。沿用 P2b 的 0.28（暂定）。 */
+/** 弹体半径（米，× √power × scale）：火焰本体按它的 PROJECTILE_BODY.size 倍、火舌按 1.35 倍。沿用 P2b 的 0.28（暂定）。 */
 export const PROJECTILE_RADIUS = 0.28;
-/** 白热核心相对弹体半径的大小：0.8 → 0.224 m，即 G6 N2 的「白热球 0.22」。核心和弹体一样大的话，整个头是一团白，看不出外面那圈橙。 */
-export const PROJECTILE_CORE_SIZE = 0.8;
+/**
+ * 白热芯相对弹体半径的大小与往前偏多少（暂定）。G6 N2 的「白热球 0.22」对应 0.8；第 6 版评审：近景头部是一大块平涂的亮橙白，
+ * 亮芯要缩小 —— 收到 0.58（0.16 m），并往头部偏 lead × 半径：热点在前、火往后烧，不是同心的圆团。
+ */
+export const PROJECTILE_CORE_SIZE = 0.58;
+export const PROJECTILE_CORE_LEAD = 0.22;
+
+/**
+ * 火焰本体（第 6 版评审：本体内部没有火焰纹理，边缘没有由亮到暗的过渡，近景像圆团）。都是暂定：
+ *   size / long   相对弹体半径的大小、沿运动方向再拉长的倍数；bulge 顶点被推出去的幅度（轮廓不是正圆），taper 尾部收细多少
+ *   detail        噪声频率；stretch 噪声沿运动方向的拉伸（< 1 = 拉长成一缕一缕）；flow 向尾部滚动的速度
+ *   lick          轮廓被低频噪声啃进去多深（[头, 再加到尾]，占屏幕上半径的比例）：尾部啃成几条火舌，头部只是不齐
+ *   occl          预乘遮挡：盖住后面的火舌头、光团和光晕，内部纹理才留得住（原来几层加法叠成一片亮橙白）；冷的边缘降到 occlEdge
+ *   hdr           最热处的亮度倍率
+ * 色标 accent（暗红）→ deep → main → hi：最热只到 hi，白热留给小芯。冷的边缘遮挡很低（occlEdge）：是一圈透着光的暗红火边，
+ * 不是一道黑描边（试过 0.4–0.5：暗场里像一个带黑边的橙球）。
+ */
+export const PROJECTILE_BODY = Object.freeze( { size: 1.5, long: 1.3, bulge: 0.3, taper: 0.5, detail: 2.2, stretch: 0.4, flow: 2.8, lick: [ 0.22, 0.42 ], occl: 0.84, occlEdge: 0.14, hdr: 1.8 } );
+export const FIRE_BODY_RAMP = Object.freeze( [ [ 0, FIRE.accent ], [ 0.3, FIRE.deep ], [ 0.58, FIRE.main ], [ 1, FIRE.hi ] ] );
 
 /**
  * 蓄力（G6 N2 / §8.1 D1）：
@@ -69,7 +89,7 @@ export const PROJECTILE_FLIGHT = Object.freeze( { lunge: 0.12, lungeEnd: 0.18, m
  * width 是相对弹体半径的粗细；chargeLen 是蓄力时朝上舔的长度；fullSpeed 以上尾巴完全甩到身后。hdr 是色标顶端的倍率；
  * headHeat 是火舌最前端的热度（< 1：火舌从黄橙起步，白热只留给核心 —— 第 2 版火舌头部也是白的，整个弹体糊成一团白）。都是暂定（看图定）。
  */
-export const PROJECTILE_TONGUES = Object.freeze( { lobes: 3, perSpeed: 0.075, lenMin: 0.85, lenMax: 2.3, width: 1.35, chargeLen: 0.6, fullSpeed: 6, flow: 3.4, sway: 0.42, hdr: 1.5, headHeat: 0.62 } );
+export const PROJECTILE_TONGUES = Object.freeze( { lobes: 3, perSpeed: 0.075, lenMin: 0.85, lenMax: 2.3, width: 1.35, chargeLen: 0.6, fullSpeed: 6, flow: 3.4, sway: 0.42, hdr: 1.5, headHeat: 0.52 } );
 
 /**
  * 光团尾（G6 N2）：12 个，第 s 个直径 0.42 − 0.025s 米、α 0.95 − 0.065s。尾长 = clamp(速度 × perSpeed, lenMin, lenMax)（暂定）；
@@ -104,19 +124,42 @@ export function fireCoreMaterial( { ramp = FIRE_CORE_RAMP } = {} ) {
 }
 
 /**
- * 火焰外壳：比核心大一圈的球，用噪声侵蚀把轮廓啃成跳动的火舌（越靠轮廓侵蚀越多），噪声向上滚动；
- * 颜色偏橙红、强度比核心低，给火球一圈「烧着的边」而不是光滑的球面。
+ * 火焰本体（预乘）：比弹体大一圈、沿运动方向拉长的球（局部 +Z = 头）。
+ *   纹理   两层分形噪声，沿运动方向拉长、向尾部滚 —— 一缕一缕往后烧的火，不是平涂
+ *   热度   正对相机的中心 + 头部更热，噪声把它撕开；按 FIRE_BODY_RAMP 上色：亮橙的芯 → 橙红 → 暗红的边
+ *   轮廓   越靠边、越靠尾越容易被噪声啃掉（破碎的边）；顶点被几道正弦推出凹凸，尾部收细
  */
-export function flameShellMaterial() {
+export function flameBodyMaterial() {
 
+	const B = PROJECTILE_BODY;
 	const uTime = uniform( 0 );
 	const uIntensity = uniform( 1 );
-	const m = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
+	const m = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false } );
+	m.blending = CustomBlending;
+	m.blendSrc = OneFactor;
+	m.blendDst = OneMinusSrcAlphaFactor;
+	const p = positionLocal;
 	const f = facing();
-	const n = fbm01( positionLocal.mul( 1.9 ).add( vec3( uTime.mul( 0.6 ), uTime.mul( - 3.6 ), 0 ) ), 4 );
-	const mask = erode( n, float( 1 ).sub( f.mul( 0.95 ) ).mul( 0.85 ).add( 0.1 ), 0.06 );
-	m.colorNode = colorRamp( n.mul( f.add( 0.35 ) ).clamp( 0, 1 ), [ [ 0, FIRE.accent ], [ 0.45, FIRE.deep ], [ 1, FIRE.main ] ] ).mul( uIntensity );
-	m.opacityNode = mask;
+	const back = float( 1 ).sub( smoothstep( - 1.0, 0.3, p.z ) ); // 0 头 → 1 尾
+	const q = vec3( p.x.mul( B.detail ), p.y.mul( B.detail ), p.z.mul( B.detail * B.stretch ).add( uTime.mul( B.flow ) ) );
+	const n1 = fbm01( q, 4 );
+	const n2 = fbm01( q.mul( 2.4 ).add( vec3( 3.1, 7.7, uTime.mul( B.flow * 0.9 ) ) ), 2 );
+	const n = n1.mul( 0.68 ).add( n2.mul( 0.32 ) );
+	// 热度：噪声的一缕一缕为主，头部更热，正对相机的中心略热（太依赖朝向就是一个打了光的球）
+	const heat = n.sub( 0.5 ).mul( 1.0 ).add( f.pow( 0.8 ).mul( 0.42 ) ).add( p.z.mul( 0.2 ) ).add( 0.3 ).sub( back.mul( 0.12 ) ).clamp( 0, 1 );
+	// 轮廓：低频噪声决定啃进去多深，越靠尾啃得越深 → 尾部分成几条火舌，头部的边只是不齐
+	const nl = fbm01( vec3( p.x.mul( 1.3 ), p.y.mul( 1.3 ), p.z.mul( 0.6 ).add( uTime.mul( B.flow * 0.6 ) ) ), 2 );
+	// 按屏幕上离轮廓多远来啃（rho：0 正对相机 → 1 轮廓；朝向值在轮廓附近掉得太快，直接用它啃只啃得动最外面一圈）
+	const rho = float( 1 ).sub( f.mul( f ) ).max( 0 ).sqrt();
+	const edge = float( 1 ).sub( nl.mul( back.mul( B.lick[ 1 ] ).add( B.lick[ 0 ] ) ) );
+	const cover = float( 1 ).sub( smoothstep( edge.sub( 0.16 ), edge, rho.add( n.sub( 0.5 ).mul( 0.12 ) ) ) );
+	const glow = holdHue( colorRamp( heat, FIRE_BODY_RAMP ).mul( heat.mul( B.hdr - 0.35 ).add( 0.35 ) ) ).mul( uIntensity );
+	m.colorNode = glow.mul( cover );
+	m.opacityNode = cover.mul( mix( float( B.occlEdge ), float( B.occl ), smoothstep( 0.15, 0.55, heat ) ) );
+	// 顶点：几道慢的正弦把球面推出凹凸（轮廓不是正圆），尾部收细
+	const lump = sin( p.x.mul( 2.3 ).add( p.z.mul( 1.7 ) ).add( uTime.mul( 6.1 ) ) ).add( sin( p.y.mul( 2.9 ).sub( p.z.mul( 2.2 ) ).sub( uTime.mul( 4.7 ) ) ) ).mul( 0.5 );
+	const radial = float( 1 ).add( lump.mul( B.bulge ).mul( back.mul( 0.55 ).add( 0.45 ) ) ).mul( float( 1 ).sub( back.mul( B.taper ) ) );
+	m.positionNode = vec3( p.x.mul( radial ), p.y.mul( radial ), p.z );
 	m.userData.uTime = uTime;
 	m.userData.uIntensity = uIntensity;
 	return m;
@@ -370,9 +413,9 @@ export class ProjectileInstance extends VFXInstance {
 		this.upv = new Vector3();
 		this.tmp = new Vector3();
 
-		// 分层：核心（白热、进 bloom）→ 火焰外壳（侵蚀轮廓）→ 火舌 → 光团尾 → 光晕（物体级发光）→ 粒子 → 跟随光源
+		// 分层：白热芯（进 bloom）→ 火焰本体（预乘，盖住身后的加法层）→ 火舌 → 光团尾 → 光晕（物体级发光）→ 粒子 → 跟随光源
 		this.core = this.addMesh( new Mesh( new SphereGeometry( 1, 24, 16 ), fireCoreMaterial() ), 1.0 );
-		this.shell = this.addMesh( new Mesh( new SphereGeometry( 1, 32, 20 ), flameShellMaterial() ), 0.6 );
+		this.shell = this.addMesh( new Mesh( new SphereGeometry( 1, 40, 28 ), flameBodyMaterial() ), 0.5 );
 		this.halo = this.addMesh( new Sprite( haloMaterial() ), 0.0 );
 		this.tongues = this.addMesh( new Mesh( tongueGeometry(), tongueMaterial() ), 0.7 );
 		this.orbs = this.addMesh( new Mesh( orbGeometry( PROJECTILE_ORBS.count ), orbMaterial() ), 0.5 );
@@ -477,26 +520,27 @@ export class ProjectileInstance extends VFXInstance {
 	onTier( tier ) {
 
 		// low 档没有 bloom：光晕加强，改物体级发光；高档光晕收一点，交给 bloom
-		this.haloGain = tier === 'low' ? 1.6 : tier === 'med' ? 0.9 : 0.75;
+		this.haloGain = tier === 'low' ? 1.6 : tier === 'med' ? 0.75 : 0.6;
 
 	}
 
 	/** 弹体各层摆到 this.pos：r 半径、gain 亮度倍率、len 火舌长、tongue 火舌亮度、erodeBias 火舌整体提前侵蚀。 */
 	_body( r, gain, len, tongue, erodeBias ) {
 
-		const T = PROJECTILE_TONGUES;
-		this.core.position.copy( this.pos );
+		const T = PROJECTILE_TONGUES, B = PROJECTILE_BODY;
+		// 局部 +Z 对着尾巴的反方向（头朝前）：火焰本体和火舌共用
+		this.tmp.copy( this.tail ).negate();
+		this.q.setFromUnitVectors( AXIS_Z, this.tmp );
+		this.core.position.copy( this.pos ).addScaledVector( this.tmp, r * PROJECTILE_CORE_LEAD );
 		this.core.scale.setScalar( r * PROJECTILE_CORE_SIZE );
 		this.shell.position.copy( this.pos );
-		this.shell.scale.setScalar( r * 1.5 );
+		this.shell.quaternion.copy( this.q );
+		this.shell.scale.set( r * B.size, r * B.size, r * B.size * B.long );
 		this.halo.position.copy( this.pos );
 		this.halo.scale.setScalar( r * 5.5 );
 		this.core.material.userData.uIntensity.value = PROJECTILE_CORE_GAIN * gain;
-		this.shell.material.userData.uIntensity.value = 1.2 * gain;
+		this.shell.material.userData.uIntensity.value = gain;
 		this.halo.material.userData.uIntensity.value = 0.35 * gain * this.haloGain;
-		// 火舌：局部 +Z 对着尾巴的反方向（头朝前）
-		this.tmp.copy( this.tail ).negate();
-		this.q.setFromUnitVectors( AXIS_Z, this.tmp );
 		this.tongues.position.copy( this.pos );
 		this.tongues.quaternion.copy( this.q );
 		this.tongues.scale.set( r * T.width, r * T.width, Math.max( 1e-3, len ) );
@@ -711,12 +755,12 @@ export class ProjectileInstance extends VFXInstance {
 /**
  * 层清单（E8，layer-lint.js 格式；spawn = 0，蓄力 0.7 s，默认 10 m / 18 m/s 飞行到 1.256 s 命中；冲击另算，见 C01 IMPACT_LAYER_LIST）。
  * hdr 按材质系数估算：核心 FIRE_CORE_RAMP 顶端 1 × (1.2 + 0.3) × 1.2 = 1.8；火舌 1.5；收拢轨迹 2.2；
- * 掉落火星 2.4；出膛小星芒 2.4；光团 0.55；壳 1.2；光晕 0.35。没有超过 4 的层（G6 §3.0 第 5 条）。
+ * 掉落火星 2.4；出膛小星芒 2.4；光团 0.55；火焰本体 1.7（预乘）；光晕 0.35。没有超过 4 的层（G6 §3.0 第 5 条）。
  */
 export const PROJECTILE_LAYER_LIST = Object.freeze( [
 	{ id: 'core', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 1.8 },
 	{ id: 'halo', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 0.35 },
-	{ id: 'shell', role: 'body', start: 0, life: 1.256, blend: 'additive', hdr: 1.2 },
+	{ id: 'shell', role: 'body', start: 0, life: 1.256, blend: 'premult', hdr: 1.7 },
 	{ id: 'tongues', role: 'body', start: 0, life: 1.256, blend: 'additive', hdr: 1.5 },
 	{ id: 'gather', role: 'sparks', start: 0, life: 0.7, blend: 'additive', hdr: 2.2 },
 	{ id: 'telegraph', role: 'flash', start: 0.042, life: 0.66, blend: 'additive', hdr: 1.7 },

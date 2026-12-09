@@ -230,8 +230,9 @@ def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tup
 # 原 6af8da4d / 1.6547% → 5a80fe7d / 1.6249%（2026-12-09，本机 Chrome 无头）。
 # ART-D1 美术返工后重录：D1 的画面整个换了（爆心改成七色标火球团、拖尾改成火舌 + 光团尾、焦痕改成三层裂纹贴花），
 # 5a80fe7d / 1.6249% → 3b6c078f / 1.3753%（2026-12-09，本机 Chrome 无头）。引擎与管线没动。
-GOLDEN_HASH = "3b6c078f"
-GOLDEN_BRIGHT = 1.3753
+# ART-D1 第 7 版（放射火花线、火焰本体、尘环受光、暖色星芒）：3b6c078f / 1.3753% → 6de2963b / 1.3645%（同日，同环境）。
+GOLDEN_HASH = "6de2963b"
+GOLDEN_BRIGHT = 1.3645
 
 
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
