@@ -1,0 +1,171 @@
+// K01 —— three.quarks/webgpu 批渲染的配方约定（G3 §1.1；three.quarks MIT）
+//
+// 约定（VFXDirector 依赖这些，配方都用这里的工厂建系统）：
+//   - 持续发射的系统：looping、duration 1、emissionOverTime 是 ConstantValue（Director 每步写 baseRate × phase × 档位乘子）。
+//   - 一次爆发的系统：不 looping、emissionBursts[0].count 是 ConstantValue、time 0（Director 重启系统时按档位写入颗数）。
+//     quarks 的 burst cycle / interval 不执行，多次爆发由配方按时间表重复 fire()（G3 §5 第 2 条）。
+//   - 每个系统独立材质：批的合批键看 map / blending / renderOrder 等，不看 userData；
+//     emissive 倍率记在 material.userData.vfxEmissive，批重建后 Director 据此重挂 MRT。
+//   - 颜色按 sRGB 显示值写（quarks 的 webgl-compatible 色彩模式会在 GPU 上解码成线性）。
+//   - 次级运动：options 里给 turbulence（湍流）/ drag（阻尼）/ spin（自转），或直接传 behaviors。
+//   - 序列帧（sprite sheet）：tiles: [列, 行]、blendTiles（相邻帧插值）、startTile（起始帧，数或 [min, max]）、
+//     frameOverLife: [起始帧, 结束帧]（随寿命线性播放）。quarks 的 uTileCount / vTileCount / blendTiles / startTileIndex 原样转发。
+//   - 尺度：配方按 1 m 世界写；VFXDirector 在 spawn 时按实例 scale 缩放发射器、起始速度、ApplyForce 与 TurbulenceField。
+import { MeshBasicMaterial, AdditiveBlending, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, AddEquation } from 'three/webgpu';
+import {
+	ParticleSystem, ConstantValue, IntervalValue, ConstantColor, Vector4, Vector3, Gradient, ColorOverLife, SizeOverLife,
+	PiecewiseBezier, Bezier, ApplyForce, SphereEmitter, RenderMode, TurbulenceField, SpeedOverLife, RotationOverLife, FrameOverLife
+} from 'three.quarks/webgpu';
+import { VfxRng, withVfxRng } from '../rng.js';
+
+export { RenderMode, IntervalValue, ConstantValue, Vector3 as QVector3 };
+
+/** 加法混合材质（发光层：火焰头、火花、余烬）。 */
+export function additiveMaterial( map, { emissive = 0.6 } = {} ) {
+
+	const m = new MeshBasicMaterial( { map, transparent: true, depthWrite: false, blending: AdditiveBlending } );
+	m.userData.vfxEmissive = emissive;
+	return m;
+
+}
+
+/**
+ * 预乘 alpha 材质（One, OneMinusSrcAlpha）：rgb 是发出的光、alpha 是遮挡。
+ * alpha≈0 时等于加法发光，rgb≈0 时等于吸收遮挡——火转烟（C12）、烟团都用它（贴图要用预乘版）。
+ */
+export function premultMaterial( map, { emissive = 0.4 } = {} ) {
+
+	const m = new MeshBasicMaterial( { map, transparent: true, depthWrite: false } );
+	m.blending = CustomBlending;
+	m.blendEquation = AddEquation;
+	m.blendSrc = OneFactor;
+	m.blendDst = OneMinusSrcAlphaFactor;
+	m.userData.vfxEmissive = emissive;
+	return m;
+
+}
+
+/** [[t, r, g, b, a], ...] → quarks Gradient（颜色与 alpha 各一条折线）。 */
+export function gradient( stops ) {
+
+	return new Gradient(
+		stops.map( ( s ) => [ new Vector3( s[ 1 ], s[ 2 ], s[ 3 ] ), s[ 0 ] ] ),
+		stops.map( ( s ) => [ s[ 4 ], s[ 0 ] ] )
+	);
+
+}
+
+/** 三次贝塞尔尺寸曲线（0..1 寿命 → 倍率）。 */
+export function curve( a, b, c, d ) {
+
+	return new PiecewiseBezier( [ [ new Bezier( a, b, c, d ), 0 ] ] );
+
+}
+
+/**
+ * 次级运动：湍流（速度场噪声，让烟和余烬「飘」而不是直线走）。
+ * quarks 的 TurbulenceField 在构造时用 Math.random 取时间偏移，这里用 seed 固定，并挂 vfxReset 让每次出场复位
+ * （VFXInstance._show 调用），保证同 seed 重播一致。
+ * @param {{ scale?:number, octaves?:number, strength?:number|[number,number,number], timeScale?:number, seed?:number }} o
+ */
+export function turbulence( { scale = 1.2, octaves = 2, strength = 1.5, timeScale = 0.6, seed = 1 } = {} ) {
+
+	const k = Array.isArray( strength ) ? strength : [ strength, strength, strength ];
+	const field = withVfxRng( new VfxRng( seed ), () => new TurbulenceField(
+		new Vector3( scale, scale, scale ), octaves, new Vector3( k[ 0 ], k[ 1 ], k[ 2 ] ), new Vector3( timeScale, timeScale, timeScale ) ) );
+	const initial = field.timeOffset.clone();
+	field.vfxReset = () => field.timeOffset.copy( initial );
+	return field;
+
+}
+
+/** 次级运动：阻尼（速度倍率随寿命从 1 降到 end，火花「冲出去再刹住」）。 */
+export function drag( end = 0.3, bend = 0.5 ) {
+
+	const mid = 1 - ( 1 - end ) * bend;
+	return new SpeedOverLife( new PiecewiseBezier( [ [ new Bezier( 1, mid, end + ( mid - end ) * 0.3, end ), 0 ] ] ) );
+
+}
+
+/** 粒子自转（rad/s 区间），烟团慢转避免贴图一眼重复。 */
+export function spin( min, max ) {
+
+	return new RotationOverLife( new IntervalValue( min, max ) );
+
+}
+
+function range( v ) {
+
+	return Array.isArray( v ) ? new IntervalValue( v[ 0 ], v[ 1 ] ) : new ConstantValue( v );
+
+}
+
+function baseParams( o ) {
+
+	const behaviors = [];
+	if ( o.color ) behaviors.push( new ColorOverLife( o.color ) );
+	if ( o.size ) behaviors.push( new SizeOverLife( o.size ) );
+	if ( o.force ) behaviors.push( new ApplyForce( new Vector3( o.force[ 0 ], o.force[ 1 ], o.force[ 2 ] ), new ConstantValue( o.force[ 3 ] ?? 1 ) ) );
+	if ( o.turbulence ) behaviors.push( turbulence( o.turbulence ) );
+	if ( o.drag !== undefined ) behaviors.push( drag( o.drag ) );
+	if ( o.spin ) behaviors.push( spin( o.spin[ 0 ], o.spin[ 1 ] ) );
+	if ( o.frameOverLife ) {
+
+		const [ f0, f1 ] = o.frameOverLife;
+		behaviors.push( new FrameOverLife( new PiecewiseBezier( [ [ new Bezier( f0, f0 + ( f1 - f0 ) / 3, f0 + ( f1 - f0 ) * 2 / 3, f1 ), 0 ] ] ) ) );
+
+	}
+
+	if ( o.behaviors ) behaviors.push( ...o.behaviors );
+	const p = {
+		startLife: range( o.life ?? 1 ),
+		startSpeed: range( o.speed ?? 0 ),
+		startSize: range( o.startSize ?? 0.2 ),
+		startRotation: range( o.rotation ?? [ 0, Math.PI * 2 ] ),
+		startColor: new ConstantColor( new Vector4( ...( o.tint ?? [ 1, 1, 1, 1 ] ) ) ),
+		shape: o.shape ?? new SphereEmitter( { radius: o.radius ?? 0.1, thickness: 1 } ),
+		material: o.material,
+		renderMode: o.renderMode ?? RenderMode.BillBoard,
+		renderOrder: o.renderOrder ?? 0,
+		worldSpace: true,
+		behaviors,
+		softParticles: !! o.soft,
+		softNearFade: 0,
+		softFarFade: o.softFar ?? 0.5
+	};
+	if ( p.renderMode === RenderMode.StretchedBillBoard ) p.speedFactor = o.speedFactor ?? 0.02;
+	if ( o.tiles ) {
+
+		p.uTileCount = o.tiles[ 0 ];
+		p.vTileCount = o.tiles[ 1 ];
+		p.blendTiles = !! o.blendTiles;
+		p.startTileIndex = range( o.startTile ?? 0 );
+
+	}
+
+	return p;
+
+}
+
+/** 持续发射系统（发射率由 Director 控制）。 */
+export function rateSystem( o ) {
+
+	return new ParticleSystem( Object.assign( baseParams( o ), {
+		duration: 1,
+		looping: true,
+		emissionOverTime: new ConstantValue( 0 )
+	} ) );
+
+}
+
+/** 一次爆发系统（颗数由 Director 按档位写入；fire() 触发）。 */
+export function burstSystem( o ) {
+
+	return new ParticleSystem( Object.assign( baseParams( o ), {
+		duration: o.duration ?? 10,
+		looping: false,
+		emissionOverTime: new ConstantValue( 0 ),
+		emissionBursts: [ { time: 0, count: new ConstantValue( 0 ), cycle: 1, interval: 0.01, probability: 1 } ]
+	} ) );
+
+}

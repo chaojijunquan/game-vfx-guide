@@ -16,3 +16,4 @@
 *.webp binary
 *.glb binary
 *.ktx2 binary
+demo/vendor/** -text

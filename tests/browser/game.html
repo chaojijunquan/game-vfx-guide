@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<link rel="icon" href="data:," />
+<title>最小游戏接入（engine_check 用）</title>
+<!--
+  一个「游戏」：自己的渲染器、场景、相机和主循环，不引用 demo/engine/ 的任何东西，只用 code/threejs/ 的引擎模块。
+  三种接法（?post=）：
+    none —— 游戏直接 renderer.render(scene, camera)，没有任何后处理
+    own  —— 游戏有自己的后处理（pass + bloom），不带本引擎的 MRT
+    vfx  —— 用本引擎 post.js 的管线（选择性 bloom + vfxMask），并 director.usePipeline(pipe)
+  其余开关：forceWebGL=1 · tier=low|med|high · worldScale=<数> · autofire=1（就绪后立刻放一发，测首播卡顿）
+  tests/browser/engine_check.py 通过 window.__g 驱动它；页面不弹任何对话框。
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "/demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "/demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "/demo/vendor/three/examples/jsm/",
+    "three.quarks": "/demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "/demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "/demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+<style>body { margin: 0; background: #000; } canvas { display: block; }</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { pass } from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { VFXDirector } from '/code/threejs/director.js';
+import { buildPipeline } from '/code/threejs/post.js';
+import { projectileDef } from '/code/threejs/recipes/C02-projectile.js';
+import { impactDef, embersDef } from '/code/threejs/recipes/C01-impact.js';
+import { scorchDef } from '/code/threejs/recipes/M15-ground-scorch.js';
+
+const qs = new URLSearchParams( location.search );
+const forceWebGL = qs.get( 'forceWebGL' ) === '1';
+const postMode = qs.get( 'post' ) || 'none';
+let tier = qs.get( 'tier' ) || 'high';
+const worldScale = Number( qs.get( 'worldScale' ) || 1 );
+const errors = [];
+window.addEventListener( 'error', ( e ) => errors.push( String( e.message ) ) );
+window.addEventListener( 'unhandledrejection', ( e ) => errors.push( 'rejection: ' + String( e.reason && e.reason.message || e.reason ) ) );
+const G = { errors, ready: false, THREE };
+window.__g = G;
+
+const renderer = new THREE.WebGPURenderer( { antialias: true, forceWebGL } );
+renderer.setSize( 800, 450, false );
+renderer.setPixelRatio( 1 );
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild( renderer.domElement );
+await renderer.init();
+
+// 游戏场景：灰色地面、灰色目标箱（不含暖色，方便按暖色像素判断特效可见）
+const scene = new THREE.Scene();
+scene.background = new THREE.Color( 0x1c2028 );
+scene.add( new THREE.HemisphereLight( 0xdde6ff, 0x202020, 1.4 ) );
+const ground = new THREE.Mesh( new THREE.PlaneGeometry( 60, 60 ), new THREE.MeshStandardNodeMaterial( { color: 0x4a4f58 } ) );
+ground.rotation.x = - Math.PI / 2;
+scene.add( ground );
+const target = new THREE.Mesh( new THREE.BoxGeometry( 1, 2, 1 ), new THREE.MeshStandardNodeMaterial( { color: 0x6a6e78 } ) );
+target.position.set( 5, 1, - 2 );
+scene.add( target );
+const camera = new THREE.PerspectiveCamera( 50, 16 / 9, 0.1, 200 );
+camera.position.set( 0, 4, 12 );
+camera.lookAt( 0, 1, 0 );
+
+let director = null, pipe = null, live = false;
+const hits = [];
+
+function makePipe() {
+
+	if ( postMode === 'vfx' ) return buildPipeline( renderer, scene, camera, { bloom: tier === 'low' ? false : { threshold: 0.7, resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: true } );
+	if ( postMode === 'own' ) {
+
+		// 游戏自己的后处理链：不知道本引擎的 MRT 输出
+		const sp = pass( scene, camera );
+		const col = sp.getTextureNode( 'output' );
+		const b = bloom( col, 0.4, 0.2, 0.9 );
+		const p = new THREE.RenderPipeline( renderer );
+		p.outputNode = col.add( b );
+		return { render: () => p.render(), dispose: () => {
+
+			p.dispose();
+			b.dispose();
+			sp.dispose();
+
+		} };
+
+	}
+
+	return { render: () => renderer.render( scene, camera ), dispose() {} };
+
+}
+
+function attachPipe() {
+
+	pipe = makePipe();
+	// 接法 c：本引擎管线才需要特效材质写 MRT（emissive / vfxMask）；接法 a / b 不调用，材质只写普通颜色
+	if ( director.usePipeline ) director.usePipeline( postMode === 'vfx' ? pipe : null );
+
+}
+
+async function init( seed = 1 ) {
+
+	live = false;
+	director = new VFXDirector( renderer, scene, camera, { tier, seed, worldScale } );
+	director.register( projectileDef( { id: 'fireball', impact: 'impact' } ) );
+	director.register( impactDef() );
+	director.register( scorchDef() );
+	director.register( embersDef() );
+	director.on( 'hit', ( e ) => hits.push( { t: e.t, role: e.role, power: e.power, shake: e.shake, hitStop: e.hitStop, source: e.source, dir: e.dir.toArray() } ) );
+	attachPipe();
+	const t0 = performance.now();
+	await director.warmup( async () => {
+
+		director.beforeRender();
+		pipe.render();
+
+	} );
+	G.warmupMs = performance.now() - t0;
+	director.reset( seed );
+	live = true;
+
+}
+
+function disposeAll() {
+
+	live = false;
+	director.dispose();
+	pipe.dispose();
+	director = null;
+	pipe = null;
+
+}
+
+let paused = false, last = performance.now();
+G.frameLog = null;
+renderer.setAnimationLoop( () => {
+
+	const now = performance.now();
+	const dt = ( now - last ) / 1000;
+	last = now;
+	if ( G.frameLog ) G.frameLog.push( +( dt * 1000 ).toFixed( 2 ) );
+	if ( director && pipe ) {
+
+		// 预热期间（live = false）照样走游戏选定的管线渲染，只是不推进特效
+		if ( live && ! paused ) director.tick( dt );
+		director.beforeRender();
+		pipe.render();
+
+	} else renderer.render( scene, camera );
+
+} );
+
+const nextFrames = ( n = 3 ) => new Promise( ( r ) => {
+
+	let k = 0;
+	const f = () => ( ++ k >= n ? r() : requestAnimationFrame( f ) );
+	requestAnimationFrame( f );
+
+} );
+
+G.init = init;
+G.dispose = disposeAll;
+G.director = () => director;
+G.pipe = () => pipe;
+G.hits = hits;
+G.renderer = renderer;
+G.scene = scene;
+G.camera = camera;
+G.target = target;
+G.nextFrames = nextFrames;
+G.setPaused = ( p ) => {
+
+	paused = !! p;
+
+};
+
+G.mem = () => ( { textures: renderer.info.memory.textures, texturesSize: renderer.info.memory.texturesSize, renderTargets: renderer.info.memory.renderTargets,
+	geometries: renderer.info.memory.geometries } );
+G.fire = ( p = {} ) => director.spawn( 'fireball', Object.assign( { from: new THREE.Vector3( - 5, 1.5, 0 ), to: target.position.clone(), power: 1, chargeTime: 0.7 }, p ) );
+/** 切档：游戏侧按档重建自己的管线（实验室同样做法），Director 切 quarks 档 */
+G.setTier = ( t ) => {
+
+	tier = t;
+	director.setTier( t );
+	pipe.dispose();
+	attachPipe();
+
+};
+
+G.rebuildPipeline = () => {
+
+	pipe.dispose();
+	attachPipe();
+
+};
+
+/** 跳到放出第一发后的模拟时刻 t（暂停），等几帧让画面刷新 */
+G.goto = async ( t, p = {} ) => {
+
+	paused = true;
+	director.reset( 1 );
+	hits.length = 0;
+	if ( t > 0 ) {
+
+		G.fire( p );
+		director.advance( Math.round( t * 60 ) );
+
+	}
+
+	await nextFrames( 3 );
+	return director.time;
+
+};
+
+await init( 1 );
+G.ready = true;
+G.backend = director.backend;
+if ( qs.get( 'autofire' ) === '1' ) {
+
+	G.frameLog = [];
+	G.fire();
+
+}
+</script>
+</body>
+</html>

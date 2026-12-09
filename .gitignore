@@ -6,3 +6,5 @@ source-notes/_frames/
 *_probe/
 .codegraph/
 node_modules/
+.ccx/
+.tt-zlp/

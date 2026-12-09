@@ -1,0 +1,576 @@
+// lab.js —— three.js 3D 游戏特效实验室外壳
+// 引擎模块从 ../../code/threejs/ 引用（单一真源）；本文件只管页面：URL 开关、控件、HUD、打击感演示消费端、确定性截取。
+//
+// URL 开关（设计书 §3.5）：
+//   forceWebGL=1（别名 backend=webgl）· fx=D1…D8 · t=<秒> · seed=<整数> · tier=low|med|high|auto · reduced=flash,motion
+//   hitfeel=off · bg=dark|noon · meter=off|on|full|overdraw · hud=0 · paused=1
+// 确定性：固定 1/60 步长；?t= 时重置种子后按固定步重放到 t（不看墙钟）；tier=auto 且给了 t 时锁定 high（调速器看墙钟，会破坏复现）。
+import * as THREE from 'three/webgpu';
+import { VFXDirector } from '../../code/threejs/director.js';
+import { buildPipeline } from '../../code/threejs/post.js';
+import { VfxMeter, analyzeFrame, LAB_CONSTANTS } from '../../code/threejs/meters.js';
+import { radialTexture, puffTexture, starTexture, textureKB } from '../../code/threejs/textures.js';
+import { createStage } from './stage.js';
+import { Hud } from './hud.js';
+import { HitFeelDemo } from './hitfeel-demo.js';
+import { DEMOS } from './demos/index.js';
+
+const W = 960, H = 540;
+const PIXEL_RATIO_CAP = { high: 2, med: 1.5, low: 1 }; // §3.3
+const STEP = 1 / 60;
+
+const qs = new URLSearchParams( location.search );
+const pick = ( key, allowed, def ) => ( allowed.includes( qs.get( key ) ) ? qs.get( key ) : def );
+const reducedParam = qs.has( 'reduced' ) ? new Set( qs.get( 'reduced' ).split( ',' ).map( ( s ) => s.trim() ) ) : null;
+const prefersReduced = typeof matchMedia === 'function' && matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+const P = {
+	forceWebGL: qs.get( 'forceWebGL' ) === '1' || qs.get( 'backend' ) === 'webgl',
+	fx: ( qs.get( 'fx' ) || 'D1' ).toUpperCase(),
+	t: qs.has( 't' ) ? Math.max( 0, Number( qs.get( 't' ) ) || 0 ) : null,
+	seed: qs.has( 'seed' ) ? ( parseInt( qs.get( 'seed' ), 10 ) >>> 0 ) : 1,
+	tier: pick( 'tier', [ 'low', 'med', 'high', 'auto' ], 'auto' ),
+	reducedFlash: reducedParam ? reducedParam.has( 'flash' ) : prefersReduced,
+	reducedMotion: reducedParam ? reducedParam.has( 'motion' ) : prefersReduced,
+	hitfeel: qs.get( 'hitfeel' ) !== 'off',
+	bg: pick( 'bg', [ 'dark', 'noon' ], 'dark' ),
+	meter: pick( 'meter', [ 'off', 'on', 'full', 'overdraw' ], 'on' ),
+	hud: qs.get( 'hud' ) !== '0',
+	paused: qs.get( 'paused' ) === '1'
+};
+
+const $ = ( id ) => document.getElementById( id );
+const notes = [];
+
+function fnvBytes( bytes ) {
+
+	let h = 0x811c9dc5;
+	for ( let i = 0; i < bytes.length; i ++ ) h = Math.imul( h ^ bytes[ i ], 0x01000193 ) >>> 0;
+	return ( h >>> 0 ).toString( 16 ).padStart( 8, '0' );
+
+}
+
+function toBase64( bytes ) {
+
+	let s = '';
+	for ( let i = 0; i < bytes.length; i += 0x8000 ) s += String.fromCharCode.apply( null, bytes.subarray( i, i + 0x8000 ) );
+	return btoa( s );
+
+}
+
+function fromBase64( b64 ) {
+
+	const s = atob( b64 );
+	const out = new Uint8Array( s.length );
+	for ( let i = 0; i < s.length; i ++ ) out[ i ] = s.charCodeAt( i );
+	return out;
+
+}
+
+function pipelineOptions( tier, meterOn ) {
+
+	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT），改物体级发光
+	if ( tier === 'low' ) return { bloom: false, vfxMask: meterOn };
+	return { bloom: { strength: 0.6, radius: 0.3, threshold: 0.7, resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn };
+
+}
+
+async function main() {
+
+	const status = $( 'status' );
+	const demoDef = DEMOS.find( ( d ) => d.id === P.fx );
+	let demoUsed = demoDef && ! demoDef.disabled ? demoDef : DEMOS[ 0 ];
+	if ( demoDef && demoDef.disabled ) notes.push( `${demoDef.id}「${demoDef.name}」P2c 实现，先显示 D1` );
+	const lockedAuto = P.tier === 'auto' && P.t !== null;
+	const startTier = lockedAuto ? 'high' : P.tier;
+	if ( lockedAuto ) notes.push( '给了 ?t=，auto 档锁定为 high（调速器看墙钟，会破坏复现）' );
+
+	const renderer = new THREE.WebGPURenderer( { antialias: false, forceWebGL: P.forceWebGL, trackTimestamp: true } );
+	renderer.toneMapping = THREE.ACESFilmicToneMapping;
+	renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, PIXEL_RATIO_CAP[ startTier === 'auto' ? 'high' : startTier ] ) );
+	renderer.setSize( W, H, false );
+	$( 'view' ).appendChild( renderer.domElement );
+	await renderer.init();
+
+	const stage = createStage( { bg: P.bg, aspect: W / H } );
+	const { scene, camera } = stage;
+	const director = new VFXDirector( renderer, scene, camera, { tier: startTier, seed: P.seed, reducedFlash: P.reducedFlash, reducedMotion: P.reducedMotion } );
+	const demo = demoUsed.setup( { director, stage } );
+	const hitfeel = new HitFeelDemo( { enabled: P.hitfeel } );
+	director.on( 'hit', ( e ) => hitfeel.onHit( e ) );
+	director.onStep( demo.hook );
+	director.onStep( ( h ) => {
+
+		hitfeel.step( h );
+		director.setHitStop( hitfeel.hitStopActive );
+
+	} );
+
+	const meterOn = P.meter !== 'off';
+	let pipe = buildPipeline( renderer, scene, camera, pipelineOptions( director.tier, meterOn ) );
+	director.usePipeline( pipe ); // 接法 c：本引擎管线，特效材质挂 MRT（emissive / vfxMask）
+	const meter = new VfxMeter( renderer );
+	let meterReason = '';
+	if ( P.meter === 'off' ) meterReason = '?meter=off';
+	else if ( P.meter === 'overdraw' ) meterReason = 'overdraw 诊断模式 P2c 实现';
+	if ( meterOn ) {
+
+		await meter.init();
+		if ( meter.available ) meter.setSource( pipe );
+		else meterReason = meter.error || '后端不支持读回';
+
+	}
+
+	const state = {
+		paused: P.paused, drawCalls: null, cpuMs: null, gpuMs: null, tierReason: '',
+		peaks: { drawCalls: 0, fireballParticles: 0, impactParticles: 0, brightFireball: 0, brightImpact: 0, concurrent: 0, gpuMs: 0 },
+		sampleClock: new Map(), lastSampleT: null, capture: null
+	};
+
+	director.on( 'tier', ( { tier, auto, change } ) => {
+
+		state.tierReason = change ? change.reason : '';
+		pipe.dispose();
+		pipe = buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn ) );
+		director.usePipeline( pipe ); // low 档关 bloom 但仍有 vfxMask（读数开时），两种情况 MRT 都在；读数关 + low 档时才没有 MRT
+		renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, PIXEL_RATIO_CAP[ tier ] ) );
+		renderer.setSize( W, H, false );
+		if ( meter.available ) meter.setSource( pipe );
+		syncControls();
+		if ( ! auto ) resetPeaks();
+
+	} );
+
+	status.textContent = '预热中（编译着色器）…';
+	await director.warmup( async () => {
+
+		director.beforeRender();
+		pipe.render();
+		if ( meter.available ) meter.renderToTarget();
+
+	} );
+
+	function resetPeaks() {
+
+		meter.resetPeaks();
+		for ( const k of Object.keys( state.peaks ) ) state.peaks[ k ] = 0;
+		director._peakParticles = director._particles;
+
+	}
+
+	function restart( seed = director.seed ) {
+
+		director.reset( seed );
+		demo.reset();
+		hitfeel.reset();
+		if ( P.t !== null && ! restart.used ) {
+
+			director.advance( Math.round( P.t / STEP ) );
+			restart.used = true;
+
+		}
+
+		resetPeaks();
+
+	}
+
+	/** 跳到模拟时刻 t（重置种子后按固定步重放）并暂停；与 ?t= 首次加载的画面一致。 */
+	function seek( t, seed = director.seed ) {
+
+		director.reset( seed );
+		demo.reset();
+		hitfeel.reset();
+		director.advance( Math.round( Math.max( 0, t ) / STEP ) );
+		resetPeaks();
+		state.paused = true;
+		syncControls();
+
+	}
+
+	restart( P.seed );
+	status.textContent = '';
+
+	// ---- 控件 ----
+	const demoBox = $( 'demos' );
+	for ( const d of DEMOS ) {
+
+		const b = document.createElement( 'button' );
+		b.textContent = `${d.id} ${d.name}`;
+		b.disabled = !! d.disabled;
+		b.title = d.disabled ? 'P2c 实现' : `${d.covers} · ${d.style} · ${d.recipes}`;
+		if ( d.disabled ) b.append( Object.assign( document.createElement( 'small' ), { textContent: ' P2c 实现' } ) );
+		if ( d === demoUsed ) b.classList.add( 'active' );
+		demoBox.append( b );
+
+	}
+
+	const tierButtons = {};
+	for ( const t of [ 'low', 'med', 'high', 'auto' ] ) {
+
+		const b = document.createElement( 'button' );
+		b.textContent = t;
+		b.title = { low: '键盘 1', med: '键盘 2', high: '键盘 3', auto: '键盘 0' }[ t ];
+		b.addEventListener( 'click', () => setTier( t ) );
+		$( 'tiers' ).append( b );
+		tierButtons[ t ] = b;
+
+	}
+
+	function setTier( t ) {
+
+		director.setTier( t );
+		syncControls();
+
+	}
+
+	function syncControls() {
+
+		for ( const [ t, b ] of Object.entries( tierButtons ) ) b.classList.toggle( 'active', director.auto ? t === 'auto' : t === director.tier );
+		$( 'reducedFlash' ).checked = director.reducedFlash;
+		$( 'reducedMotion' ).checked = director.reducedMotion;
+		$( 'pause' ).textContent = state.paused ? '继续' : '暂停';
+
+	}
+
+	$( 'reducedFlash' ).addEventListener( 'change', ( e ) => director.setSafety( { reducedFlash: e.target.checked } ) );
+	$( 'reducedMotion' ).addEventListener( 'change', ( e ) => director.setSafety( { reducedMotion: e.target.checked } ) );
+	$( 'replay' ).addEventListener( 'click', () => restart() );
+	$( 'pause' ).addEventListener( 'click', () => {
+
+		state.paused = ! state.paused;
+		syncControls();
+
+	} );
+	$( 'seed' ).value = String( P.seed );
+	$( 'applySeed' ).addEventListener( 'click', () => restart( parseInt( $( 'seed' ).value, 10 ) >>> 0 ) );
+	$( 'exportBudget' ).addEventListener( 'click', () => {
+
+		$( 'budgetOut' ).value = JSON.stringify( budgetJson(), null, 2 );
+		$( 'budgetOut' ).hidden = false;
+
+	} );
+	window.addEventListener( 'keydown', ( e ) => {
+
+		if ( e.target && e.target.tagName === 'INPUT' ) return;
+		const map = { Digit1: 'low', Digit2: 'med', Digit3: 'high', Digit0: 'auto' };
+		if ( map[ e.code ] ) setTier( map[ e.code ] );
+		else if ( e.code === 'Space' ) {
+
+			state.paused = ! state.paused;
+			syncControls();
+			e.preventDefault();
+
+		} else if ( e.code === 'KeyR' ) restart();
+
+	} );
+	syncControls();
+
+	const hud = new Hud( $( 'hud' ) );
+	if ( ! P.hud ) $( 'hud' ).hidden = true;
+	if ( ! P.hitfeel ) notes.push( 'hitfeel=off：hit 事件照发，震屏与顿帧置 0' );
+	if ( director.caps.note ) notes.push( director.caps.note );
+	if ( P.forceWebGL ) notes.push( '固定走 WebGL2 回退后端（?forceWebGL=1）' );
+	$( 'notes' ).textContent = notes.join( '；' );
+
+	// ---- 预算 JSON（vfx_budget_check.py 的输入格式）----
+	function texKB( list ) {
+
+		return list.reduce( ( s, t ) => s + textureKB( t ), 0 );
+
+	}
+
+	function budgetJson() {
+
+		const s = director.stats();
+		const pk = state.peaks;
+		const mp = meter.peaks;
+		const hitMs = Math.round( demo.hitTime * 1000 );
+		const meterOk = meter.available && mp.samples > 0;
+		// emitters / draw_calls 按实例结构实读（director.footprint：网格数 + 所在 quarks 批数），不手写
+		const fpFire = director.footprint( 'fireball' );
+		const embersOn = ( director.defs.get( 'embers' ).tierMask || [ s.tier ] ).includes( s.tier );
+		const fpHit = [ 'impact', 'scorch' ].concat( embersOn ? [ 'embers' ] : [] ).map( ( id ) => director.footprint( id ) );
+		const sum = ( k ) => fpHit.reduce( ( a, f ) => a + f[ k ], 0 );
+		const fx = {
+			id: 'D1-fireball',
+			particles: pk.fireballParticles,
+			emitters: fpFire.emitters,
+			draw_calls: fpFire.drawCalls,
+			post_passes: 0,
+			texture_kb: texKB( [ radialTexture( { size: 32, power: 1.5 } ), puffTexture( { seed: 3, size: 64 } ), radialTexture( { size: 16, power: 1.2 } ) ] ),
+			duration_ms: hitMs + 1000,
+			flash_times_ms: [],
+			start_ms: 0,
+			has_low_tier_fallback: true
+		};
+		const im = {
+			id: 'D1-impact',
+			particles: pk.impactParticles,
+			emitters: sum( 'emitters' ), // 冲击叠层 + 焦痕 + 余烬（low 档 tierMask 不出余烬）
+			draw_calls: sum( 'drawCalls' ),
+			post_passes: pipe.passCount,
+			texture_kb: texKB( [ radialTexture( { size: 16, power: 1.0 } ), puffTexture( { seed: 5, size: 64 } ), puffTexture( { seed: 11, size: 64 } ), starTexture( { size: 64 } ), radialTexture( { size: 16, power: 1.3 } ) ] ),
+			duration_ms: 2600,
+			flash_times_ms: [ 0 ],
+			start_ms: hitMs,
+			has_low_tier_fallback: true
+		};
+		if ( meterOk ) {
+
+			fx.bright_coverage_pct = +pk.brightFireball.toFixed( 3 );
+			im.bright_coverage_pct = +pk.brightImpact.toFixed( 3 );
+			fx.fullscreen_flash = false;
+			im.fullscreen_flash = mp.alarms > 0;
+
+		}
+
+		const scene = {
+			peak_concurrent_effects: pk.concurrent,
+			global_particles: s.peakParticles,
+			frame_draw_calls: pk.drawCalls
+		};
+		if ( pk.gpuMs > 0 ) scene.gpu_frame_ms = +pk.gpuMs.toFixed( 3 );
+		if ( meterOk ) scene.bright_coverage_pct = +mp.brightPct.toFixed( 3 );
+		return {
+			platform: 'pc',
+			tier: s.tier,
+			effects: [ fx, im ],
+			scene,
+			accessibility: { reduced_flash: true, reduced_motion: true },
+			_meta: {
+				source: 'demo/vfx-lab.html 实测导出（__lab.budgetJson()）',
+				structure: 'emitters / draw_calls 由 director.footprint() 按实例结构实读；texture_kb 按配方用到的程序化贴图逐张计算（贴图清单手写）',
+				particles_note: 'D1-impact 含冲击叠层（火团 16 + 火花 30 + 烟 10）、焦痕（纯网格）与余烬预设；D1-fireball 含收拢颗粒、火转烟拖尾、余烬',
+				backend: s.backend, seed: director.seed, bg: P.bg, meter: P.meter,
+				meter_samples: mp.samples, peak_flashes_per_s: mp.flashes1s, fullscreen_alarms: mp.alarms,
+				overdraw_layers: '未测：overdraw 诊断模式 P2c 实现，字段留空（预算脚本记 P2 FIELD_MISSING）',
+				gpu_frame_ms: pk.gpuMs > 0 ? 'renderer.resolveTimestampsAsync("render") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）' : '未测：时间戳不可用'
+			}
+		};
+
+	}
+
+	// ---- 确定性截取（自动化验证用，不弹任何对话框）----
+	function captureNow( label ) {
+
+		return new Promise( ( resolve ) => {
+
+			state.capture = { label, resolve };
+
+		} );
+
+	}
+
+	async function doCapture( req ) {
+
+		meter.renderToTarget();
+		const px = await meter.readTopDown();
+		const w = meter.w, h = meter.h;
+		let sum = 0;
+		for ( let i = 0; i < px.length; i += 4 ) sum += px[ i ] + px[ i + 1 ] + px[ i + 2 ];
+		const blocks = new Float32Array( LAB_CONSTANTS.block_cols * LAB_CONSTANTS.block_rows );
+		const st = analyzeFrame( px, w, h, LAB_CONSTANTS.block_cols, LAB_CONSTANTS.block_rows, blocks );
+		const info = {
+			label: req.label, backend: director.backend, tier: director.tier, seed: director.seed, time: +director.time.toFixed( 4 ),
+			steps: director.steps, w, h, hash: fnvBytes( px ), meanRGB: +( sum / ( w * h * 3 ) ).toFixed( 3 ),
+			brightPct: +st.brightPct.toFixed( 4 ), coveragePct: +st.coveragePct.toFixed( 4 ), rowOrder: meter.rowOrder
+		};
+		try {
+
+			localStorage.setItem( 'vfxlab:cap:' + req.label, JSON.stringify( Object.assign( { b64: toBase64( px ) }, info ) ) );
+
+		} catch ( e ) {
+
+			info.storeError = String( e && e.message || e );
+
+		}
+
+		req.resolve( info );
+
+	}
+
+	function compareCaptures( a, b ) {
+
+		const A = JSON.parse( localStorage.getItem( 'vfxlab:cap:' + a ) || 'null' );
+		const B = JSON.parse( localStorage.getItem( 'vfxlab:cap:' + b ) || 'null' );
+		if ( ! A || ! B ) return { error: '找不到截取：' + ( A ? b : a ) };
+		const pa = fromBase64( A.b64 ), pb = fromBase64( B.b64 );
+		if ( pa.length !== pb.length ) return { error: '尺寸不同' };
+		let sum = 0, maxd = 0, changed = 0;
+		for ( let i = 0; i < pa.length; i += 4 ) {
+
+			let ch = false;
+			for ( let c = 0; c < 3; c ++ ) {
+
+				const d = Math.abs( pa[ i + c ] - pb[ i + c ] );
+				sum += d;
+				if ( d > maxd ) maxd = d;
+				if ( d ) ch = true;
+
+			}
+
+			if ( ch ) changed ++;
+
+		}
+
+		const n = pa.length / 4;
+		return {
+			a: { label: a, backend: A.backend, hash: A.hash, brightPct: A.brightPct, time: A.time },
+			b: { label: b, backend: B.backend, hash: B.hash, brightPct: B.brightPct, time: B.time },
+			meanAbsDiff: +( sum / ( n * 3 ) ).toFixed( 4 ), maxAbsDiff: maxd, changedPixels: changed, totalPixels: n,
+			brightPctDiff: +Math.abs( A.brightPct - B.brightPct ).toFixed( 4 )
+		};
+
+	}
+
+	// ---- 主循环 ----
+	let last = performance.now(), hudAt = 0, gpuPending = false, framesSinceGpu = 0, cpuEma = null;
+	renderer.setAnimationLoop( () => {
+
+		const now = performance.now();
+		const dtMs = now - last;
+		last = now;
+		if ( dtMs > 0 && dtMs < 250 ) cpuEma = cpuEma === null ? dtMs : cpuEma + 0.1 * ( dtMs - cpuEma );
+		if ( ! state.paused ) director.tick( dtMs / 1000 );
+		hitfeel.apply( camera, stage.cameraBase );
+		director.beforeRender();
+		pipe.render();
+		state.drawCalls = renderer.info.render.drawCalls;
+
+		// 峰值：draw call、按效果分的粒子、同屏实例数
+		const pk = state.peaks;
+		if ( state.drawCalls > pk.drawCalls ) pk.drawCalls = state.drawCalls;
+		let fb = 0, imp = 0;
+		for ( const s of director.kernel.active() ) {
+
+			const n = s.instance.liveParticles();
+			if ( demoUsed.effectIds.fireball.includes( s.id ) ) fb += n; else imp += n;
+
+		}
+
+		if ( fb > pk.fireballParticles ) pk.fireballParticles = fb;
+		if ( imp > pk.impactParticles ) pk.impactParticles = imp;
+		if ( director.kernel.activeCount > pk.concurrent ) pk.concurrent = director.kernel.activeCount;
+
+		if ( meter.available && ( P.meter === 'on' || P.meter === 'full' ) ) {
+
+			state.sampleClock.set( now / 1000, director.time );
+			meter.update( now / 1000, { reducedFlash: director.reducedFlash, full: P.meter === 'full' } );
+			const rt = meter.readings.sampleT;
+			if ( rt !== null && rt !== state.lastSampleT ) {
+
+				state.lastSampleT = rt;
+				const simT = state.sampleClock.get( rt );
+				for ( const k of state.sampleClock.keys() ) if ( k <= rt ) state.sampleClock.delete( k );
+				if ( simT !== undefined ) {
+
+					const local = simT % demoUsed.cycle;
+					const b = meter.readings.brightPct;
+					if ( local < demo.hitTime ) {
+
+						if ( b > pk.brightFireball ) pk.brightFireball = b;
+
+					} else if ( b > pk.brightImpact ) pk.brightImpact = b;
+
+				}
+
+			}
+
+		}
+
+		if ( state.capture ) {
+
+			const req = state.capture;
+			state.capture = null;
+			doCapture( req );
+
+		}
+
+		framesSinceGpu ++;
+		if ( ! gpuPending && framesSinceGpu >= 10 ) {
+
+			gpuPending = true;
+			framesSinceGpu = 0;
+			renderer.resolveTimestampsAsync( 'render' ).then( ( ms ) => {
+
+				gpuPending = false;
+				// r187：返回「最近一帧」各 pass 的 GPU 时长之和（毫秒）。Chrome 默认把时间戳量化到 100 µs 级，只作参考。
+				if ( typeof ms === 'number' && ms > 0 ) {
+
+					state.gpuMs = ms;
+					if ( ! state.paused && state.gpuMs > pk.gpuMs ) pk.gpuMs = state.gpuMs;
+
+				}
+
+			}, () => {
+
+				gpuPending = false;
+
+			} );
+
+		}
+
+		state.cpuMs = cpuEma;
+		if ( P.hud && now - hudAt > 100 ) {
+
+			hudAt = now;
+			const s = director.stats();
+			hud.update( {
+				backend: s.backend, capsNote: director.caps.note, tier: s.tier, auto: s.auto, tierReason: state.tierReason,
+				cpuMs: state.cpuMs, gpuMs: state.gpuMs, drawCalls: state.drawCalls, particles: s.particles, peakParticles: s.peakParticles,
+				meterAvailable: meter.available && ( P.meter === 'on' || P.meter === 'full' ), meterReason,
+				readings: meter.readings, peaks: meter.peaks, lastHit: hitfeel.lastHit, hitfeelOff: ! P.hitfeel
+			} );
+			hud.setNote( `t = ${s.time.toFixed( 2 )} s · seed ${director.seed}${state.paused ? ' · 已暂停' : ''}${director.reducedFlash ? ' · 减闪' : ''}${director.reducedMotion ? ' · 减动' : ''}` );
+
+		}
+
+	} );
+
+	// ---- 自动化接口（只读为主；不弹 alert / confirm / prompt）----
+	window.__lab = {
+		ready: true,
+		readyAt: performance.now(), // lab_check 量「预热后首播最长帧」用
+		params: P,
+		get backend() {
+
+			return director.backend;
+
+		},
+		director, meter,
+		cameraBase: stage.cameraBase.position.clone(),
+		stats: () => Object.assign( director.stats(), { drawCalls: state.drawCalls, cpuMs: state.cpuMs, gpuMs: state.gpuMs } ),
+		meterPeaks: () => Object.assign( {}, meter.peaks, { peaks: Object.assign( {}, state.peaks ) } ),
+		readings: () => Object.assign( {}, meter.readings ),
+		resetPeaks,
+		replay: () => restart(),
+		seek,
+		setTier,
+		setPaused: ( v ) => {
+
+			state.paused = !! v;
+			syncControls();
+
+		},
+		setSafety: ( o ) => {
+
+			director.setSafety( o );
+			syncControls();
+
+		},
+		capture: captureNow,
+		compare: compareCaptures,
+		budgetJson,
+		lastHit: () => hitfeel.lastHit,
+		hitfeel: () => ( { enabled: hitfeel.enabled, hits: hitfeel.hits, trauma: hitfeel.trauma, hitStopActive: hitfeel.hitStopActive } )
+	};
+	document.title = document.title.replace( '（加载中）', '' );
+
+}
+
+main().catch( ( e ) => {
+
+	console.error( e );
+	const status = $( 'status' );
+	if ( status ) status.textContent = '初始化失败：' + ( e && e.message || e );
+
+} );

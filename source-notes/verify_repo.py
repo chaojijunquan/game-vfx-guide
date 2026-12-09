@@ -13,18 +13,26 @@ verify_repo.py —— game-vfx-guide 仓库上线前自动化门禁自检：
      vendor 根目录只允许两份说明文件散放：README.md（来源与校验清单）、PATCHES.md（补丁记录）
   7. 脚本自测：skills/*/scripts/*.py 逐个跑 `--help`（失败或超时即 FAIL），帮助输出里列出 `--self-test`
      的再跑 `--self-test`，任何一个退出码非 0（或超时）就 FAIL；用 -B 运行，不在仓里留 __pycache__
+  8. 引擎单测：本机有 node 时跑 `node --test --test-reporter=tap tests/engine/*.test.mjs`（显式传文件列表，
+     不依赖 shell 展开或 Node 版本的 glob 支持），退出码非 0 即 FAIL；没有 node 时输出 SKIP
+  9. 浏览器验收（可选，加 --browser 才跑，默认门禁保持零依赖）：tests/browser/lab_check.py（Playwright 无头，含实验室六项
+     与 engine_check.py 的引擎接入检查）。退出码 1（任何失败，含页面初始化失败、超时）即 FAIL；退出码 2 只表示环境问题
+     （没装 playwright、浏览器或服务器起不来），记 SKIP；没装 playwright 时直接 SKIP
 
 注意：本仓恰好是 three.js 特效仓，不设「禁止 three.js / .glb」检查（与 game-dev-guide 相反）。
 
 用法：
   python source-notes/verify_repo.py                         # 强制模式（P4 之后）
   python source-notes/verify_repo.py --allow-missing-assets  # 骨架阶段放宽视觉资产
+  python source-notes/verify_repo.py --allow-missing-assets --browser  # 另跑实验室浏览器验收（需 playwright）
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -241,11 +249,11 @@ def check_vendor_licenses() -> None:
 SELF_TEST_TIMEOUT_S = 300
 
 
-def _run_script(script: Path, *args: str) -> subprocess.CompletedProcess:
+def _run_script(script: Path, *args: str, timeout: int = SELF_TEST_TIMEOUT_S) -> subprocess.CompletedProcess:
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     return subprocess.run([sys.executable, "-B", str(script), *args], cwd=str(ROOT),
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=SELF_TEST_TIMEOUT_S, env=env)
+                          timeout=timeout, env=env)
 
 
 def _tail(proc: subprocess.CompletedProcess) -> str:
@@ -281,6 +289,62 @@ def check_script_self_tests() -> None:
     notes.append(f"[INFO] [SELFTEST] {answered}/{len(scripts)} script(s) answered --help; ran --self-test for {ran}")
 
 
+NODE_TEST_DIR = ROOT / "tests" / "engine"
+NODE_TEST_TIMEOUT_S = 300
+
+
+def check_node_tests() -> None:
+    """跑引擎纯逻辑单测（Node 内置 test runner，零依赖）。没有 node 时 SKIP，不算失败。"""
+    node = shutil.which("node")
+    if not node:
+        notes.append("[SKIP] [NODE] 本机未找到 node，tests/engine/ 单测跳过")
+        return
+    files = sorted(NODE_TEST_DIR.glob("*.test.mjs"))
+    if not files:
+        notes.append("[SKIP] [NODE] tests/engine/ 下没有 *.test.mjs")
+        return
+    try:
+        proc = subprocess.run([node, "--test", "--test-reporter=tap", *[str(f) for f in files]], cwd=str(ROOT),
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=NODE_TEST_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        errors.append(f"[NODE] tests/engine/ timed out after {NODE_TEST_TIMEOUT_S}s")
+        return
+    counts = dict(re.findall(r"^# (tests|pass|fail) (\d+)$", proc.stdout, re.M))
+    summary = f"tests {counts.get('tests', '?')} · pass {counts.get('pass', '?')} · fail {counts.get('fail', '?')}"
+    if proc.returncode != 0:
+        failed = re.findall(r"^\s*not ok \d+ - (.+)$", proc.stdout, re.M)
+        detail = "; ".join(failed[:5]) or _tail(proc)
+        errors.append(f"[NODE] tests/engine/ exit {proc.returncode} ({summary}): {detail[:300]}")
+        return
+    notes.append(f"[INFO] [NODE] tests/engine/ {len(files)} file(s) green: {summary}")
+
+
+BROWSER_CHECK = ROOT / "tests" / "browser" / "lab_check.py"
+BROWSER_TIMEOUT_S = 1800  # 实验室六项 + 引擎检查两种后端，本机约 6–8 分钟
+
+
+def check_browser() -> None:
+    """可选：实验室浏览器验收（Playwright 无头，自己起停静态服务器）。没装 playwright 时 SKIP。"""
+    if importlib.util.find_spec("playwright") is None:
+        notes.append("[SKIP] [BROWSER] 没装 playwright，tests/browser/lab_check.py 跳过")
+        return
+    try:
+        proc = _run_script(BROWSER_CHECK, timeout=BROWSER_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        errors.append(f"[BROWSER] {rel(BROWSER_CHECK)} timed out after {BROWSER_TIMEOUT_S}s")
+        return
+    m = re.search(r'"summary":\s*(\{[^}]*\})', proc.stdout)
+    summary = m.group(1).replace("\n", "").replace(" ", "") if m else "(no summary)"
+    if proc.returncode == 2:  # lab_check 只在环境问题时返回 2（页面出错返回 1）
+        m_env = re.search(r'"env_error":\s*"([^"]*)"', proc.stdout)
+        notes.append(f"[SKIP] [BROWSER] 浏览器环境不可用：{m_env.group(1) if m_env else _tail(proc)}")
+    elif proc.returncode != 0:
+        errors.append(f"[BROWSER] {rel(BROWSER_CHECK)} exit {proc.returncode}: {summary}")
+    else:
+        notes.append(f"[INFO] [BROWSER] lab_check green: {summary}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="game-vfx-guide repository gate")
     ap.add_argument(
@@ -288,6 +352,8 @@ def main() -> int:
         action="store_true",
         help="骨架阶段（P0–P3）专用：视觉资产缺失时输出 SKIP 而不是 FAIL。P4 之后不要再加。",
     )
+    ap.add_argument("--browser", action="store_true",
+                    help="另跑 tests/browser/lab_check.py（Playwright 无头）；没装 playwright 时 SKIP。默认不跑。")
     args = ap.parse_args()
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -302,6 +368,9 @@ def main() -> int:
     check_images(args.allow_missing_assets)
     check_vendor_licenses()
     check_script_self_tests()
+    check_node_tests()
+    if args.browser:
+        check_browser()
 
     for n in notes:
         print(n)
@@ -314,7 +383,7 @@ def main() -> int:
     print(
         f"[PASS] All repository gates passed in {mode}: 0 BOM, LF scripts, "
         f"{len(SKILLS)} self-contained skills <= {SKILL_MAX_LINES} lines, byte-synced code, "
-        f"0 broken links, vendor licenses ok, script self-tests green."
+        f"0 broken links, vendor licenses ok, script self-tests green, engine unit tests green or skipped."
     )
     return 0
 

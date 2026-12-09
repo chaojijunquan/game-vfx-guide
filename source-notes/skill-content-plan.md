@@ -254,6 +254,14 @@ export class VFXDirector {
 
 配套模块：`rng.js`（mulberry32 + FNV-1a 派生 + `withVfxRng`）、`governor.js`（§2.3 的调速器）、`meters.js`（§3.4 的读数）、`post.js`（`buildPipeline({ bloom, shockwave, ca, pixel, retro, outline, afterImage })` 开关式工厂，开关编号对应 P01S / P04 / P02 / P06 / P13 / P05 / P09，`pixel` 和 `retro` 互斥）、`recipes/`（按配方 ID 命名，例如 `M03-shield.js`）、`demos/d1.js`–`d8.js`。
 
+> 结构定稿（2026-12-08）：可复用引擎模块（director / director-core / rng / governor / meters / post / envelope / fx-nodes / textures 与 `recipes/`）放 `code/threejs/`，是单一真源，只引裸模块名；`skills/game-vfx-add/examples/threejs/` 是它的逐字节镜像（`source-notes/sync_examples.py` 同步，`--check` 校验，verify_repo 的 SYNC 检查兜底）；`demo/` 只放实验室外壳（`vfx-lab.html` 与 `demo/engine/` 下的 lab / HUD / 舞台 / 打击感演示 / `demos/`），从 `../code/threejs/` 引用引擎。上面草案里的 `demo/engine/director.js` 路径以此为准。
+
+> P2b 实现回写（2026-12-09，审查返工后）：草案里已实现的按实现为准，未实现的逐项记在 [`p2-notes.md`](p2-notes.md) §2 偏差表。要点：
+> `warmup(renderOnce, onProgress)` 用调用方的管线渲染并等 GPU 编译完；特效材质默认不挂 MRT，接 `post.js` 管线时调 `usePipeline(pipe)`；
+> `setTier` 不再 `setProfile`（只改发射乘子与软粒子开关）；软粒子共用一张深度贴图；每个实例在自己的派生随机流里更新；每次 `spawn` 发新句柄；
+> spawn 参数已实现 `scale`（另有 Director 级 `worldScale`）与 `follow`；`lod`、`pool:'shared'`、`quaternion` / `seed` / `element` / `tint`、
+> 默认 tier `'auto'`（实现默认 `'high'`）、dispose 释放程序化贴图（模块级共用缓存）未实现，留给下一步。三种接入方式的最小示例见 `p2-notes.md` §6。
+
 ### 3.2 八个示范特效
 
 | ID | 名称 | 覆盖 N | 风格 S | 用到的配方 | 关键参数（出处） | 三档差异 | 期望读数 |
