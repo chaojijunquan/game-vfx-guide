@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 from contact_sheet import (
-    SheetError, assert_outside_repo, check_end_after_frames, classify_capture, dissipation_end, frame_phases, frame_steps,
-    PRE_APPROACH_S, is_gpu_environment, js_round, output_is_inside_repo, peak_index, phase_counts, probe_environment_error,
-    residual_problem, strip_indices,
+    BLAST_WINDOW_S, SheetError, assert_outside_repo, blast_window_problem, check_end_after_frames, classify_capture, dissipation_end,
+    frame_phases, frame_steps, PRE_APPROACH_S, is_gpu_environment, js_round, output_is_inside_repo, peak_index, phase_counts,
+    probe_environment_error, residual_problem, strip_indices,
 )
 from _harness import EnvError
 
@@ -29,8 +29,8 @@ class FrameStepsTest(unittest.TestCase):
         self.assertEqual(js_round(60.4), 60)
 
     def test_phase_counts(self):
-        # 20 帧：冲击前 >= 4 帧、冲击窗 8 帧、其余给消散（P2C-ENG-1 E0）
-        self.assertEqual(phase_counts(20), (4, 8, 3, 3, 2))
+        # 20 帧：冲击前 >= 4 帧、冲击窗 8 帧、爆炸饱满段 4 帧（命中后 0.1–0.6 s，p2-notes §8.6 第 7 条）、余韵 2、消散 2
+        self.assertEqual(phase_counts(20), (4, 8, 4, 2, 2))
         self.assertGreaterEqual(phase_counts(20)[0], 4)
         self.assertEqual(phase_counts(10), (2, 4, 2, 1, 1))
         self.assertEqual(phase_counts(7), (1, 3, 1, 1, 1))
@@ -42,14 +42,36 @@ class FrameStepsTest(unittest.TestCase):
         self.assertEqual(steps, [
             15, 45, 48, 57,
             58, 59, 60, 61, 62, 63, 64, 65,
-            66, 90, 115,
-            116, 150, 185,
+            66, 76, 86, 96,
+            115, 185,
             200, 215,
         ])
         # 预兆帧都在冲击窗（Th - 2/60）之前：前一半看蓄力（0.25–0.75 Th），后一半看来势（命中前 PRE_APPROACH_S 内）
         self.assertTrue(all(s < 58 for s in steps[:4]))
         self.assertGreaterEqual(steps[2], round((1.0 - PRE_APPROACH_S) * 60))
         self.assertTrue(_strict(steps))
+
+    def test_frames_after_hit_cover_the_full_blast(self):
+        # 命中后 0.1–0.6 s 是爆炸最饱满的一段（p2-notes §8.6 第 7 条）：至少 4 帧落在这段里，且都是 body 段。
+        for th, te in ((1.125, 4.4), (1.18, 3.78), (1.0, 3.6), (0.5, 6.0)):
+            steps = frame_steps(th, te, 20)
+            phases = frame_phases(th, 20)
+            lo, hi = js_round((th + BLAST_WINDOW_S[0]) * 60), js_round((th + BLAST_WINDOW_S[1]) * 60)
+            inside = [i for i, s in enumerate(steps) if lo <= s <= hi]
+            self.assertGreaterEqual(len(inside), 4, (th, te, steps))
+            self.assertEqual([phases[i] for i in inside if phases[i] == "body"], ["body"] * 4, (th, te, steps))
+            self.assertEqual(steps[inside[0]], lo)
+            self.assertTrue(_strict(steps))
+        self.assertEqual(BLAST_WINDOW_S, (0.1, 0.6))
+
+    def test_blast_window_problem(self):
+        steps = frame_steps(1.0, 3.6, 20)
+        good = {"demo": "D1", "hitTime": 1.0, "frames": [{"step": s} for s in steps]}
+        self.assertIsNone(blast_window_problem(good))
+        bad = {"demo": "D1", "hitTime": 1.0, "frames": [{"step": s} for s in steps if not 66 <= s <= 96]}
+        self.assertIsNotNone(blast_window_problem(bad))
+        # 没有命中时间的示范不查这一条
+        self.assertIsNone(blast_window_problem({"demo": "D9", "hitTime": None, "frames": [{"step": 0}]}))
 
     def test_small_hit_time(self):
         steps = frame_steps(0.008, 2.608, 20)

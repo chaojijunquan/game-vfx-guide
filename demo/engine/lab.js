@@ -5,12 +5,15 @@
 //   forceWebGL=1（别名 backend=webgl）· fx=D1…D8 · t=<秒> · seed=<整数> · tier=low|med|high|auto · reduced=flash,motion
 //   hitfeel=off · bg=dark|noon|scene · cam=action|wuxia|far|iso|fps|shoulder|side|top · melee=1 · crowd=<n>
 //   once=1 · evidence=1 · meter=off|on|full|overdraw · hud=0 · paused=1
+//   meter=overdraw：overdraw 诊断模式（code/threejs/overdraw.js）—— 15 Hz 把特效单独画进 1/4 分辨率离屏目标数层数，HUD 显示 rasterized / surviving
+//   两种计数的覆盖区 p95、平均、最大、覆盖率；画面本身不变（材质与批画完即还原）。读不到时 HUD 显示 N/A。
 // 确定性：固定 1/60 步长；?t= 时重置种子后按固定步重放到 t（不看墙钟）；tier=auto 且给了 t 时锁定 high（调速器看墙钟，会破坏复现）。
 import * as THREE from 'three/webgpu';
 import { VFXDirector } from '../../code/threejs/director.js';
 import { buildPipeline } from '../../code/threejs/post.js';
-import { VfxMeter, analyzeFrame, LAB_CONSTANTS } from '../../code/threejs/meters.js';
-import { radialTexture, puffTexture, starTexture, textureKB } from '../../code/threejs/textures.js';
+import { VfxMeter, analyzeFrame, LAB_CONSTANTS, OVERDRAW_CONSTANTS } from '../../code/threejs/meters.js';
+import { OverdrawMeter, OVERDRAW_MODES } from '../../code/threejs/overdraw.js';
+import { buildBudgetJson } from './budget.js';
 import { createStage, applyCamera, cameraInfo } from './stage.js';
 import { RingGeometry, MeshStandardNodeMaterial, DoubleSide } from 'three/webgpu';
 import { Hud } from './hud.js';
@@ -164,6 +167,12 @@ async function main() {
 	const slots = P.crowd >= 2 ? crowdSlots( stage, P.crowd ) : null;
 	if ( slots ) scene.add( warnRing( slots[ Math.floor( ( slots.length - 1 ) / 2 ) ].ground ) );
 	const demo = demoUsed.setup( { director, stage, slots, once: P.once } );
+	// 特效组（预算 JSON 的一个特效 = 几个预设）：D1-fireball = fireball；D1-impact = impact + scorch + embers。Director 按组记 draw call 峰值
+	const groupKeys = Object.keys( demoUsed.effectIds );
+	const groupName = ( key ) => `${demoUsed.id}-${key}`;
+	const groupIds = Object.fromEntries( groupKeys.map( ( k ) => [ groupName( k ), demoUsed.effectIds[ k ] ] ) );
+	director.trackFootprint( groupIds );
+	const groupOf = ( id ) => groupKeys.find( ( k ) => demoUsed.effectIds[ k ].includes( id ) ) || groupKeys[ groupKeys.length - 1 ];
 	const hitfeel = new HitFeelDemo( { enabled: P.hitfeel, shake: P.hitfeel && ! P.evidence } );
 	director.on( 'hit', ( e ) => hitfeel.onHit( e ) );
 	director.onStep( demo.hook );
@@ -180,7 +189,7 @@ async function main() {
 	const meter = new VfxMeter( renderer );
 	let meterReason = '';
 	if ( P.meter === 'off' ) meterReason = '?meter=off';
-	else if ( P.meter === 'overdraw' ) meterReason = 'overdraw 诊断模式 P2c 实现';
+	else if ( P.meter === 'overdraw' ) meterReason = 'overdraw 诊断模式不采样画面读数';
 	if ( meterOn ) {
 
 		await meter.init();
@@ -189,9 +198,31 @@ async function main() {
 
 	}
 
+	// overdraw 诊断模式：?meter=overdraw 时一开始就开；别的模式下 __lab.overdraw.setLive(true) 按需初始化（自测不过 → N/A）
+	const overdraw = new OverdrawMeter( renderer );
+	const od = { live: P.meter === 'overdraw', inited: false, lastT: - Infinity, reason: '' };
+	async function ensureOverdraw() {
+
+		if ( ! od.inited ) {
+
+			od.inited = true;
+			await overdraw.init();
+			if ( ! overdraw.available ) od.reason = overdraw.error || '后端不支持';
+
+		}
+
+		return overdraw.available;
+
+	}
+
+	if ( od.live ) await ensureOverdraw();
+
 	const state = {
 		paused: P.paused, stepping: false, drawCalls: null, cpuMs: null, gpuMs: null, tierReason: '',
 		peaks: { drawCalls: 0, fireballParticles: 0, impactParticles: 0, brightFireball: 0, brightImpact: 0, concurrent: 0, gpuMs: 0 },
+		groupParticles: {},
+		// 整帧 draw call 拆成「特效 + 其余」：nonVfxDrawCalls = 每帧（整帧 − 当帧特效）的峰值；noEffectDrawCalls = 没有特效在场那几帧的整帧峰值（一直有特效时为 null）
+		nonVfxDrawCalls: null, noEffectDrawCalls: null,
 		sampleClock: new Map(), lastSampleT: null, capture: null
 	};
 	if ( state.paused ) director.setStepMode( true ); // ?paused=1：一开始就是取证口径
@@ -199,6 +230,7 @@ async function main() {
 	director.on( 'tier', ( { tier, auto, change } ) => {
 
 		state.tierReason = change ? change.reason : '';
+		overdraw.resetPeaks();
 		pipe.dispose();
 		pipe = buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn ) );
 		director.usePipeline( pipe ); // low 档关 bloom 但仍有 vfxMask（读数开时），两种情况 MRT 都在；读数关 + low 档时才没有 MRT
@@ -216,13 +248,18 @@ async function main() {
 		director.beforeRender();
 		pipe.render();
 		if ( meter.available ) meter.renderToTarget();
+		if ( od.live && overdraw.available ) overdraw.prewarm( director, camera ); // 诊断用的两种着色器也先编译
 
 	} );
 
 	function resetPeaks() {
 
 		meter.resetPeaks();
+		overdraw.resetPeaks();
 		for ( const k of Object.keys( state.peaks ) ) state.peaks[ k ] = 0;
+		state.groupParticles = {};
+		state.nonVfxDrawCalls = null;
+		state.noEffectDrawCalls = null;
 		director._peakParticles = director._particles;
 
 	}
@@ -352,10 +389,18 @@ async function main() {
 	if ( P.forceWebGL ) notes.push( '固定走 WebGL2 回退后端（?forceWebGL=1）' );
 	$( 'notes' ).textContent = notes.join( '；' );
 
-	// ---- 预算 JSON（vfx_budget_check.py 的输入格式）----
-	function texKB( list ) {
+	// ---- 预算 JSON（vfx_budget_check.py 的输入格式；组装在 budget.js）----
+	// 全部从 Director / 配方实读（p2-notes §8.6 第 2 条）：组成（parts）、贴图（textures：材质上实际挂着的贴图）、draw call（footprintGroup：
+	// 按档位与可见性数的整段峰值）、时长（footprint 的实测寿命）、闪光时刻（预设的 flashes）。示范只提供分组与命中时刻。
+	function probeDef( id ) {
 
-		return list.reduce( ( s, t ) => s + textureKB( t ), 0 );
+		const parts = director.parts( id ) || { id, tierMask: null, systems: [], meshes: [] };
+		const fp = director.footprint( id ) || { emitters: 0, drawCalls: 0, drawCallsMax: 0, lifeS: 0, ends: 0 };
+		return Object.assign( parts, {
+			textures: director.textures( id ) || [],
+			footprint: { emitters: fp.emitters, drawCalls: fp.drawCalls, drawCallsMax: fp.drawCallsMax },
+			life: { maxLifeS: fp.lifeS, ends: fp.ends }
+		} );
 
 	}
 
@@ -366,52 +411,47 @@ async function main() {
 		const mp = meter.peaks;
 		const hitMs = Math.round( demo.hitTime * 1000 );
 		const meterOk = meter.available && mp.samples > 0;
-		// emitters / draw_calls 按实例结构实读（director.footprint：网格数 + 所在 quarks 批数），不手写
-		const fpFire = director.footprint( 'fireball' );
-		const embersOn = ( director.defs.get( 'embers' ).tierMask || [ s.tier ] ).includes( s.tier );
-		const fpHit = [ 'impact', 'scorch' ].concat( embersOn ? [ 'embers' ] : [] ).map( ( id ) => director.footprint( id ) );
-		const sum = ( k ) => fpHit.reduce( ( a, f ) => a + f[ k ], 0 );
-		const fx = {
-			id: 'D1-fireball',
-			particles: pk.fireballParticles,
-			emitters: fpFire.emitters,
-			draw_calls: fpFire.drawCalls,
-			post_passes: 0,
-			texture_kb: texKB( [ radialTexture( { size: 32, power: 1.5 } ), puffTexture( { seed: 3, size: 64 } ), radialTexture( { size: 16, power: 1.2 } ) ] ),
-			duration_ms: hitMs + 1000,
-			flash_times_ms: [],
-			start_ms: 0,
-			has_low_tier_fallback: true
+		const inTier = ( id ) => {
+
+			const d = director.defs.get( id );
+			return ! d.tierMask || d.tierMask.includes( s.tier );
+
 		};
-		const im = {
-			id: 'D1-impact',
-			particles: pk.impactParticles,
-			emitters: sum( 'emitters' ), // 冲击叠层 + 焦痕 + 余烬（low 档 tierMask 不出余烬）
-			draw_calls: sum( 'drawCalls' ),
-			post_passes: pipe.passCount,
-			texture_kb: texKB( [ radialTexture( { size: 16, power: 1.0 } ), puffTexture( { seed: 5, size: 64 } ), puffTexture( { seed: 11, size: 64 } ), starTexture( { size: 64 } ), radialTexture( { size: 16, power: 1.3 } ) ] ),
-			duration_ms: 2600,
-			flash_times_ms: [ 0 ],
-			start_ms: hitMs,
-			has_low_tier_fallback: true
-		};
-		// 层清单与静态检查（E8，Director.layerManifest）：layer_count 按 role 去重，layer_lint 是问题代码（空 = 没问题）
-		for ( const [ e, id ] of [ [ fx, 'fireball' ], [ im, 'impact' ] ] ) {
 
-			const m = director.layerManifest( id );
-			e.layer_count = new Set( m.layers.map( ( l ) => l.role ) ).size;
-			e.layer_lint = m.lint.map( ( x ) => x.code );
+		const effects = groupKeys.map( ( key ) => {
 
-		}
+			const ids = demoUsed.effectIds[ key ].filter( ( id ) => director.defs.has( id ) );
+			const g = director.footprintGroup( groupName( key ) );
+			const flashes = new Set();
+			for ( const id of ids ) if ( inTier( id ) ) for ( const f of director.defs.get( id ).flashes || [] ) flashes.add( Math.round( f * 1000 ) );
+			const probe = {
+				id: groupName( key ),
+				start_ms: key === 'impact' ? hitMs : 0,
+				flash_times_ms: [ ...flashes ].sort( ( a, b ) => a - b ),
+				post_passes: key === 'impact' ? pipe.passCount : 0, // 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）
+				particles: state.groupParticles[ key ] || 0,
+				group: { drawCalls: g.drawCalls, drawCallsMax: g.drawCallsMax },
+				defs: ids.map( probeDef )
+			};
+			// 层清单与静态检查（E8，Director.layerManifest）：按组里第一个预设（主特效）；layer_count 按 role 去重，layer_lint 是问题代码
+			const m = ids.length ? director.layerManifest( ids[ 0 ] ) : null;
+			if ( m ) {
 
-		if ( meterOk ) {
+				probe.layer_count = new Set( m.layers.map( ( l ) => l.role ) ).size;
+				probe.layer_lint = m.lint.map( ( x ) => x.code );
 
-			fx.bright_coverage_pct = +pk.brightFireball.toFixed( 3 );
-			im.bright_coverage_pct = +pk.brightImpact.toFixed( 3 );
-			fx.fullscreen_flash = false;
-			im.fullscreen_flash = mp.alarms > 0;
+			}
 
-		}
+			if ( meterOk ) {
+
+				probe.bright_coverage_pct = +( key === 'fireball' ? pk.brightFireball : pk.brightImpact ).toFixed( 3 );
+				probe.fullscreen_flash = key === 'fireball' ? false : mp.alarms > 0;
+
+			}
+
+			return probe;
+
+		} );
 
 		const scene = {
 			peak_concurrent_effects: pk.concurrent,
@@ -420,23 +460,27 @@ async function main() {
 		};
 		if ( pk.gpuMs > 0 ) scene.gpu_frame_ms = +pk.gpuMs.toFixed( 3 );
 		if ( meterOk ) scene.bright_coverage_pct = +mp.brightPct.toFixed( 3 );
-		return {
+		return buildBudgetJson( {
 			platform: 'pc',
 			tier: s.tier,
-			effects: [ fx, im ],
+			effects,
 			scene,
 			accessibility: { reduced_flash: true, reduced_motion: true },
-			_meta: {
-				source: 'demo/vfx-lab.html 实测导出（__lab.budgetJson()）',
-				structure: 'emitters / draw_calls 由 director.footprint() 按实例结构实读；texture_kb 按配方用到的程序化贴图逐张计算（贴图清单手写）',
-				particles_note: 'D1-impact 含冲击叠层（火团 16 + 火花 30 + 烟 10）、焦痕（纯网格）与余烬预设；D1-fireball 含收拢颗粒、火转烟拖尾、余烬',
+			meta: {
+				source: 'demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）',
 				backend: s.backend, seed: director.seed, bg: P.bg, meter: P.meter,
 				meter_samples: mp.samples, peak_flashes_per_s: mp.flashes1s, fullscreen_alarms: mp.alarms,
-				overdraw_layers: '未测：overdraw 诊断模式 P2c 实现，字段留空（预算脚本记 P2 FIELD_MISSING）',
+				draw_calls_frame: {
+					frame_peak: pk.drawCalls, // = scene.frame_draw_calls：renderer.info.render.drawCalls 的峰值（整帧：场景 + 后处理 + 特效）
+					vfx_peak: director.footprintGroup( '*' ).drawCalls, // 全部特效（批去重）真会画的峰值，Director 每个固定步数
+					non_vfx_peak: state.nonVfxDrawCalls, // 每帧「整帧 − 当帧特效」的峰值：场景、后处理全屏绘制、深度载体等。frame_peak <= vfx_peak + non_vfx_peak
+					no_effect_peak: state.noEffectDrawCalls ?? '未测：整段一直有特效在场' // 没有特效在场那几帧的整帧峰值
+				},
+				overdraw_layers: '未测：要用 ?meter=overdraw 的 GPU 诊断模式逐帧量（tests/browser/lab_check.py --budget-out 会量并填上）',
 				layer_lint: 'layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕、余烬）不并入，hdr 是按材质系数估算的值',
 				gpu_frame_ms: pk.gpuMs > 0 ? 'renderer.resolveTimestampsAsync("render") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）' : '未测：时间戳不可用'
 			}
-		};
+		} );
 
 	}
 
@@ -537,17 +581,21 @@ async function main() {
 		// 峰值：draw call、按效果分的粒子、同屏实例数
 		const pk = state.peaks;
 		if ( state.drawCalls > pk.drawCalls ) pk.drawCalls = state.drawCalls;
-		let fb = 0, imp = 0;
+		const gp = {};
 		for ( const s of director.kernel.active() ) {
 
-			const n = s.instance.liveParticles();
-			if ( demoUsed.effectIds.fireball.includes( s.id ) ) fb += n; else imp += n;
+			const k = groupOf( s.id );
+			gp[ k ] = ( gp[ k ] || 0 ) + s.instance.liveParticles();
 
 		}
 
-		if ( fb > pk.fireballParticles ) pk.fireballParticles = fb;
-		if ( imp > pk.impactParticles ) pk.impactParticles = imp;
+		for ( const k of Object.keys( gp ) ) if ( gp[ k ] > ( state.groupParticles[ k ] || 0 ) ) state.groupParticles[ k ] = gp[ k ];
+		pk.fireballParticles = state.groupParticles.fireball || 0;
+		pk.impactParticles = state.groupParticles.impact || 0;
 		if ( director.kernel.activeCount > pk.concurrent ) pk.concurrent = director.kernel.activeCount;
+		const nonVfx = state.drawCalls - director.footprintLive().drawCalls;
+		if ( state.nonVfxDrawCalls === null || nonVfx > state.nonVfxDrawCalls ) state.nonVfxDrawCalls = nonVfx;
+		if ( director.kernel.activeCount === 0 && ( state.noEffectDrawCalls === null || state.drawCalls > state.noEffectDrawCalls ) ) state.noEffectDrawCalls = state.drawCalls;
 
 		if ( meter.available && ( P.meter === 'on' || P.meter === 'full' ) ) {
 
@@ -580,6 +628,18 @@ async function main() {
 			const req = state.capture;
 			state.capture = null;
 			doCapture( req );
+
+		}
+
+		// overdraw 诊断：15 Hz（读回异步，结果按发起时的步号记）；上一次还没读回就跳过
+		if ( od.live && overdraw.available && ! overdraw.busy && now / 1000 - od.lastT >= 1 / OVERDRAW_CONSTANTS.sample_hz - 1e-6 ) {
+
+			od.lastT = now / 1000;
+			overdraw.measure( { director, camera } ).catch( ( e ) => {
+
+				od.reason = String( e && e.message || e );
+
+			} );
 
 		}
 
@@ -616,7 +676,8 @@ async function main() {
 				backend: s.backend, capsNote: director.caps.note, tier: s.tier, auto: s.auto, tierReason: state.tierReason,
 				cpuMs: state.cpuMs, gpuMs: state.gpuMs, drawCalls: state.drawCalls, particles: s.particles, peakParticles: s.peakParticles,
 				meterAvailable: meter.available && ( P.meter === 'on' || P.meter === 'full' ), meterReason,
-				readings: meter.readings, peaks: meter.peaks, lastHit: hitfeel.lastHit, hitfeelOff: ! P.hitfeel
+				readings: meter.readings, peaks: meter.peaks, lastHit: hitfeel.lastHit, hitfeelOff: ! P.hitfeel,
+				overdraw: { live: od.live, available: od.inited ? overdraw.available : null, reason: od.reason || overdraw.error, readings: overdraw.readings, peaks: overdraw.peaks }
 			} );
 			hud.setNote( `t = ${s.time.toFixed( 2 )} s · seed ${director.seed}${state.paused ? ' · 已暂停' : ''}${director.reducedFlash ? ' · 减闪' : ''}${director.reducedMotion ? ' · 减动' : ''}` );
 
@@ -736,6 +797,58 @@ async function main() {
 		capture: captureNow,
 		compare: compareCaptures,
 		budgetJson,
+		// overdraw 诊断模式（code/threejs/overdraw.js）。measure / breakdown 量当前这一帧（暂停或步进后调，结果带步号）
+		overdraw: {
+			get available() {
+
+				return od.inited ? overdraw.available : null;
+
+			},
+			get error() {
+
+				return od.reason || overdraw.error;
+
+			},
+			get live() {
+
+				return od.live;
+
+			},
+			init: () => ensureOverdraw(),
+			/** 打开 / 关闭诊断模式的实时采样（开时按需初始化并自测）。关掉后材质与批已还原，画面逐像素回到原样。 */
+			async setLive( on ) {
+
+				if ( on ) await ensureOverdraw();
+				od.live = !! on && overdraw.available;
+				return od.live;
+
+			},
+			groups: () => Object.assign( {}, groupIds ),
+			measure: async ( { groups = false } = {} ) => ( ( await ensureOverdraw() ) ? overdraw.measure( { director, camera, groups: groups ? groupIds : null } ) : null ),
+			breakdown: async () => ( ( await ensureOverdraw() ) ? overdraw.breakdown( { director, camera, groups: groupIds } ) : null ),
+			readings: () => overdraw.readings,
+			peaks: () => overdraw.peaks,
+			selfTest: () => overdraw.selfTestResult,
+			modes: OVERDRAW_MODES,
+			/** 当前全部特效材质（网格 + quarks 批）的混合状态快照，核对诊断前后是否完全还原。 */
+			blendSnapshot: () => {
+
+				const mats = [];
+				for ( const inst of director._all ) for ( const m of inst.meshes.concat( inst.distortions ) ) mats.push( ...[ m.material ].flat() );
+				for ( const b of director.batch.batches ) if ( b.material ) mats.push( b.material );
+				return OverdrawMeter.blendSnapshot( mats );
+
+			},
+			/** 测 N/A 显示用：把诊断模式标成不可用（reason 写进 HUD）。 */
+			markUnavailable( reason ) {
+
+				od.inited = true;
+				overdraw.available = false;
+				overdraw.error = reason;
+				od.reason = reason;
+
+			}
+		},
 		lastHit: () => hitfeel.lastHit,
 		hitfeel: () => ( { enabled: hitfeel.enabled, hits: hitfeel.hits, trauma: hitfeel.trauma, hitStopActive: hitfeel.hitStopActive } )
 	};

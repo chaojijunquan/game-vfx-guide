@@ -32,8 +32,12 @@ SHEET_COLS, SHEET_ROWS = 5, 4
 CELL = (320, 180)
 DETAIL_CELL = (480, 270)
 DETAIL_SIZE = (2400, 1080)  # detail.png 固定尺寸（原规格）
-# 20 帧分配：冲击前（预兆）4 · 冲击窗 8 · 余韵 3 · 拖尾 3 · 消散 2（P2C-ENG-1 E0：冲击前至少 4 帧，原来 2 帧看不出蓄力）
-PHASE_WEIGHTS = (4, 8, 3, 3, 2)
+# 20 帧分配：冲击前（预兆）4 · 冲击窗 8 · 爆炸饱满段 4 · 余韵 2 · 消散 2（P2C-ENG-1 E0：冲击前至少 4 帧，原来 2 帧看不出蓄力；
+# ENG-2a：命中后 0.1–0.6 s 是爆炸最饱满的一段，原来 3 帧摊在命中后 0.1 s 到 0.35 × 时长里，0.1–0.6 s 之间常常一帧都没有，p2-notes §8.6 第 7 条）
+PHASE_WEIGHTS = (4, 8, 4, 2, 2)
+# 爆炸饱满段：命中后这段时间（秒）均匀取 body 段的帧，首帧正好在命中后 0.1 s
+BLAST_WINDOW_S = (0.1, 0.6)
+BLAST_MIN_FRAMES = 4
 PRE_IMPACT_MIN_FRAMES = 4  # D1 冲击前至少几帧（manifest 核对）
 PRE_IMPACT_MIN_BODY = 2    # 其中至少几帧看得到本体（body_bbox 非空）
 DETAIL_MAX_ROWS = 4        # detail.png 最多 4 行，放不下就缩小格子、加列
@@ -122,11 +126,12 @@ def frame_steps(th, te, n: int = 20) -> list[int]:
     th_s = snap_time(th)
     dur = te_s - th_s
     counts = phase_counts(n)
+    blast_end = th_s + BLAST_WINDOW_S[1]
     bounds = (
         None,  # 预兆：见下（蓄力一半 + 来势一半，到冲击窗前一步为止）
         (th_s - 2.0 / 60.0, th_s + 5.0 / 60.0),
-        (th_s + 6.0 / 60.0, th_s + 0.35 * dur),
-        (th_s + 0.35 * dur, th_s + 0.8 * dur),
+        (th_s + 6.0 / 60.0, blast_end),  # 爆炸饱满段：命中后 0.1–0.6 s（6/60 s = 0.1 s）
+        (max(blast_end + 1.0 / 60.0, th_s + 0.35 * dur), th_s + 0.8 * dur),
         (th_s + 0.9 * dur, te_s - 1.0 / 60.0),
     )
     k0 = counts[0]
@@ -136,6 +141,19 @@ def frame_steps(th, te, n: int = 20) -> list[int]:
     for ab, k in zip(bounds[1:], counts[1:]):
         times.extend(_uniform(ab[0], ab[1], k))
     return _strict([to_step(t) for t in times])
+
+
+def blast_window_problem(manifest: dict) -> str | None:
+    """有命中时间的示范：命中后 BLAST_WINDOW_S 这段至少 BLAST_MIN_FRAMES 帧（p2-notes §8.6 第 7 条）。没有问题返回 None。"""
+    th = manifest.get("hitTime")
+    if th is None:
+        return None
+    lo, hi = js_round((th + BLAST_WINDOW_S[0]) * 60), js_round((th + BLAST_WINDOW_S[1]) * 60)
+    steps = [f.get("step") for f in manifest.get("frames") or []]
+    inside = [s for s in steps if isinstance(s, int) and lo <= s <= hi]
+    if len(inside) < BLAST_MIN_FRAMES:
+        return f"frames in hit+{BLAST_WINDOW_S[0]}..{BLAST_WINDOW_S[1]} s (steps {lo}..{hi}): {inside}, want >= {BLAST_MIN_FRAMES}"
+    return None
 
 
 def frame_phases(th, n: int = 20) -> list[str]:
@@ -750,6 +768,9 @@ def _check_group(dest: Path) -> list[str]:
         problems.append(f"steps not strictly increasing: {steps}")
     # 三段覆盖全部帧、每帧本体落在所属段的框里、crop_wide 只标超 60% 的段、D1 冲击窗那段 <= 60%。
     problems.extend(segment_problems(manifest))
+    blast = blast_window_problem(manifest)
+    if blast:
+        problems.append(blast)
     for i, frame in enumerate(frames):
         rel = frame.get("file")
         if not rel or not (dest / rel).is_file():

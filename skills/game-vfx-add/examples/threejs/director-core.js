@@ -791,3 +791,123 @@ export class LightSlots {
 	}
 
 }
+
+// ---------------------------------------------------------------------------
+// draw call 足迹（p2-notes §8.9 第 11 条）：按档位与可见性数「这一步真会画的」
+// ---------------------------------------------------------------------------
+
+/**
+ * 一个实例的 draw call 足迹。inst 描述（Director.footprint 从真实例填）：
+ *   { active, meshes: [{ visible, drawn? }], systems: [{ batch, visible, particles }] }
+ *   - active：实例在场（回池的实例整组隐藏，什么都不画）
+ *   - meshes[i].visible：网格自己可见（配方按档位、阶段开关，例如 low 档关掉的网格）；drawn 缺省 true（几何体一个图元都不画时 false）
+ *   - systems[i].batch：所在 quarks 批的序号（undefined = 没进批）；visible：发射器可见；particles：在场粒子数
+ * 返回 { meshes, batches, drawCallsMax（结构上限 = 网格数 + 批数）, liveMeshes, liveBatches, drawCalls（= 可见网格 + 有在场粒子的批）, batchIds }。
+ * 一个 quarks 批一帧只画一次：同一实例几个系统在同一个批里只算一次；几个实例共用一个批时用 mergeFootprints 去重。
+ */
+export function drawCallFootprint( inst ) {
+
+	const all = new Set(), live = new Set();
+	let liveMeshes = 0;
+	for ( const s of inst.systems ) {
+
+		if ( s.batch === undefined || s.batch === null ) continue;
+		all.add( s.batch );
+		if ( inst.active && s.visible && s.particles > 0 ) live.add( s.batch );
+
+	}
+
+	if ( inst.active ) for ( const m of inst.meshes ) if ( m.visible && m.drawn !== false ) liveMeshes ++;
+	const batchIds = [ ...live ].sort( ( a, b ) => a - b );
+	return {
+		meshes: inst.meshes.length, batches: all.size, drawCallsMax: inst.meshes.length + all.size,
+		liveMeshes, liveBatches: live.size, drawCalls: liveMeshes + live.size, batchIds
+	};
+
+}
+
+/** 几个实例的足迹合起来：网格相加、批按序号去重（整帧里同一个批只画一次）。 */
+export function mergeFootprints( list ) {
+
+	const ids = new Set();
+	let liveMeshes = 0;
+	for ( const f of list ) {
+
+		liveMeshes += f.liveMeshes;
+		for ( const b of f.batchIds ) ids.add( b );
+
+	}
+
+	const batchIds = [ ...ids ].sort( ( a, b ) => a - b );
+	return { liveMeshes, liveBatches: batchIds.length, drawCalls: liveMeshes + batchIds.length, batchIds };
+
+}
+
+/**
+ * 每个预设（或一组预设）在一段播放里的读数：draw call 峰值（及当时的档位、时刻）、出场次数、寿命（spawn 到正常回收）。
+ * Director 每个固定步调 frame()，spawn / 回收时调 spawn() / end()；reset(seed) 时清空。预算 JSON 的 draw_calls / duration_ms 用它。
+ */
+export class EffectLog {
+
+	constructor() {
+
+		this.map = new Map();
+
+	}
+
+	_get( key ) {
+
+		let r = this.map.get( key );
+		if ( ! r ) {
+
+			r = { drawCalls: 0, drawCallsAt: null, tier: null, spawns: 0, ends: 0, maxLifeS: 0, lastLifeS: 0 };
+			this.map.set( key, r );
+
+		}
+
+		return r;
+
+	}
+
+	frame( key, fp, tier, t ) {
+
+		const r = this._get( key );
+		if ( fp.drawCalls > r.drawCalls ) {
+
+			r.drawCalls = fp.drawCalls;
+			r.drawCallsAt = t;
+			r.tier = tier;
+
+		}
+
+	}
+
+	spawn( key /* , t */ ) {
+
+		this._get( key ).spawns ++;
+
+	}
+
+	end( key, lifeS ) {
+
+		const r = this._get( key );
+		r.ends ++;
+		r.lastLifeS = lifeS;
+		if ( lifeS > r.maxLifeS ) r.maxLifeS = lifeS;
+
+	}
+
+	get( key ) {
+
+		const r = this.map.get( key );
+		return r ? Object.assign( {}, r ) : null;
+
+	}
+
+	reset() {
+
+		this.map.clear();
+
+	}
+
+}

@@ -1,4 +1,4 @@
-// meters.js —— 屏占比与闪光的实时读数
+// meters.js —— 屏占比、闪光与 overdraw 层数的读数
 //
 // 两部分：
 //   1. 判定逻辑（纯 JS，只吃数组，不碰 GPU，tests/engine/meters.test.mjs 覆盖）：
@@ -6,6 +6,8 @@
 //   2. GPU 读回（VfxMeter 类）：把最终画面（经色调映射与 sRGB 编码）和特效遮罩画进 256×144 的 RGBA8 目标，
 //      readRenderTargetPixelsAsync 读回，统一翻成「第 0 行在顶部」后交给第 1 部分。
 //      three 的模块在 init() 里按需动态 import，所以本文件在 Node 里也能加载（只测第 1 部分）。
+//   3. overdraw 统计（overdrawStats，纯 JS，tests/engine/overdraw.test.mjs 覆盖）：读回的层数图 → 覆盖率、fragments / covered、
+//      最大值与覆盖区逐像素层数的 p95（§5.1 预算口径）。GPU 那一半（换输出、画特效、读回）在 overdraw.js。
 //
 // 口径：判据常量与 skills/game-vfx-eval/scripts/vfx_probe.py 逐个相等（tests/engine/constants.test.mjs 比对）；
 // 实验室自有的常量放 LAB_CONSTANTS。设计依据 source-notes/skill-content-plan.md §3.4、§5.2、§5.3、§7 第 1 条。
@@ -451,6 +453,76 @@ function median( arr, m ) {
 
 	const a = Array.prototype.slice.call( arr, 0, m ).sort( ( x, y ) => x - y );
 	return m % 2 ? a[ ( m - 1 ) >> 1 ] : ( a[ m / 2 - 1 ] + a[ m / 2 ] ) / 2;
+
+}
+
+// ---------------------------------------------------------------------------
+// overdraw 诊断模式的统计（纯 JS；GPU 部分在 overdraw.js）
+// ---------------------------------------------------------------------------
+
+/**
+ * overdraw 诊断模式的常量（设计书 §3.4「overdraw（诊断模式）」行、§5.1 预算表 overdraw 行）：
+ *   scale       离屏目标相对画布的边长比例：宽高各 1/2 = 像素数 1/4（「1/4 分辨率」按像素数算，自定）
+ *   percentile  预算口径：特效覆盖区域内逐像素层数的 p95（最近秩），不取单像素最大值
+ *   visible_min surviving 计数的可见判据：max(a, r, g, b) > 0.02，与 post.js vfxMrtNode 的 vfxMask 同口径
+ *   max_layers  每层写 1/255，8 位通道最多数到 255 层
+ */
+export const OVERDRAW_CONSTANTS = Object.freeze( {
+	scale: 0.5,
+	percentile: 0.95,
+	visible_min: 0.02,
+	max_layers: 255,
+	sample_hz: 15
+} );
+
+const odHist = new Uint32Array( 256 );
+
+/**
+ * 一张层数图的统计（sparcoon 的 covered / fragments / max，另加覆盖区 p95）。
+ * px：每像素一个层数（stride 1），或 RGBA8 读回（stride 4，读 R 通道）。层数图与行序无关，不用先翻行。
+ * 返回 { w, h, covered, coveredPct（分母整张目标）, fragments, fragmentsPerCovered（分母覆盖像素）, max, p95, saturated }；
+ * 全空时各项都是 0（真读数，不是 N/A）。
+ */
+export function overdrawStats( px, w, h, { stride = 1, channel = 0 } = {} ) {
+
+	const n = w * h;
+	if ( ! px || px.length !== n * stride ) throw new RangeError( `overdrawStats：读回尺寸不符（要 ${n * stride}，收到 ${px ? px.length : 0}）` );
+	odHist.fill( 0 );
+	for ( let i = 0, j = channel; i < n; i ++, j += stride ) odHist[ px[ j ] ] ++;
+	let covered = 0, fragments = 0, max = 0;
+	for ( let v = 1; v < 256; v ++ ) {
+
+		const c = odHist[ v ];
+		if ( ! c ) continue;
+		covered += c;
+		fragments += c * v;
+		max = v;
+
+	}
+
+	let p95 = 0;
+	if ( covered ) {
+
+		const need = Math.ceil( OVERDRAW_CONSTANTS.percentile * covered - 1e-9 );
+		let acc = 0;
+		for ( let v = 1; v < 256; v ++ ) {
+
+			acc += odHist[ v ];
+			if ( acc >= need ) {
+
+				p95 = v;
+				break;
+
+			}
+
+		}
+
+	}
+
+	return {
+		w, h, covered, coveredPct: n ? covered / n * 100 : 0, fragments,
+		fragmentsPerCovered: covered ? fragments / covered : 0, max, p95, saturated: max >= OVERDRAW_CONSTANTS.max_layers
+	};
 
 }
 

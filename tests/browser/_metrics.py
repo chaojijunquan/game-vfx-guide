@@ -19,6 +19,10 @@ BRIGHT_SAT_MIN = 0.65
 EFFECT_CHANNEL_DELTA = 24
 # 裁框用的特效本体：效果像素里差值最高的这一比例。照亮的地面在直方图低段，不进框。
 BODY_KEEP = 0.02
+# 本体像素再按 8 邻接连通域过滤（p2-notes §8.9 第 12 条）：弹道上几粒和主体一样亮的单像素火星不能把近景裁框撑大。
+# 一块要留下，面积至少是最大那块的 BODY_MIN_BLOB_FRAC，且至少 BODY_MIN_BLOB_PX 像素（最大那块比这还小时以最大那块的面积为准）。暂定。
+BODY_MIN_BLOB_FRAC = 0.05
+BODY_MIN_BLOB_PX = 6
 # 暂定，首批特效出图后校准
 NEAR_WHITE_MIN = 243
 
@@ -133,6 +137,35 @@ def _block_means(data: bytes, w: int, h: int) -> list[float]:
     return [sums[i] / cnts[i] if cnts[i] else 0.0 for i in range(bw * bh)]
 
 
+def body_components(pixels: set) -> set:
+    """本体像素（(x, y) 集合）按 8 邻接分块，丢掉零星的小块（单像素火星），返回留下的像素。
+
+    留下的块：面积 >= max(min(BODY_MIN_BLOB_PX, 最大块面积), ceil(最大块面积 × BODY_MIN_BLOB_FRAC))。
+    只有零星小块、没有成块本体时，最大的那几块照样留下（本体不会被判成空）。
+    """
+    left = set(pixels)
+    blobs = []
+    while left:
+        seed = left.pop()
+        blob = [seed]
+        stack = [seed]
+        while stack:
+            x, y = stack.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    q = (x + dx, y + dy)
+                    if q in left:
+                        left.remove(q)
+                        blob.append(q)
+                        stack.append(q)
+        blobs.append(blob)
+    if not blobs:
+        return set()
+    biggest = max(len(b) for b in blobs)
+    need = max(min(BODY_MIN_BLOB_PX, biggest), math.ceil(biggest * BODY_MIN_BLOB_FRAC))
+    return {q for b in blobs if len(b) >= need for q in b}
+
+
 def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.Image) -> dict:
     """一帧相对基准图和上一张已截帧的读数。三张图须同尺寸。"""
     _c, w, h, cur = _rgb(current)
@@ -188,6 +221,7 @@ def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.I
             if acc >= need:
                 thr = v
                 break
+        hot = set()
         for y in range(h):
             row = y * stride
             for x in range(w):
@@ -200,14 +234,16 @@ def frame_metrics(current: Image.Image, baseline: Image.Image, previous: Image.I
                 if db > dch:
                     dch = db
                 if dch >= thr:
-                    if x < body_minx:
-                        body_minx = x
-                    if y < body_miny:
-                        body_miny = y
-                    if x > body_maxx:
-                        body_maxx = x
-                    if y > body_maxy:
-                        body_maxy = y
+                    hot.add((x, y))
+        for x, y in body_components(hot):
+            if x < body_minx:
+                body_minx = x
+            if y < body_miny:
+                body_miny = y
+            if x > body_maxx:
+                body_maxx = x
+            if y > body_maxy:
+                body_maxy = y
     mean_lum = sum_lum / total if total else 0.0
     prev_mean = prev_sum / total if total else 0.0
     prev_blocks = _block_means(prev, w, h)

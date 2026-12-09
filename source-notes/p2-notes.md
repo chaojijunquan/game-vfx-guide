@@ -58,7 +58,7 @@
 - 预热后首播：`__lab` 就绪后 2 s 内最长帧 16.9 ms（两种后端；门槛 50 ms）。
 - `?reduced=flash`（t = 1.25）：平均亮度 19.73 → 18.16，峰值块相对亮度 0.888 → 0.860。
 - `?hitfeel=off`：hit 事件照发（shake 0.5 / hitStop 0.05），相机偏移 0、顿帧 0 帧；默认开启时偏移 0.016 m、顿帧 3 帧。
-- 预算：`demo/engine/demos/d1.budget.json`（`lab_check.py --budget-out` 实测导出，P2C-ENG-1 后重导；`emitters` / `draw_calls` 由 `director.footprint()` 实读；每个特效另带 `layer_count` / `layer_lint`：火球 5 层、`FEW_START_TIERS`，冲击 7 层、无问题）→ `vfx_budget_check.py --input` PASS（P0 0，P2 2 条 overdraw 未测）。
+- 预算：`demo/engine/demos/d1.budget.json`（`lab_check.py --budget-out` 实测导出，P2C-ENG-1 后重导；`emitters` / `draw_calls` 由 `director.footprint()` 实读；每个特效另带 `layer_count` / `layer_lint`：火球 5 层、`FEW_START_TIERS`，冲击 7 层、无问题）→ `vfx_budget_check.py --input` PASS（P0 0，P2 2 条 overdraw 未测）。ENG-2a 后 overdraw 有了 GPU 实测，三档都超上限，现在是 FAIL（见 §8.10）。
 
 ### 3.1 D1 美术分层（2026-12-09 返工）
 
@@ -389,12 +389,12 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 ### 8.6 引擎和实验室缺的能力（本次没动，绕开或留着）
 
 1. 实验室的 D1 管线不开扰动通道（`lab.js` 里只有能力演示开），所以冲击的扭曲波在 D1 页面和接触表里看不到，只能去 `game.html` 看。
-2. `lab.js` 的 `budgetJson()` 把贴图清单、`particles_note`、`duration_ms` 写死了，配方换了贴图和时长也不会跟着变。
+2. `lab.js` 的 `budgetJson()` 把贴图清单、`particles_note`、`duration_ms` 写死了，配方换了贴图和时长也不会跟着变。（ENG-2a 已补，见 §8.10）
 3. 按距离发射每步至少出 1 颗（`ceil`），低速时 med / low 档的比例会失真。C02 在配方里自己攒路程、不够一个间距就 `breakTrail` 绕开了；建议 Director 自己攒小数路程。
 4. `addMesh` 不支持实例化网格：光团尾只能在 CPU 上摆 12 个方片，碎块只能用粒子。
 5. `onFloor` 没有反弹；扑尘只吃发射器的缩放，不缩速度。
 6. K01 拉伸面片的 `speedFactor` 实际是「长度 = 速度 × speedFactor × 宽度」，默认的 0.02 画出来是压扁的点。C01 / C02 按「想要的秒数 ÷ 平均宽度」换算，K01 的默认值没动。
-7. 接触表在命中后 0.1 s 到 0.6 s 之间不取帧，爆炸最饱满的一段看不到；这次用仓库外的脚本另拍了补帧。
+7. 接触表在命中后 0.1 s 到 0.6 s 之间不取帧，爆炸最饱满的一段看不到；这次用仓库外的脚本另拍了补帧。（ENG-2a 已补，见 §8.10）
 
 ### 8.7 还差什么
 
@@ -506,8 +506,8 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 
 这一版新碰到的缺口（接上面的编号）：
 
-11. `director.footprint()` 的 draw call 是按实例结构数的（网格数 + 批数），和档位、可见性无关：low 档少画几道方片、少画两道环在这个数里看不出来，只有把网格并掉才会降。整帧的实测 draw call 峰值（`frame_draw_calls`）是准的。
-12. 接触表的近景裁框取「效果像素里最亮的 2%」的包围盒，弹道上几个和主体一样亮的单像素火星就能把它撑到半屏宽。
+11. `director.footprint()` 的 draw call 是按实例结构数的（网格数 + 批数），和档位、可见性无关：low 档少画几道方片、少画两道环在这个数里看不出来，只有把网格并掉才会降。整帧的实测 draw call 峰值（`frame_draw_calls`）是准的。（ENG-2a 已补，见 §8.10）
+12. 接触表的近景裁框取「效果像素里最亮的 2%」的包围盒，弹道上几个和主体一样亮的单像素火星就能把它撑到半屏宽。（ENG-2a 已补，见 §8.10）
 13. 第 8 条的环境光缓存仍在配方里（按场景、按步数）；引擎提供统一的估计值后可以换掉。
 14. 按距离补发（`addSystem` 的 `spacing`）的粒子出生那一帧没跑过行为：颜色是 `startColor`、尺寸曲线没乘、shade 的 `age` 是 0，照这个样子画一帧。现在靠烟丝配方里的 shade 回调挡掉（`wispBornNode`）；别的配方用 `spacing` 会再碰到。引擎里补发之后补跑一次行为（或者把补发放到 `ps.update` 之前）就不用各配方自己挡。
 
@@ -519,3 +519,56 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 - 火焰本体的边是着色器里的硬阈值，放大看有剪出来的感觉；火球团和烟仍是程序化团块贴图（§8.7），形状错开了，质感没变。
 - 尘团在暗场里读得出，但量不大；再加火光就会比火还亮（8b）。
 - `lab.js` 里写死的 `particles_note` 和贴图清单没改（引擎文件），现在靠导出时覆盖。
+
+### 8.10 测量能力补齐（ENG-2a，2026-12-09）
+
+只补测量，不砍层、不改配方。D1 的 overdraw 第一次有了预算口径的读数：**三档都超上限**（火球 7 层，冲击 10–13 层；PC high 上限 5、手机 3）。
+
+**1. overdraw 诊断模式**（`code/threejs/overdraw.js`，`?meter=overdraw` 或 `__lab.overdraw.setLive(true)`）
+
+- 量法照设计书 §3.4：特效材质的输出换成常量 1/255、混合换成 One + One，只画特效（`Director.renderUnits()`：这一帧真会画的网格与 quarks 批），渲到 1/4 分辨率（宽高各 1/2，D1 页面是 480 × 270）的 RGBA8 离屏目标，读回 R 通道。统计在 `meters.js overdrawStats`：覆盖率、fragments / covered、最大值、覆盖区逐像素层数的 p95（最近秩，§5.1）。
+- 和设计书的出入：
+  - 换输出用的是 `renderer.contextNode` 的 `getOutput`（three r187 的 NodeMaterial 在 `fragmentNode` 为空时对最终输出调它），不覆写 quarks 的 `createBatch`。quarks 批也是 NodeMaterial，同一条路径就换掉了；渲染对象的缓存键带 contextNode 的 id，诊断用的着色器单独编译，正常画面的那份不动。混合状态不是节点，只能在同一个同步段里临时改材质的 blend 七项、画完立刻改回（中间没有 await）。
+  - `surviving` 不只扣 discard：本仓的特效材质都不 discard，只扣 discard 的话两种计数一样。这里改成「输出看得见」（`max(a, rgb) > 0.02`，与 vfxMask 同口径），只作参考，不对上限。
+  - 离屏目标没有深度缓冲：特效之间、特效与场景之间都不做深度剔除（sparcoon 也是把特效单独渲进离屏目标）。设了 `fragmentNode` 的材质换不了输出，计入 `unsupported`、不画；有 discard 的材质计入 `discard`。D1 两类都是 0。
+- 自测：初始化时画已知 2 / 1 / 40 层的方片，两种计数都要数对，不对就不可用，HUD 显示「N/A（原因）」，不显示 0。
+- 两种后端读数一致：命中帧（t = 1.25）整组 rasterized p95 11、最大 20、fragments 81543，WebGPU 与 WebGL2 逐项相同（`lab_check.py` 第 10 项 `10-overdraw-parity`）。读回行序对统计没有影响。
+- 还原：开诊断模式（实时采样 + 手动量 + 逐单元拆分）前后各截一帧，逐像素差 0、变化像素 0，全部特效材质的混合状态快照相同（两种后端，`10-overdraw-webgpu` / `10-overdraw-webgl`）。
+- 逐单元拆分（`__lab.overdraw.breakdown()`）：每个网格 / 批单独画一张层数图。没有深度、加法混合，所以各单元的图相加正好等于整组一起画（D1 各档各组 `sumCheck` 最大差都是 0）。
+
+**2. 预算导出**（`lab_check.py --budget-out`，另加 `--budget-tier-dir` 写三档各一份）
+
+- `overdraw_layers` = 特效组整段里 rasterized p95 最大的那一帧的 p95：诊断模式页面（`paused=1&once=1&evidence=1`，seed 1）从第 0 步逐个固定步量到全部特效回收（D1 是 263 步）。`_meta.overdraw` 记口径、后端、目标尺寸、三档每组的 p95 / 最大值 / fragments_per_covered / 覆盖率 / 取值步号与时刻 / surviving p95，以及峰值帧的逐单元拆分。`_meta.overdraw_bbox_upper_bound_not_budget_metric` 删了。
+- `lab.js budgetJson()` 不再写死（组装挪到纯函数 `demo/engine/budget.js`）：组成按配方实读（`director.parts(id)`），贴图取材质上实际挂着的贴图、按贴图去重（`director.textures(id)`，`textures.js` 把缓存键写进 `texture.name`）——冲击组因此算进了焦痕的裂纹贴图（342 KB），`texture_kb` 412–414；`duration_ms` 取实测寿命（spawn 到正常回收）：火球 1850 ms（low 1700），冲击组 3250 ms（焦痕最长）；没量到就不写这个字段。
+
+**3. D1 overdraw 实测**（Chrome 无头，WebGPU，960 × 540 页面、480 × 270 目标）
+
+| 档 | 火球 p95 / 最大 / 平均 · 取值时刻 | 冲击 p95 / 最大 / 平均 · 取值时刻 | 上限 | `vfx_budget_check.py` |
+| --- | --- | --- | --- | --- |
+| high | **7** / 14 / 2.06 · 0.783 s | **13** / 25 / 3.77 · 1.183 s（命中后 0.06 s） | PC 5 | FAIL：火球 P1、冲击 P0 |
+| med | **7** / 14 / 2.05 · 0.800 s | **11** / 18 / 3.48 · 1.183 s | PC 4 | FAIL：P0 × 2 |
+| low | **7** / 10 / 1.85 · 0.867 s | **10** / 16 / 2.94 · 1.167 s | PC 3 | FAIL：P0 × 2 |
+| low 按 mobile / high | 7 | 10 | 移动 3 | FAIL：P0 × 2 |
+
+（平均 = fragments / covered。surviving p95：火球 7 / 7 / 6，冲击 7 / 6 / 4。）除 overdraw 外其余字段三档都在上限内。仓库里的 `demo/engine/demos/d1.budget.json` 是 high 档重导的，现在过 `vfx_budget_check.py` 是 FAIL（P0 1、P1 1），这是如实的结果，没有改上限也没有砍层。
+
+峰值帧逐单元拆分（hotMean = 这个单元在本组「层数 ≥ p95」的像素上平均贡献几层；括号里是去掉它之后本组的 p95）：
+
+- 火球（high 第 47 步）：`fireball.orbs`（光团尾，和光晕画在同一个网格里，12 个 CPU 公告板）**6.85**（7 → 3）；`shell` 1.0（→ 6）、`tongues` 1.0（→ 6）、`core` 0.32；粒子批（gather、flame、embers）几乎不贡献。low（6 个光团）光团尾 5.81（7 → 3）。光团尾是火球超标的几乎全部来源。
+- 冲击（high 第 71 步）：`impact.smoke` 批 **6.79**（13 → 8）；`impact.billows` 批 **3.10**（→ 11）；`impact.glow`（大公告板，盖住目标的 9.6%）0.88；焦痕 4 个叠在一起的网格（`char` / `debris` / `dark` / `glow`）各约 0.71，合起来约 2.8 层。low：烟 5.45（10 → 6）、翻滚火团 0.96、光晕 0.93、焦痕各 0.85。只去掉烟，冲击仍是 8 层（high）/ 6 层（low），还要动翻滚火团和焦痕的叠层才进得了 5 / 3。
+- rasterized 把面片里透明度为 0 的部分也算（填充成本，设计书的口径），所以烟团、火团的方片角、光晕的大方片都计层。
+
+**更正第 8 版的说法**：第 8 版把 CPU 包围盒估计（火球 7、冲击 9）写成「比预算口径严的上界」，对冲击是错的：它把一个粒子系统算一层，而同一个批里的粒子彼此叠了很多层（烟一个批就贡献约 7 层），GPU 实测 13 比它高。
+
+**4. 接触表**（`tests/browser/contact_sheet.py`、`_metrics.py`）
+
+- 20 帧分配改成 冲击前 4 · 冲击窗 8 · 爆炸饱满段 4 · 余韵 2 · 消散 2；饱满段固定在命中后 0.1–0.6 s 均匀取，首帧正好命中后 0.1 s。D1：第 74 / 84 / 94 / 104 步 = 命中后 0.108 / 0.275 / 0.441 / 0.608 s（0.6 s 落在第 103.5 步，按步取整到 104）。`--self-check` 与导出都核对这一段至少 4 帧（`blast_window_problem`）。
+- 近景裁框：本体像素再按 8 邻接分块，丢掉零星小块（留下的块面积 ≥ 最大块的 5%，且 ≥ 6 像素；只有零星小块时留最大的那几块）。单像素火星不再把裁框撑大，贴着主体的细长火星照样留着。
+
+**5. draw call 足迹**（`director.footprint(id)` / `footprintGroup(name)` / `footprintLive()`）
+
+- 改成每个固定步数「真会画的」：网格要自己和上级都可见、几何体有图元，批要有可见的、有在场粒子的系统；同时在场的几个实例取最大的，记整段峰值和峰值时的档位。结构上限另记 `drawCallsMax`（特效组只算本档会出的预设）。
+- D1：火球 high / low 都是 8（结构 8）——low 档少画的光团、火花线是同一个网格里少几个方片，draw call 不变；冲击组 high 14（结构 15）、low 13（结构 14，余烬在 low 不出）。
+- 和整帧的关系：每帧 `renderer.info.render.drawCalls` = 当帧特效 + 其余（场景、bloom 等后处理的全屏绘制、深度载体）。`_meta.draw_calls_frame` 记 `frame_peak` / `vfx_peak`（全部特效批去重后的峰值）/ `non_vfx_peak`（每帧整帧减当帧特效的峰值），`frame_peak ≤ vfx_peak + non_vfx_peak`：high 38 = 16 + 22，low 25 = 15 + 10。各特效的 `draw_calls` 相加（8 + 14）大于 `vfx_peak`，因为火球命中时回收、两组不在同一帧到峰值，共用的批整帧也只画一次。`no_effect_peak`（没有特效在场那几帧）取决于实时帧有没有落在两轮之间，量不到时写「未测」。
+
+这一节对应的缺口：§8.6 第 2、7 条，§8.9 第 11、12 条，以及 §8.9「还差的」最后一条（写死的 `particles_note` 和贴图清单）。overdraw 超标怎么处理（砍哪几层、要不要换成不透明或软粒子写法）留给下一步决定。

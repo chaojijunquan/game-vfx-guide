@@ -172,6 +172,54 @@ class MetricsTest(unittest.TestCase):
         self.assertLessEqual(box[2], 19)
         self.assertLessEqual(box[3], 19)
 
+    def test_body_bbox_ignores_isolated_bright_sparks(self):
+        # p2-notes §8.9 第 12 条：弹道上几粒和主体一样亮的单像素火星，不能把近景裁框撑到半屏宽。
+        base = _solid(64, 64, (0, 0, 0))
+        cur = _solid(64, 64, (30, 0, 0))
+        px = cur.load()
+        for y in range(20, 30):
+            for x in range(20, 30):
+                px[x, y] = (255, 255, 255)
+        for x, y in ((2, 2), (60, 5), (5, 60), (61, 61)):
+            px[x, y] = (255, 255, 255)
+        m = M.frame_metrics(cur, base, base)
+        self.assertEqual(m["body_bbox"], (20, 20, 29, 29))
+
+    def test_body_bbox_keeps_a_thin_streak_attached_to_the_core(self):
+        # 连在本体上的细长火花线是本体的一部分（连通域面积算整块），照样进框。
+        base = _solid(64, 64, (0, 0, 0))
+        cur = _solid(64, 64, (30, 0, 0))
+        px = cur.load()
+        for y in range(20, 30):
+            for x in range(20, 30):
+                px[x, y] = (255, 255, 255)
+        for x in range(30, 50):
+            px[x, 25] = (255, 255, 255)
+        m = M.frame_metrics(cur, base, base)
+        self.assertEqual(m["body_bbox"], (20, 20, 49, 29))
+
+    def test_body_bbox_with_only_specks_is_not_empty(self):
+        # 只有几粒火星、没有成块本体时（蓄力早段）：保留最大的那几块，不把本体判成空。
+        base = _solid(32, 32, (0, 0, 0))
+        cur = base.copy()
+        px = cur.load()
+        px[4, 4] = (255, 255, 255)
+        px[20, 9] = (255, 255, 255)
+        m = M.frame_metrics(cur, base, base)
+        self.assertEqual(m["body_bbox"], (4, 4, 20, 9))
+
+    def test_body_components_filter(self):
+        # 连通域过滤（8 邻接）：小于最大块 BODY_MIN_BLOB_FRAC、且小于 BODY_MIN_BLOB_PX 的块丢掉。
+        big = {(x, y) for x in range(10) for y in range(10)}
+        speck = {(40, 40)}
+        diag = {(50, 50), (51, 51)}  # 斜着相邻也算一块
+        kept = M.body_components(big | speck | diag)
+        self.assertEqual(kept, big)
+        # 只有零星小块时以最大那块（2 像素）为准：同样大的留下，更小的单像素丢掉
+        self.assertEqual(M.body_components(speck | diag), diag)
+        self.assertEqual(M.body_components(speck | {(5, 5)}), speck | {(5, 5)})
+        self.assertEqual(M.body_components(set()), set())
+
 
     def test_static_frame_has_zero_shift(self):
         # 纯色块（天空）各个位移同分，不能取第一个就报 8 像素：排除无纹理块。

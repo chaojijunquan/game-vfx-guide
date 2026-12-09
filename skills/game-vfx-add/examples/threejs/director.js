@@ -4,7 +4,9 @@
 //   register(def) · preload(id, count) · warmup(renderOnce) · spawn(id, params) → VFXHandle · tick(dt)
 //   setTier(tier) · setSafety({ reducedFlash, reducedMotion }) · stats() · dispose()
 // 另有：advance(steps)（按固定步重放，?t= 跳转用）· reset(seed) · on(type, cb) · onStep(fn) · setHitStop(bool) · beforeRender()
-//       usePipeline(pipe)（接法 c 打开 MRT）· footprint(id)（实例结构实读：发射器、网格、批）· layerManifest(id)（层清单 + 检查）
+//       usePipeline(pipe)（接法 c 打开 MRT）· footprint(id)（draw call 足迹：按档位与可见性数的峰值 + 结构上限、寿命）·
+//       trackFootprint(groups) / footprintGroup(name)（几个预设合成一个特效组的足迹）· parts(id) / textures(id)（预算 JSON 实读）·
+//       footprintLive()（最近一步特效真会画的 draw call）· renderUnits()（这一帧真会画的网格与批，overdraw 诊断用）· layerManifest(id)（层清单 + 检查）
 //       requestFlash / requestPulse / requestDim（闪光、整屏提亮、场景压暗都经守卫）· dimValue() · light() → LightHandle · releaseLight(h)
 // 实例（VFXInstance）：addSystem(ps, { layer, baseRate, baseBurst, sortEvery, spacing, bursts, onDeath, onFloor, rateCurve }) · addMesh ·
 //       addDistortion / showDistortion · fire(entry) · child(name, params)（def.children）· emitSweep(entry, { points, count, duration }) · breakTrail
@@ -38,7 +40,8 @@
 import { Group, Mesh, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog } from './director-core.js';
+import { textureKB } from './textures.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
 import { TierGovernor } from './governor.js';
@@ -838,6 +841,9 @@ export class VFXDirector {
 		this._particles = 0;
 		this._peakParticles = 0;
 		this._coldCreates = 0;
+		this._fpLog = new EffectLog(); // draw call 峰值（按档位与可见性）与寿命，按预设 id、特效组名、'*'（全部特效）各记一份
+		this._fpGroups = []; // trackFootprint(groups)：[[组名, Set(预设 id)], …]
+		this._fpLive = mergeFootprints( [] ); // 最近一个固定步全部特效（批去重）真会画的 draw call
 		this._hitEvent = { point: new Vector3(), power: 1, index: 0, role: 'final', dir: new Vector3( 1, 0, 0 ), shake: 0, hitStop: 0, t: 0, source: '' };
 		this._mrt = false; // usePipeline(pipe) 才打开（接法 c）
 		this._distortion = false; // 管线带扰动通道（buildPipeline distortion: true）时才画扰动网格
@@ -1103,6 +1109,7 @@ export class VFXDirector {
 
 		}
 
+		this._fpLog.spawn( id, this.time );
 		this._emit( 'spawn', inst.handle );
 		return inst.handle;
 
@@ -1114,6 +1121,7 @@ export class VFXDirector {
 		if ( ! slot ) return;
 		this.kernel.release( slot );
 		inst.slot = null;
+		if ( reason === 'end' ) this._fpLog.end( inst.def.id, inst.age ); // 寿命 = 出场后走过的固定步（预算 JSON 的 duration_ms）
 		inst._hide();
 		this._free.get( inst.def.id ).push( inst );
 		inst.handle._finish( reason );
@@ -1241,6 +1249,7 @@ export class VFXDirector {
 		if ( live > this._peakParticles ) this._peakParticles = live;
 		this.time += h;
 		this.steps ++;
+		this._noteFootprints();
 		if ( this._stepMode ) {
 
 			// 步进 / 取证（传没传 opts.clock 都一样）：压暗和其他模拟状态一样按固定步推进，和 beforeRender 调几次、外部时钟怎么走无关。
@@ -1808,6 +1817,8 @@ export class VFXDirector {
 		this.hitStop = false;
 		this._particles = 0;
 		this._peakParticles = 0;
+		this._fpLog.reset();
+		this._fpLive = mergeFootprints( [] );
 		this.flashLimiter.reset();
 		this.pulseGuard.reset();
 		this.dimGuard.reset(); // 只清目标；显示值按限速回到 0（reset 不能一帧回亮）。离屏取证要立即归零用 resetDim({ immediate: true })
@@ -1898,19 +1909,241 @@ export class VFXDirector {
 
 	}
 
-	footprint( id ) {
+	/** 实例的足迹描述（drawCallFootprint 的输入）：网格（含扰动网格）自己可见、几何体画不画；系统所在批、发射器可见、在场粒子。 */
+	_fpDesc( inst ) {
 
-		const inst = this._all.find( ( i ) => i.def.id === id );
-		if ( ! inst ) return null;
-		const batches = new Set();
-		for ( const e of inst.systems ) {
+		const meshes = [];
+		for ( const m of inst.meshes ) meshes.push( { visible: m.visible, drawn: drawnOf( m ) } );
+		for ( const m of inst.distortions ) meshes.push( { visible: m.visible, drawn: drawnOf( m ) } );
+		const systems = [];
+		for ( const e of inst.systems ) systems.push( { batch: this.batch.systemToBatchIndex.get( e.ps ), visible: e.ps.emitter.visible, particles: e.ps.particleNum } );
+		return { active: !! inst.slot && inst.group.visible, meshes, systems };
 
-			const k = this.batch.systemToBatchIndex.get( e.ps );
-			if ( k !== undefined ) batches.add( k );
+	}
+
+	/** 每个固定步末尾：按预设、按特效组（trackFootprint）、按全部特效记 draw call 峰值（这一步真会画的网格 + 有在场粒子的批）。 */
+	_noteFootprints() {
+
+		const per = new Map();
+		const all = [];
+		for ( const s of this.kernel.active() ) {
+
+			const inst = s.instance;
+			if ( ! inst ) continue;
+			const f = drawCallFootprint( this._fpDesc( inst ) );
+			all.push( [ inst.def.id, f ] );
+			const prev = per.get( inst.def.id );
+			if ( ! prev || f.drawCalls > prev.drawCalls ) per.set( inst.def.id, f ); // 单个预设取它最大的那个实例
+			this._fpLog.frame( inst.def.id, f, this.tier, this.time );
 
 		}
 
-		return { emitters: inst.systems.length, meshes: inst.meshes.length, batches: batches.size, drawCalls: inst.meshes.length + batches.size };
+		for ( const [ name, ids ] of this._fpGroups ) this._fpLog.frame( name, mergeFootprints( all.filter( ( a ) => ids.has( a[ 0 ] ) ).map( ( a ) => a[ 1 ] ) ), this.tier, this.time );
+		this._fpLive = mergeFootprints( all.map( ( a ) => a[ 1 ] ) );
+		this._fpLog.frame( '*', this._fpLive, this.tier, this.time );
+
+	}
+
+	/**
+	 * 最近一个固定步全部特效真会画的 draw call（{ drawCalls, liveMeshes, liveBatches }，批去重）。
+	 * 渲染完读 renderer.info.render.drawCalls 减去它，就是这一帧特效以外的绘制（场景、后处理全屏绘制、深度载体等）。
+	 */
+	footprintLive() {
+
+		const f = this._fpLive;
+		return { drawCalls: f.drawCalls, liveMeshes: f.liveMeshes, liveBatches: f.liveBatches };
+
+	}
+
+	/**
+	 * 登记特效组（预算 JSON 里一个特效 = 几个预设，例如 D1-impact = impact + scorch + embers）：{ 组名: [预设 id, …] }。
+	 * 之后每个固定步按组记 draw call 峰值（组内同一个批只算一次），footprintGroup(组名) 读。reset 只清读数，不清组。
+	 */
+	trackFootprint( groups ) {
+
+		this._fpGroups = Object.entries( groups ).map( ( [ name, ids ] ) => [ name, new Set( ids ) ] );
+		return this;
+
+	}
+
+	/** 特效组的足迹：{ drawCalls（reset 以来的峰值）, drawCallsTier, drawCallsAt, drawCallsMax（本档会出的各预设一个实例的结构上限，批去重） }；'*' = 全部特效。 */
+	footprintGroup( name ) {
+
+		const log = this._fpLog.get( name );
+		const g = this._fpGroups.find( ( x ) => x[ 0 ] === name );
+		let meshes = 0;
+		const batches = new Set();
+		for ( const id of g ? g[ 1 ] : this.defs.keys() ) {
+
+			const def = this.defs.get( id );
+			if ( def && def.tierMask && ! def.tierMask.includes( this.tier ) ) continue; // 本档不出的预设不算进结构上限
+			const inst = this._all.find( ( i ) => i.def.id === id );
+			if ( ! inst ) continue;
+			const f = drawCallFootprint( Object.assign( this._fpDesc( inst ), { active: true } ) );
+			meshes += f.meshes;
+			for ( const e of inst.systems ) {
+
+				const k = this.batch.systemToBatchIndex.get( e.ps );
+				if ( k !== undefined ) batches.add( k );
+
+			}
+
+		}
+
+		return { drawCalls: log ? log.drawCalls : 0, drawCallsTier: log ? log.tier : null, drawCallsAt: log ? log.drawCallsAt : null, drawCallsMax: meshes + batches.size };
+
+	}
+
+	/**
+	 * 某预设的足迹（预算 JSON 用）：
+	 *   emitters / meshes / batches —— 一个实例的结构（发射器数、网格数含扰动网格、所在 quarks 批数）；drawCallsMax = 网格 + 批（结构上限）
+	 *   drawCalls —— reset 以来实际画出的峰值：每个固定步只数真会画的网格（配方按档位、阶段关掉的不算）与有在场粒子的批，
+	 *                同时在场的几个实例取最大的那个（drawCallsTier / drawCallsAt：峰值时的档位与模拟时刻）；drawCallsLive —— 这一步的值
+	 *   lifeS / ends —— 正常回收的实例里最长的寿命（spawn 到 update 返回 false，秒）与回收次数
+	 * 整帧 renderer.info.render.drawCalls 另含场景物体、后处理全屏绘制、深度载体；几个特效共用一个批时整帧只画一次（mergeFootprints）。
+	 */
+	footprint( id ) {
+
+		const list = this._all.filter( ( i ) => i.def.id === id );
+		if ( ! list.length ) return null;
+		const inst = list[ 0 ];
+		const s = drawCallFootprint( Object.assign( this._fpDesc( inst ), { active: true } ) );
+		let liveNow = 0;
+		for ( const i of list ) if ( i.slot ) liveNow = Math.max( liveNow, drawCallFootprint( this._fpDesc( i ) ).drawCalls );
+		const log = this._fpLog.get( id );
+		return {
+			emitters: inst.systems.length, meshes: s.meshes, batches: s.batches, drawCallsMax: s.drawCallsMax,
+			drawCalls: log ? log.drawCalls : 0, drawCallsTier: log ? log.tier : null, drawCallsAt: log ? log.drawCallsAt : null, drawCallsLive: liveNow,
+			lifeS: log ? log.maxLifeS : 0, ends: log ? log.ends : 0, spawns: log ? log.spawns : 0
+		};
+
+	}
+
+	/** 实例里网格 / 系统条目 → 名字（配方把它们存在哪个属性上，例如 impact.sparks；焦痕的 layers.char 记成 char）。 */
+	_partNames( inst ) {
+
+		if ( inst._partNameMap ) return inst._partNameMap;
+		const map = new Map();
+		const parts = new Set( [ ...inst.meshes, ...inst.distortions, ...inst.systems ] );
+		const skip = new Set( [ 'director', 'def', 'group', 'systems', 'meshes', 'distortions', 'rng', 'handle', 'slot', 'follow', 'params' ] );
+		for ( const key of Object.keys( inst ) ) {
+
+			if ( skip.has( key ) || key.startsWith( '_' ) ) continue;
+			const v = inst[ key ];
+			if ( ! v || typeof v !== 'object' ) continue;
+			if ( parts.has( v ) ) {
+
+				if ( ! map.has( v ) ) map.set( v, key );
+
+			} else if ( Object.getPrototypeOf( v ) === Object.prototype ) {
+
+				for ( const k2 of Object.keys( v ) ) if ( parts.has( v[ k2 ] ) && ! map.has( v[ k2 ] ) ) map.set( v[ k2 ], k2 );
+
+			}
+
+		}
+
+		inst.meshes.forEach( ( m, i ) => map.has( m ) || map.set( m, 'mesh' + i ) );
+		inst.distortions.forEach( ( m, i ) => map.has( m ) || map.set( m, 'distortion' + i ) );
+		inst.systems.forEach( ( e, i ) => map.has( e ) || map.set( e, 'system' + i ) );
+		inst._partNameMap = map;
+		return map;
+
+	}
+
+	/**
+	 * 某预设的组成（预算 JSON 的 particles_note 用，按配方实读）：{ id, tierMask, systems: [{ name, baseBurst, baseRate, spacing, bursts }], meshes: [名字] }。
+	 * 发射参数是配方写的 high 档基数（med / low 由 Director 乘发射乘子）。
+	 */
+	parts( id ) {
+
+		const def = this.defs.get( id );
+		const inst = this._all.find( ( i ) => i.def.id === id );
+		if ( ! def || ! inst ) return null;
+		const names = this._partNames( inst );
+		return {
+			id,
+			tierMask: def.tierMask ? [ ...def.tierMask ] : null,
+			systems: inst.systems.map( ( e ) => ( {
+				name: names.get( e ), baseBurst: e.baseBurst || 0, baseRate: e.baseRate || 0, spacing: e.spacing || 0,
+				bursts: e.table && e.table.table ? e.table.table.length : 0
+			} ) ),
+			meshes: inst.meshes.concat( inst.distortions ).map( ( m ) => names.get( m ) )
+		};
+
+	}
+
+	/**
+	 * 某预设实际用到的贴图（预算 JSON 的 texture_kb 用）：网格材质、quarks 源材质与它所在批的材质，沿节点图找 TextureNode 与 map；
+	 * 深度贴图、渲染目标不算。返回 [{ key（textures.js 的缓存键，存在 texture.name 里；没有就用 uuid）, kb }]，按贴图去重。
+	 */
+	textures( id ) {
+
+		const inst = this._all.find( ( i ) => i.def.id === id );
+		if ( ! inst ) return null;
+		const mats = [];
+		for ( const m of inst.meshes.concat( inst.distortions ) ) mats.push( ...[ m.material ].flat() );
+		for ( const e of inst.systems ) {
+
+			if ( e.ps.material ) mats.push( e.ps.material );
+			const k = this.batch.systemToBatchIndex.get( e.ps );
+			const b = k !== undefined ? this.batch.batches[ k ] : null;
+			if ( b && b.material ) mats.push( b.material );
+
+		}
+
+		const found = new Map();
+		for ( const m of mats ) collectTextures( m, found );
+		return [ ...found.values() ].map( ( t ) => ( { key: t.name || t.uuid, kb: textureKB( t ) } ) );
+
+	}
+
+	/**
+	 * 这一帧真会画的特效绘制单元（overdraw 诊断模式用，overdraw.js）：
+	 *   { kind: 'mesh', object, materials, defs: [预设 id], name } —— 在场实例里自己和上级都可见的网格（含扰动网格）
+	 *   { kind: 'batch', object, materials, defs: [预设 id…], name, systems: [名字…] } —— 至少有一个可见、有在场粒子的系统的 quarks 批（一个批一次绘制）
+	 * idle = true 时把整组可见的池内实例也算上（预热时实例不在活跃表里）。
+	 */
+	renderUnits( { idle = false } = {} ) {
+
+		const units = [];
+		const batchUnits = new Map();
+		const insts = idle ? this._all : [ ...this.kernel.active() ].map( ( s ) => s.instance ).filter( Boolean );
+		for ( const inst of insts ) {
+
+			if ( ! inst.group.visible || ! this.root.visible ) continue;
+			const names = this._partNames( inst );
+			for ( const m of inst.meshes.concat( inst.distortions ) ) {
+
+				if ( ! visibleUpTo( m, inst.group ) || ! drawnOf( m ) ) continue;
+				units.push( { kind: 'mesh', object: m, materials: [ m.material ].flat(), defs: [ inst.def.id ], name: inst.def.id + '.' + names.get( m ) } );
+
+			}
+
+			for ( const e of inst.systems ) {
+
+				if ( ! e.ps.emitter.visible || ! ( e.ps.particleNum > 0 ) ) continue;
+				const k = this.batch.systemToBatchIndex.get( e.ps );
+				const b = k !== undefined ? this.batch.batches[ k ] : null;
+				if ( ! b || ! b.visible || ! b.material ) continue;
+				let u = batchUnits.get( k );
+				if ( ! u ) {
+
+					u = { kind: 'batch', object: b, materials: [ b.material ], defs: [], name: '', systems: [], batch: k };
+					batchUnits.set( k, u );
+					units.push( u );
+
+				}
+
+				if ( ! u.defs.includes( inst.def.id ) ) u.defs.push( inst.def.id );
+				u.systems.push( inst.def.id + '.' + names.get( e ) );
+
+			}
+
+		}
+
+		for ( const u of batchUnits.values() ) u.name = `batch${u.batch}[${u.systems.join( ', ' )}]`;
+		return units;
 
 	}
 
@@ -1941,6 +2174,57 @@ export class VFXDirector {
 		c.removeFromParent();
 		this._depthTex.dispose();
 		this.root.removeFromParent();
+
+	}
+
+}
+
+/** 网格的几何体这一帧画不画（drawRange.count 为 0 时一个图元都不画）。 */
+function drawnOf( m ) {
+
+	const g = m.geometry;
+	return ! ( g && g.drawRange && g.drawRange.count === 0 );
+
+}
+
+/** 从 obj 往上到 top（含）每一级都可见。 */
+function visibleUpTo( obj, top ) {
+
+	for ( let o = obj; o; o = o.parent ) {
+
+		if ( ! o.visible ) return false;
+		if ( o === top ) return true;
+
+	}
+
+	return true;
+
+}
+
+/** 沿材质的节点图（*Node 属性与子节点）和 map 找贴图，放进 found（uuid → texture）。深度贴图、渲染目标不算。 */
+function collectTextures( material, found ) {
+
+	const seen = new Set();
+	const take = ( t ) => {
+
+		if ( t && t.isTexture && ! t.isDepthTexture && ! t.isRenderTargetTexture && t.image && t.image.width ) found.set( t.uuid, t );
+
+	};
+
+	const walk = ( node ) => {
+
+		if ( ! node || ! node.isNode || seen.has( node ) || seen.size > 20000 ) return;
+		seen.add( node );
+		if ( node.isTextureNode ) take( node.value );
+		if ( typeof node.getChildren === 'function' ) for ( const c of node.getChildren() ) walk( c );
+
+	};
+
+	take( material.map );
+	for ( const key of Object.getOwnPropertyNames( material ) ) {
+
+		const v = material[ key ];
+		if ( v && v.isNode ) walk( v );
 
 	}
 

@@ -1,5 +1,6 @@
 // hud.js —— 实验室读数面板（DOM 叠层，不进画面读回）
 // 读不到的值一律显示「N/A（原因）」，不显示 0。高亮屏占比 > 8% 变黄、> 10% 变红；闪光 > 3 次/秒变红；全屏闪警报红色。
+// overdraw 两行（?meter=overdraw 或 __lab.overdraw.setLive(true) 时有数）：覆盖区 p95 > 3 层（移动上限）变黄、> 5 层（PC 上限）变红。
 import { LAB_CONSTANTS, PROBE_CONSTANTS } from '../../code/threejs/meters.js';
 
 const ROWS = [
@@ -12,6 +13,8 @@ const ROWS = [
 	[ 'bright', '高亮屏占比' ],
 	[ 'flash', '闪光 / 秒' ],
 	[ 'alarm', '全屏闪警报' ],
+	[ 'odRasterized', 'overdraw 光栅' ],
+	[ 'odSurviving', 'overdraw 可见' ],
 	[ 'hit', 'hit 事件' ]
 ];
 
@@ -89,8 +92,45 @@ export class Hud {
 
 		}
 
+		this.updateOverdraw( v.overdraw );
 		const h = v.lastHit;
 		this.set( 'hit', h ? `${h.role} · 建议 shake ${h.shake} / hitStop ${h.hitStop} s${v.hitfeelOff ? '（hitfeel=off：消费端置 0）' : ''}` : '—' );
+
+	}
+
+	/** overdraw 读数：rasterized（光栅化的全部片元，预算口径）与 surviving（输出看得见的片元）。o：lab 汇总的 { live, available, reason, readings, peaks }。 */
+	updateOverdraw( o ) {
+
+		const keys = { rasterized: 'odRasterized', surviving: 'odSurviving' };
+		for ( const [ mode, key ] of Object.entries( keys ) ) {
+
+			if ( ! o || ! o.live && o.available !== false ) {
+
+				this.set( key, '—（?meter=overdraw 打开）', 'na' );
+				continue;
+
+			}
+
+			if ( o.available === false ) {
+
+				this.set( key, `N/A（${o.reason || '后端不支持'}）`, 'na' );
+				continue;
+
+			}
+
+			const r = o.readings && o.readings.total ? o.readings.total[ mode ] : null;
+			if ( ! r ) {
+
+				this.set( key, 'N/A（等待首个样本）', 'na' );
+				continue;
+
+			}
+
+			const pk = o.peaks[ mode ];
+			const lvl = Math.max( r.p95, pk.p95 ) > 5 ? 'bad' : Math.max( r.p95, pk.p95 ) > 3 ? 'warn' : 'ok';
+			this.set( key, `p95 ${r.p95} 层 · 平均 ${r.fragmentsPerCovered.toFixed( 2 )} · 最大 ${r.max} · 覆盖 ${r.coveredPct.toFixed( 2 )}%（峰值 p95 ${pk.p95}）`, lvl );
+
+		}
 
 	}
 

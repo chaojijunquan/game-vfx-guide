@@ -3,8 +3,31 @@ from __future__ import annotations
 
 import unittest
 
-from lab_check import shake_boxes
+from lab_check import OVERDRAW_METRIC, d1_budget, overdraw_peaks, shake_boxes
 from _metrics import expand_bbox
+
+
+def _st(p95, mx, fpc, cov=1.0):
+    return {"p95": p95, "max": mx, "fragmentsPerCovered": fpc, "coveredPct": cov, "covered": 10, "fragments": 10 * fpc, "saturated": False}
+
+
+def _frame(step, fire, imp, surv=1):
+    groups = {}
+    if fire is not None:
+        groups["D1-fireball"] = {"rasterized": _st(*fire), "surviving": _st(surv, surv, surv)}
+    if imp is not None:
+        groups["D1-impact"] = {"rasterized": _st(*imp), "surviving": _st(surv, surv, surv)}
+    return {"step": step, "t": step / 60, "groups": groups, "total": {"rasterized": _st(9, 9, 9), "surviving": _st(1, 1, 1)}}
+
+
+def _budget(tier):
+    return {
+        "platform": "pc", "tier": tier,
+        "effects": [{"id": "D1-fireball", "particles": 70, "emitters": 3, "draw_calls": 7},
+                    {"id": "D1-impact", "particles": 80, "emitters": 5, "draw_calls": 12}],
+        "scene": {"global_particles": 140, "frame_draw_calls": 38, "peak_concurrent_effects": 4},
+        "_meta": {"backend": "WebGPU", "peak_flashes_per_s": 0},
+    }
 
 
 class ShakeBoxesTest(unittest.TestCase):
@@ -18,6 +41,58 @@ class ShakeBoxesTest(unittest.TestCase):
     def test_shake_boxes_without_body_is_full_frame(self):
         m = {"bbox": None, "body_bbox": None}
         self.assertEqual(shake_boxes(m, 962, 542), ((0, 0, 962, 542), (0, 0, 962, 542)))
+
+
+class OverdrawPeaksTest(unittest.TestCase):
+    def test_peak_is_the_frame_with_the_highest_rasterized_p95(self):
+        frames = [_frame(10, (2, 3, 1.5), None), _frame(70, (3, 12, 2.0), (4, 20, 2.5)), _frame(71, (3, 5, 1.8), (6, 9, 3.1)),
+                  _frame(80, None, (6, 30, 2.0))]
+        p = overdraw_peaks(frames)
+        self.assertEqual(p["D1-fireball"]["p95"], 3)
+        self.assertEqual(p["D1-fireball"]["step"], 70)  # 同为 3 时取 max 更大的那一帧
+        self.assertEqual(p["D1-fireball"]["max"], 12)
+        self.assertEqual(p["D1-impact"]["p95"], 6)
+        self.assertEqual(p["D1-impact"]["step"], 80)
+        self.assertEqual(p["D1-impact"]["max"], 30)
+        self.assertEqual(p["D1-impact"]["fragmentsPerCovered"], 2.0)
+        self.assertEqual(p["D1-impact"]["peakMax"], 30)
+        self.assertEqual(p["scene"]["p95"], 9)
+        self.assertIn("survivingP95", p["D1-impact"])
+
+    def test_no_frames_means_no_peak(self):
+        self.assertEqual(overdraw_peaks([]), {})
+
+
+class D1BudgetTest(unittest.TestCase):
+    def _gpu(self, backend="WebGPU"):
+        return {"available": True, "backend": backend, "scale": 0.5, "size": [480, 270], "everySteps": 1, "untilStep": 240,
+                "frames": [_frame(70, (3, 12, 2.0), (4, 20, 2.5)), _frame(80, (2, 4, 1.0), (6, 30, 2.0))],
+                "breakdown": {"D1-impact": {"step": 80, "units": [{"name": "impact.billows", "p95Without": 4}]}}}
+
+    def test_overdraw_layers_come_from_the_gpu_p95(self):
+        out = d1_budget({t: _budget(t) for t in ("high", "med", "low")}, {t: self._gpu() for t in ("high", "med", "low")}, "test")
+        fx = {e["id"]: e for e in out["effects"]}
+        self.assertEqual(fx["D1-fireball"]["overdraw_layers"], 3)
+        self.assertEqual(fx["D1-impact"]["overdraw_layers"], 6)
+        meta = out["_meta"]
+        self.assertNotIn("overdraw_bbox_upper_bound_not_budget_metric", meta)
+        od = meta["overdraw"]
+        self.assertEqual(od["metric"], OVERDRAW_METRIC)
+        self.assertEqual(od["backend"], "WebGPU")
+        imp = od["tiers"]["high"]["D1-impact"]
+        for key in ("p95", "max", "fragments_per_covered", "covered_pct", "step", "t_s", "surviving_p95"):
+            self.assertIn(key, imp)
+        self.assertEqual(imp["step"], 80)
+        self.assertEqual(imp["max"], 30)
+        self.assertEqual(od["breakdown"]["D1-impact"]["units"][0]["name"], "impact.billows")
+        self.assertEqual(meta["tiers"]["low"]["D1-impact"]["overdraw_layers"], 6)
+
+    def test_unavailable_gpu_leaves_the_field_unmeasured_not_zero(self):
+        gpu = {"available": False, "backend": "WebGL2", "error": "读回失败"}
+        out = d1_budget({t: _budget(t) for t in ("high", "med", "low")}, {t: gpu for t in ("high", "med", "low")}, "test")
+        for e in out["effects"]:
+            self.assertNotIn("overdraw_layers", e)
+        self.assertIn("读回失败", out["_meta"]["overdraw_layers"])
 
 
 if __name__ == "__main__":

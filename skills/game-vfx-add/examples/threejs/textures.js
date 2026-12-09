@@ -9,9 +9,11 @@ import { crackPattern } from './crack-pattern.js';
 
 const cache = new Map();
 
-function finish( data, size ) {
+// key：缓存键，同时写进 texture.name —— Director.textures(id) 按它去重、预算 JSON 的贴图清单按它列名字
+function finish( data, size, key ) {
 
 	const tex = new DataTexture( data, size, size, RGBAFormat );
+	tex.name = key;
 	tex.magFilter = LinearFilter;
 	tex.minFilter = LinearMipmapLinearFilter;
 	tex.generateMipmaps = true;
@@ -39,7 +41,7 @@ export function radialTexture( { size = 64, power = 2, premultiplied = false } =
 
 	}
 
-	const tex = finish( data, size );
+	const tex = finish( data, size, key );
 	cache.set( key, tex );
 	return tex;
 
@@ -87,7 +89,7 @@ export function puffTexture( { size = 64, seed = 1, power = 1.6, roughness = 0.5
 
 	}
 
-	const tex = finish( data, size );
+	const tex = finish( data, size, key );
 	cache.set( key, tex );
 	return tex;
 
@@ -114,7 +116,7 @@ export function starTexture( { size = 64, rays = 4, sharpness = 22 } = {} ) {
 
 	}
 
-	const tex = finish( data, size );
+	const tex = finish( data, size, key );
 	cache.set( key, tex );
 	return tex;
 
@@ -131,7 +133,7 @@ export function crackTexture( { size = 256, ...opts } = {} ) {
 	let tex = cache.get( key );
 	if ( ! tex ) {
 
-		tex = finish( crackPattern( size, opts ), size );
+		tex = finish( crackPattern( size, opts ), size, key );
 		cache.set( key, tex );
 
 	}
