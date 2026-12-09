@@ -1,9 +1,14 @@
 // D1 —— 火球投射 + 命中（N2 N1 · S4 写实 · fire）
 // 配方：C02 投射物三段 · C12 火转烟 · C01 冲击叠层 · K01 quarks 批 · M15 地面焦痕 · 瞬时光源（光池）
-// 关键参数（设计书 §3.2 D1 行，出处 G2 §1.2 ultra Fireball / G2 §1.1 rollshade impact）：
-//   蓄力 0.7 s、飞行 18 m/s、火焰 600/s 寿命约 0.5 s、60% 寿命转烟、余烬 200/s；冲击叠层按 power 开关。
+// 关键参数（设计书 §3.2 D1 行，出处 G2 §1.2 ultra Fireball / G2 §1.1 rollshade impact）：蓄力 0.7 s、平均 18 m/s；冲击叠层按 power 开关。
+// 画面按 G6 美术标尺 §8.1 D1 行（ART-D1 返工，2026-12-09；各层取值的出处写在配方的具名常量上）：
+//   蓄力    旋入的收拢轨迹 + 两道收拢的预兆弧环，弹体先胀后收
+//   飞行    先一冲再越飞越快；火舌（3 条后弯）+ 12 个递减光团尾 + 掉落火星 + 一缕余烟
+//   命中    星芒 → 白热小热核 → 12 颗七色标火球团（朝来向一侧喷，不盖住目标）+ 5 次次级小爆 → 火花 30 → 碎块 16 + 尘环 →
+//           3 道地面环（逐道晚 70 ms）→ 扭曲波（接法 c 且管线开 distortion 才画；实验室的 D1 管线没开）
+//   焦痕    冲击那一刻裂纹白热 → 橙 → 红 → 冷成暗痕（焦黑底 + 三层裂纹贴花），留 3.2 s，末段被噪声啃掉
 // 三档：high 软粒子 + 选择性 bloom；med 发射 × 0.6、bloom 半分辨率；low 发射 × 0.3、无软粒子、无 bloom（光晕加强改物体级发光）、
-//       余烬预设不创建（tierMask）。
+//       余烬预设不创建（tierMask）。火球团和尘环在 med / low 档补颗数（C01 的 tierGain），免得只剩三四团不成形。
 // 期望读数（§3.2）：高亮峰值 <= 6%；闪光 <= 1 次 / 秒。
 import { projectileDef } from '../../../code/threejs/recipes/C02-projectile.js';
 import { impactDef, embersDef } from '../../../code/threejs/recipes/C01-impact.js';

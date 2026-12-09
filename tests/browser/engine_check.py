@@ -665,7 +665,9 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             r = g.ev(JS_TIER)
             hi = max(1, r["high"])
             ratios = {"med": round(r["med"] / hi, 3), "low": round(r["low"] / hi, 3)}
-            ok = r["high"] > 50 and abs(ratios["med"] - 0.6) <= 0.12 and abs(ratios["low"] - 0.3) <= 0.12
+            # ART-D1：拖尾的发光改由火舌网格和光团尾网格承担（原来是 600 颗/s 的火转烟），飞行中在场粒子从两百多降到三四十，
+            # 下限 50 → 20；档位比例的口径不变
+            ok = r["high"] > 20 and abs(ratios["med"] - 0.6) <= 0.12 and abs(ratios["low"] - 0.3) <= 0.12
             return check(f"tier-emission-{be}", ok, method, particles=r, ratios=ratios)
         guarded("tier-emission", tier)
 

@@ -4,27 +4,25 @@
   "effects": [
     {
       "id": "D1-fireball",
-      "particles": 211,
+      "particles": 76,
       "emitters": 3,
-      "draw_calls": 6,
+      "draw_calls": 10,
       "post_passes": 0,
       "texture_kb": 30,
       "duration_ms": 2125,
       "flash_times_ms": [],
       "start_ms": 0,
       "has_low_tier_fallback": true,
-      "layer_count": 5,
-      "layer_lint": [
-        "FEW_START_TIERS"
-      ],
-      "bright_coverage_pct": 0.768,
+      "layer_count": 6,
+      "layer_lint": [],
+      "bright_coverage_pct": 1.259,
       "fullscreen_flash": false
     },
     {
       "id": "D1-impact",
-      "particles": 70,
-      "emitters": 4,
-      "draw_calls": 9,
+      "particles": 95,
+      "emitters": 5,
+      "draw_calls": 15,
       "post_passes": 1,
       "texture_kb": 70,
       "duration_ms": 2600,
@@ -33,18 +31,18 @@
       ],
       "start_ms": 1125,
       "has_low_tier_fallback": true,
-      "layer_count": 7,
+      "layer_count": 8,
       "layer_lint": [],
-      "bright_coverage_pct": 1.91,
+      "bright_coverage_pct": 1.468,
       "fullscreen_flash": false
     }
   ],
   "scene": {
     "peak_concurrent_effects": 4,
-    "global_particles": 249,
-    "frame_draw_calls": 33,
-    "gpu_frame_ms": 0.375,
-    "bright_coverage_pct": 1.91
+    "global_particles": 151,
+    "frame_draw_calls": 38,
+    "gpu_frame_ms": 0.514,
+    "bright_coverage_pct": 1.468
   },
   "accessibility": {
     "reduced_flash": true,
@@ -58,7 +56,7 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 444,
+    "meter_samples": 445,
     "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "overdraw_layers": "未测：overdraw 诊断模式 P2c 实现，字段留空（预算脚本记 P2 FIELD_MISSING）",

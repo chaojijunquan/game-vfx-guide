@@ -7,7 +7,8 @@
 //   - 每个系统独立材质：批的合批键看 map / blending / renderOrder 等，不看 userData；
 //     emissive 倍率记在 material.userData.vfxEmissive，批重建后 Director 据此重挂 MRT。
 //   - 颜色按 sRGB 显示值写（quarks 的 webgl-compatible 色彩模式会在 GPU 上解码成线性）。
-//   - 次级运动：options 里给 turbulence（湍流）/ drag（阻尼）/ spin（自转），或直接传 behaviors。
+//   - 次级运动：options 里给 turbulence（湍流）/ drag（阻尼：数 = 寿命末的速度倍率，或折线 [[t, 倍率], …]）/ spin（自转），或直接传 behaviors。
+//     damp（真阻尼，1/s：速度向量按指数衰减，拉伸火花慢下来条纹跟着变短）。尺寸曲线 size：curve(a, b, c, d)（一条贝塞尔）或 curveKeys([[t, v], …])（折线）。
 //   - 序列帧（sprite sheet）：tiles: [列, 行]、blendTiles（相邻帧插值）、startTile（起始帧，数或 [min, max]）、
 //     frameOverLife: [起始帧, 结束帧]（随寿命线性播放）。quarks 的 uTileCount / vTileCount / blendTiles / startTileIndex 原样转发。
 //   - 尺度：配方按 1 m 世界写；VFXDirector 在 spawn 时按实例 scale 缩放发射器、起始速度、ApplyForce 与 TurbulenceField。
@@ -19,12 +20,14 @@
 import { MeshBasicMaterial, AdditiveBlending, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, AddEquation } from 'three/webgpu';
 import {
 	ParticleSystem, ConstantValue, IntervalValue, ConstantColor, Vector4, Vector3, Gradient, ColorOverLife, SizeOverLife,
-	PiecewiseBezier, Bezier, ApplyForce, SphereEmitter, RenderMode, TurbulenceField, SpeedOverLife, RotationOverLife, FrameOverLife
+	PiecewiseBezier, Bezier, ApplyForce, SphereEmitter, HemisphereEmitter, ConeEmitter, RenderMode, TurbulenceField, SpeedOverLife, RotationOverLife, FrameOverLife
 } from 'three.quarks/webgpu';
 import { VfxRng, withVfxRng } from '../rng.js';
 import { normalizeShade, ShadeBehavior } from '../shade-core.js';
 
 export { RenderMode, IntervalValue, ConstantValue, Vector3 as QVector3 };
+// 发射形状（options.shape）：球、半球（朝发射器局部 +Z）、圆锥（朝 +Z）。有方向的形状靠转发射器定朝向（ps.emitter.quaternion）。
+export { SphereEmitter, HemisphereEmitter, ConeEmitter };
 
 /** 加法混合材质（发光层：火焰头、火花、余烬）。 */
 export function additiveMaterial( map, { emissive = 0.6 } = {} ) {
@@ -69,6 +72,26 @@ export function curve( a, b, c, d ) {
 }
 
 /**
+ * 折线曲线（0..1 寿命 → 倍率）：keys = [[t, v], …]，t 从 0 递增到 1。每段是一条控制点等距的贝塞尔（= 直线）。
+ * 「前 20% 寿命长到九成」这类先快后慢的尺寸曲线（G6 §3.0 第 6 条）一条三次贝塞尔拟不出来，用它。
+ */
+export function curveKeys( keys ) {
+
+	if ( ! Array.isArray( keys ) || keys.length < 2 || keys[ 0 ][ 0 ] !== 0 ) throw new Error( 'K01 curveKeys：要 [[0, v0], …, [1, vn]]，至少两个点、从 t = 0 起' );
+	const segs = [];
+	for ( let i = 0; i < keys.length - 1; i ++ ) {
+
+		const a = keys[ i ][ 1 ], b = keys[ i + 1 ][ 1 ];
+		if ( ! ( keys[ i + 1 ][ 0 ] > keys[ i ][ 0 ] ) ) throw new Error( 'K01 curveKeys：t 必须递增' );
+		segs.push( [ new Bezier( a, a + ( b - a ) / 3, a + ( b - a ) * 2 / 3, b ), keys[ i ][ 0 ] ] );
+
+	}
+
+	return new PiecewiseBezier( segs );
+
+}
+
+/**
  * 次级运动：湍流（速度场噪声，让烟和余烬「飘」而不是直线走）。
  * quarks 的 TurbulenceField 在构造时用 Math.random 取时间偏移，这里用 seed 固定，并挂 vfxReset 让每次出场复位
  * （VFXInstance._show 调用），保证同 seed 重播一致。
@@ -90,6 +113,58 @@ export function drag( end = 0.3, bend = 0.5 ) {
 
 	const mid = 1 - ( 1 - end ) * bend;
 	return new SpeedOverLife( new PiecewiseBezier( [ [ new Bezier( 1, mid, end + ( mid - end ) * 0.3, end ), 0 ] ] ) );
+
+}
+
+/** 阻尼的折线版：速度倍率按 keys = [[t, 倍率], …] 走（「冲出去、头 15% 寿命就刹住、之后慢慢漂」）。 */
+export function dragKeys( keys ) {
+
+	return new SpeedOverLife( curveKeys( keys ) );
+
+}
+
+/**
+ * 真阻尼（options.damp = k，1/s）：速度向量本身按 exp(−k·t) 衰减。和 drag 的区别：drag（SpeedOverLife）只改位移倍率，
+ * 速度向量不变，拉伸面片（StretchedBillBoard 按速度拉长）慢下来也不变短；火花、碎块用它，刹住的时候条纹跟着缩。
+ * 无量纲（速度已由 Director 按尺度缩放），确定性（不取随机数）。
+ */
+export class VelocityDamp {
+
+	constructor( k ) {
+
+		this.type = 'VfxVelocityDamp';
+		this.k = k;
+		this.f = 1;
+
+	}
+
+	initialize() {}
+
+	frameUpdate( delta ) {
+
+		this.f = Math.exp( - this.k * delta );
+
+	}
+
+	update( particle ) {
+
+		particle.velocity.multiplyScalar( this.f );
+
+	}
+
+	reset() {}
+
+	clone() {
+
+		return new VelocityDamp( this.k );
+
+	}
+
+	toJSON() {
+
+		return { type: this.type, k: this.k };
+
+	}
 
 }
 
@@ -153,7 +228,8 @@ function baseParams( o ) {
 	if ( o.size ) behaviors.push( new SizeOverLife( o.size ) );
 	if ( o.force ) behaviors.push( new ApplyForce( new Vector3( o.force[ 0 ], o.force[ 1 ], o.force[ 2 ] ), new ConstantValue( o.force[ 3 ] ?? 1 ) ) );
 	if ( o.turbulence ) behaviors.push( turbulence( o.turbulence ) );
-	if ( o.drag !== undefined ) behaviors.push( drag( o.drag ) );
+	if ( o.drag !== undefined ) behaviors.push( Array.isArray( o.drag ) ? dragKeys( o.drag ) : drag( o.drag ) );
+	if ( o.damp > 0 ) behaviors.push( new VelocityDamp( o.damp ) );
 	if ( o.spin ) behaviors.push( spin( o.spin[ 0 ], o.spin[ 1 ] ) );
 	if ( o.frameOverLife ) {
 

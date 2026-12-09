@@ -1,26 +1,91 @@
 // C02 —— 投射物三段：蓄力 → 飞行 → 命中（交给 C01 冲击叠层）
 // 结构出自 rollshade src/runtime/ctx.ts:577-596（charge / impact）与 ultra-elements PLAN.md §3 Fire（MIT），自写，不依赖它们。
-// 默认值（G2 §1.2 ultra Fireball）：蓄力 0.7 s、飞行 18 m/s、火焰 600/s、60% 寿命转烟（C12）；拖尾寿命与余烬发射率按中景镜头下调（见构造函数注释）；
-// 收拢颗粒 90 × (0.4 + k)/s（rollshade charge）。命中时派发 hit 事件（建议 trauma 0.5、顿帧 50 ms，ultra Fireball），
-// 并 spawn 冲击预设（默认 'impact'）。
-import { Mesh, SphereGeometry, Sprite, MeshBasicNodeMaterial, SpriteNodeMaterial, AdditiveBlending, Vector3 } from 'three/webgpu';
-import { uniform, vec3, uv, positionLocal, float, color } from 'three/tsl';
+// 层的取值按 G6 美术标尺 §3.2 N2（投射物）与 §8.1 D1 行。默认：蓄力 0.7 s、平均 18 m/s（G2 §1.2 ultra Fireball）。
+//
+// 蓄力（0 – chargeTime）：
+//   弹体      核心 + 火焰外壳 + 光晕，先胀后收（N2：×(1 + swell·sin πk²)，出手前收回原大）
+//   收拢轨迹  拉伸面片沿旋入的轨迹飞向掌心（SpiralIn：向心 + 切向，越近越快），不是一团散点
+//   预兆形状  两道收拢的断续弧环（公告板），第二道更亮，出手那一刻正好收到弹体上
+//   火舌      蓄力时朝上舔（和飞行是同一个网格，出手后甩到身后）
+// 出手：小星芒 ≤ 80 ms（N2）。
+// 飞行：
+//   位置      0.12·outCubic(u / 0.18) + 0.88·inCubic(u)（N2：先一冲，再越飞越快）；命中时刻仍是 chargeTime + 距离 / speed
+//   火舌      旋转面（泪滴）网格：噪声沿尾向后滚，圆周 3 个瓣把尾部啃成 3 条后弯的火舌，热 → 冷色标；尾长随速度
+//   光团尾    12 个递减光团（N2：尺寸 0.42 − 0.025s、α 0.95 − 0.065s），一个网格，CPU 公告板
+//   火转烟    按距离发射的小火丝（0.18–0.36 s），很快冷成几缕暗烟（C12）—— 不再是 600 颗/s 的一串米色棉团
+//   掉落火星  持续发射，真阻尼 + 重力往下掉
+//   光源      跟随弹体
+// 命中：派发 hit 事件（建议 trauma 0.5、顿帧 50 ms，ultra Fireball），并 spawn 冲击预设（默认 'impact'）。
+import { Mesh, SphereGeometry, BufferGeometry, BufferAttribute, Sprite, MeshBasicNodeMaterial, SpriteNodeMaterial, AdditiveBlending, Vector3, Quaternion } from 'three/webgpu';
+import { uniform, vec3, uv, positionLocal, float, color, texture, attribute, smoothstep, cos, sin, atan, abs } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
-import { radialTexture } from '../textures.js';
-import { colorRamp, fbm01, erode, facing } from '../fx-nodes.js';
-import { additiveMaterial, gradient, rateSystem } from './K01-quarks.js';
+import { radialTexture, starTexture } from '../textures.js';
+import { EASE } from '../envelope.js';
+import { colorRamp, fbm01, erode, erodeEdge, facing, holdHue } from '../fx-nodes.js';
+import { PALETTE } from '../palette.js';
+import { additiveMaterial, gradient, curveKeys, rateSystem, RenderMode, SphereEmitter } from './K01-quarks.js';
 import { fireSmokeSystem } from './C12-fire-smoke.js';
-import { SphereEmitter } from 'three.quarks/webgpu';
 
-const easeInQuad = ( x ) => x * x;
 const clamp01 = ( x ) => Math.min( 1, Math.max( 0, x ) );
+const FIRE = PALETTE.fire;
+const UP = new Vector3( 0, 1, 0 );
+const AXIS_Z = new Vector3( 0, 0, 1 );
 
-/** 火球温度色标：暗红 → 橙红 → 橙 → 金黄 → 白热（sRGB）。 */
-export const FIRE_CORE_RAMP = Object.freeze( [ [ 0, 0x4a0c02 ], [ 0.3, 0xc8320a ], [ 0.55, 0xff6e1a ], [ 0.8, 0xffbe5a ], [ 1, 0xfff4dc ] ] );
+/** 火球温度色标（热度 0 冷 → 1 热）：fire 七槽 accent → deep → main → hi → core。 */
+export const FIRE_CORE_RAMP = Object.freeze( [ [ 0, FIRE.accent ], [ 0.3, FIRE.deep ], [ 0.55, FIRE.main ], [ 0.8, FIRE.hi ], [ 1, FIRE.core ] ] );
+
+/** 核心亮度倍率（暂定）：P2b 是 1.9，叠上火舌、光团、光晕和 bloom 之后头部是一团白，收到 1.2。 */
+export const PROJECTILE_CORE_GAIN = 1.2;
+
+/** 弹体半径（米，× √power × scale）：火焰外壳按它的 1.5 倍、火舌按 1.35 倍。沿用 P2b 的 0.28（暂定）。 */
+export const PROJECTILE_RADIUS = 0.28;
+/** 白热核心相对弹体半径的大小：0.8 → 0.224 m，即 G6 N2 的「白热球 0.22」。核心和弹体一样大的话，整个头是一团白，看不出外面那圈橙。 */
+export const PROJECTILE_CORE_SIZE = 0.8;
+
+/**
+ * 蓄力（G6 N2 / §8.1 D1）：
+ *   swell         弹体先胀后收的幅度（N2 给 0.55；按 0.28 m 的弹体收到 0.35，绝对尺寸和 N2 相当，暂定）
+ *   gather        收拢轨迹：出生半径 r（米）、向心速度 pull、切向速度 swirl（m/s）、到 kill 米以内消失、出手前 stopBefore 秒停发；
+ *                 rate 是 rollshade charge 的 90 × (0.4 + k) 颗/s，其余暂定
+ *   rings         预兆环：两道，各占蓄力时长的 span，第 j 道从 start + gap·j 开始；半径 r0 → r1（米）
+ */
+export const PROJECTILE_CHARGE = Object.freeze( {
+	swell: 0.35,
+	gather: { rate: 90, r: 1.15, pull: 1.75, swirl: 2.2, kill: 0.12, life: [ 0.36, 0.5 ], width: [ 0.022, 0.04 ], stretch: 0.045, stopBefore: 0.1 },
+	rings: { count: 2, start: 0.06, gap: 0.42, span: 0.52, r0: 1.2, r1: 0.26, size: 2.6 }
+} );
+
+/**
+ * 飞行（G6 N2）：
+ *   lunge / lungeEnd  位置 = lunge·outCubic(u / lungeEnd) + (1 − lunge)·inCubic(u)
+ *   muzzle            出膛小星芒的时长（≤ 80 ms）与尺寸（米）
+ *   peakFrames        命中前这几帧最大最亮（N2：1–2 帧），peakScale / peakGain 是放大与提亮的倍数（暂定：只放大不提亮 ——
+ *                     这两帧速度最高、火舌最长，再提亮整个弹体就是一团白，ART-D1 第 3 版看到的）
+ */
+export const PROJECTILE_FLIGHT = Object.freeze( { lunge: 0.12, lungeEnd: 0.18, muzzle: 0.08, muzzleSize: 0.95, peakFrames: 2, peakScale: 1.1, peakGain: 1.0 } );
+
+/**
+ * 火舌（§8.1 D1「火球后面的火舌」，N2「后弯火舌 3 条」）：lobes 条；尾长 = clamp(速度 × perSpeed, lenMin, lenMax) 米；
+ * width 是相对弹体半径的粗细；chargeLen 是蓄力时朝上舔的长度；fullSpeed 以上尾巴完全甩到身后。hdr 是色标顶端的倍率；
+ * headHeat 是火舌最前端的热度（< 1：火舌从黄橙起步，白热只留给核心 —— 第 2 版火舌头部也是白的，整个弹体糊成一团白）。都是暂定（看图定）。
+ */
+export const PROJECTILE_TONGUES = Object.freeze( { lobes: 3, perSpeed: 0.075, lenMin: 0.85, lenMax: 2.3, width: 1.35, chargeLen: 0.6, fullSpeed: 6, flow: 3.4, sway: 0.42, hdr: 1.5, headHeat: 0.62 } );
+
+/**
+ * 光团尾（G6 N2）：12 个，第 s 个直径 0.42 − 0.025s 米、α 0.95 − 0.065s。尾长 = clamp(速度 × perSpeed, lenMin, lenMax)（暂定）；
+ * hdr：最靠前的光团的亮度倍率；lead：第一个光团离弹体中心几个间距（不叠在弹体上，免得头部过曝）。暂定。
+ */
+export const PROJECTILE_ORBS = Object.freeze( { count: 12, size0: 0.42, sizeStep: 0.025, alpha0: 0.95, alphaStep: 0.065, perSpeed: 0.06, lenMin: 0.45, lenMax: 1.9, hdr: 0.55, lead: 1.8 } );
+
+/**
+ * 火转烟颗粒（G6 N2：0.16–0.36 s，这里把烟段留长到 0.5 s）：每 spacing 米一颗（按距离发射）。
+ * 掉落火星：N2 写 8 颗；这里持续 36 颗/s、往四周甩开再往下掉（在场 15–20 颗，暂定）—— 多了、慢了就在弹道上排成一条虚线。
+ */
+export const PROJECTILE_TRAIL = Object.freeze( { spacing: 0.13, life: [ 0.24, 0.5 ], size: [ 0.2, 0.42 ], embersRate: 36, embersLife: [ 0.3, 0.7 ], embersSpeed: [ 1.0, 3.6 ], embersGravity: 6.5, embersDamp: 2.0 } );
 
 /**
  * 火球核心材质（TSL）：温度 = 朝向相机程度 + 滚动分形噪声，按 FIRE_CORE_RAMP 上色；加法混合；
- * 强度 > 1 的高温区进选择性 bloom（MRT emissive）。
+ * 过保色相压缩（白热但不洗成死白）；强度 > 1 的高温区进选择性 bloom（MRT emissive）。
  */
 export function fireCoreMaterial( { ramp = FIRE_CORE_RAMP } = {} ) {
 
@@ -30,7 +95,7 @@ export function fireCoreMaterial( { ramp = FIRE_CORE_RAMP } = {} ) {
 	const f = facing();
 	const n = fbm01( positionLocal.mul( 2.6 ).add( vec3( 0, uTime.mul( - 2.4 ), uTime.mul( 0.8 ) ) ), 3 );
 	const heat = f.pow( 1.3 ).mul( 0.72 ).add( n.mul( 0.42 ) ).clamp( 0, 1 );
-	m.colorNode = colorRamp( heat, ramp ).mul( heat.mul( 1.2 ).add( 0.3 ) ).mul( uIntensity );
+	m.colorNode = holdHue( colorRamp( heat, ramp ).mul( heat.mul( 1.2 ).add( 0.3 ) ).mul( uIntensity ) );
 	m.opacityNode = f.pow( 0.6 ).clamp( 0, 1 );
 	m.userData.uTime = uTime;
 	m.userData.uIntensity = uIntensity;
@@ -50,7 +115,7 @@ export function flameShellMaterial() {
 	const f = facing();
 	const n = fbm01( positionLocal.mul( 1.9 ).add( vec3( uTime.mul( 0.6 ), uTime.mul( - 3.6 ), 0 ) ), 4 );
 	const mask = erode( n, float( 1 ).sub( f.mul( 0.95 ) ).mul( 0.85 ).add( 0.1 ), 0.06 );
-	m.colorNode = colorRamp( n.mul( f.add( 0.35 ) ).clamp( 0, 1 ), [ [ 0, 0x5a0c02 ], [ 0.45, 0xe0400c ], [ 1, 0xffa040 ] ] ).mul( uIntensity );
+	m.colorNode = colorRamp( n.mul( f.add( 0.35 ) ).clamp( 0, 1 ), [ [ 0, FIRE.accent ], [ 0.45, FIRE.deep ], [ 1, FIRE.main ] ] ).mul( uIntensity );
 	m.opacityNode = mask;
 	m.userData.uTime = uTime;
 	m.userData.uIntensity = uIntensity;
@@ -59,7 +124,7 @@ export function flameShellMaterial() {
 }
 
 /** 公告板光晕（物体级发光：low 档没有 bloom 时靠它撑辉光）。 */
-export function haloMaterial( tint = 0xff8a30 ) {
+export function haloMaterial( tint = FIRE.main ) {
 
 	const uIntensity = uniform( 0.5 );
 	const m = new SpriteNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
@@ -72,6 +137,222 @@ export function haloMaterial( tint = 0xff8a30 ) {
 
 }
 
+/**
+ * 火舌的几何：绕 −Z 的旋转面（泪滴）。局部坐标：横向 1 = 最粗处半径，纵向 z 从 +0.12（弹体前面一点）到 −1（尾尖）。
+ * uv.x 绕一圈、uv.y 从头 0 到尾 1。配方把它缩放成（粗细, 粗细, 尾长）并把 +Z 转到尾巴的反方向。
+ */
+function tongueGeometry( rings = 22, sides = 24 ) {
+
+	const pos = [], nor = [], uvs = [], idx = [];
+	for ( let j = 0; j <= rings; j ++ ) {
+
+		const v = j / rings;
+		// 头部略收（包住弹体），v ≈ 0.12 最粗，往后收成尖
+		const r = Math.pow( 1 - v, 0.8 ) * ( 0.78 + 0.22 * Math.sin( Math.PI * Math.min( 1, v / 0.24 ) ) );
+		for ( let i = 0; i <= sides; i ++ ) {
+
+			const a = i / sides * Math.PI * 2;
+			pos.push( Math.cos( a ) * r, Math.sin( a ) * r, 0.12 - 1.12 * v );
+			nor.push( Math.cos( a ), Math.sin( a ), 0 ); // 近似径向法线：只用来按朝向淡化轮廓
+			uvs.push( i / sides, v );
+
+		}
+
+	}
+
+	for ( let j = 0; j < rings; j ++ ) for ( let i = 0; i < sides; i ++ ) {
+
+		const a = j * ( sides + 1 ) + i, b = a + sides + 1;
+		idx.push( a, b, a + 1, a + 1, b, b + 1 );
+
+	}
+
+	const g = new BufferGeometry();
+	g.setAttribute( 'position', new BufferAttribute( new Float32Array( pos ), 3 ) );
+	g.setAttribute( 'normal', new BufferAttribute( new Float32Array( nor ), 3 ) );
+	g.setAttribute( 'uv', new BufferAttribute( new Float32Array( uvs ), 2 ) );
+	g.setIndex( idx );
+	return g;
+
+}
+
+/**
+ * 火舌材质：两层噪声沿尾向后滚；圆周 lobes 个瓣（随 v 扭、随时间慢转），瓣之间提前被噪声啃掉 → 尾部分成几条火舌；
+ * 热度 = 离头的远近 + 噪声：头部白黄、往后橙、红。顶点沿尾摆动（越靠尾摆得越大）。加法混合。
+ */
+function tongueMaterial() {
+
+	const T = PROJECTILE_TONGUES;
+	const uTime = uniform( 0 );
+	const uIntensity = uniform( 0 );
+	const uErode = uniform( 0 ); // 整体提前侵蚀（蓄力初期火舌短、稀）
+	const m = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
+	const q = uv();
+	const v = q.y;
+	const ang = q.x.mul( Math.PI * 2 );
+	const cx = cos( ang ), sy = sin( ang );
+	const n1 = fbm01( vec3( cx.mul( 1.5 ), sy.mul( 1.5 ), v.mul( 3.0 ).sub( uTime.mul( T.flow ) ) ), 3 );
+	const n2 = fbm01( vec3( cx.mul( 3.1 ).add( 5.2 ), sy.mul( 3.1 ), v.mul( 6.5 ).sub( uTime.mul( T.flow * 1.7 ) ) ), 2 );
+	const n = n1.mul( 0.65 ).add( n2.mul( 0.35 ) );
+	const lobe = cos( ang.mul( T.lobes ).add( v.mul( 2.6 ) ).add( uTime.mul( 2.3 ) ) ).mul( 0.5 ).add( 0.5 );
+	const prog = v.pow( 0.7 ).mul( 1.12 ).sub( lobe.mul( 0.36 ) ).add( uErode ).clamp( 0, 1 );
+	const mask = erode( n, prog, 0.09 );
+	const edge = erodeEdge( n, prog, 0.1, 0.05 );
+	const heat = float( T.headHeat ).sub( v.mul( 1.0 ) ).add( n.sub( 0.5 ).mul( 0.5 ) ).add( lobe.mul( 0.1 ) ).clamp( 0, 1 );
+	const body = holdHue( colorRamp( heat, FIRE_CORE_RAMP ).mul( heat.mul( T.hdr - 0.55 ).add( 0.55 ) ) );
+	m.colorNode = body.add( color( FIRE.main ).mul( edge.mul( 0.7 ) ) ).mul( uIntensity );
+	m.opacityNode = mask.mul( facing().pow( 0.75 ) ).mul( smoothstep( 0.0, 0.07, v ) );
+	const sway = vec3( sin( uTime.mul( 17.0 ).add( v.mul( 7.0 ) ) ), cos( uTime.mul( 13.0 ).add( v.mul( 5.5 ) ) ), 0 ).mul( v.mul( v ) ).mul( T.sway );
+	m.positionNode = positionLocal.add( sway );
+	Object.assign( m.userData, { uTime, uIntensity, uErode } );
+	return m;
+
+}
+
+/** 光团尾的几何：count 个方片（每片 4 个顶点），位置每步由配方写（朝相机）；orb 属性 = s / (count − 1)。 */
+function orbGeometry( count ) {
+
+	const g = new BufferGeometry();
+	const pos = new Float32Array( count * 12 ), uvs = new Float32Array( count * 8 ), orb = new Float32Array( count * 4 ), idx = [];
+	for ( let s = 0; s < count; s ++ ) {
+
+		uvs.set( [ 0, 0, 1, 0, 1, 1, 0, 1 ], s * 8 );
+		orb.fill( s / Math.max( 1, count - 1 ), s * 4, s * 4 + 4 );
+		const a = s * 4;
+		idx.push( a, a + 1, a + 2, a, a + 2, a + 3 );
+
+	}
+
+	g.setAttribute( 'position', new BufferAttribute( pos, 3 ) );
+	g.setAttribute( 'uv', new BufferAttribute( uvs, 2 ) );
+	g.setAttribute( 'orb', new BufferAttribute( orb, 1 ) );
+	g.setIndex( idx );
+	return g;
+
+}
+
+/** 光团：软圆点，越靠后越冷（hi → main → deep → accent）、越暗（α 0.95 − 0.065s 写在着色器里）。加法。 */
+function orbMaterial() {
+
+	const O = PROJECTILE_ORBS;
+	const uIntensity = uniform( 0 );
+	const m = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
+	const s = attribute( 'orb', 'float' ); // 0 = 最靠前，1 = 最靠后
+	const d = uv().sub( 0.5 ).length().mul( 2 );
+	const fall = float( 1 ).sub( d ).clamp( 0, 1 ).pow( 2.0 );
+	const alpha = float( O.alpha0 ).sub( s.mul( O.alphaStep * ( O.count - 1 ) ) );
+	const tint = colorRamp( s, [ [ 0, FIRE.hi ], [ 0.3, FIRE.main ], [ 0.7, FIRE.deep ], [ 1, FIRE.accent ] ] );
+	m.colorNode = tint.mul( fall ).mul( alpha ).mul( uIntensity );
+	m.opacityNode = fall;
+	m.userData.uIntensity = uIntensity;
+	return m;
+
+}
+
+/** 预兆环：两道断续的弧环（3 段弧，随时间转），半径与亮度由配方每步写。加法公告板。 */
+function telegraphMaterial() {
+
+	const uTime = uniform( 0 );
+	const uR = [ uniform( 2 ), uniform( 2 ) ];
+	const uI = [ uniform( 0 ), uniform( 0 ) ];
+	const m = new SpriteNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
+	const p = uv().sub( 0.5 ).mul( 2 );
+	const d = p.length();
+	const ang = atan( p.y, p.x );
+	let sum = float( 0 );
+	for ( let j = 0; j < 2; j ++ ) {
+
+		const arcs = smoothstep( 0.2, 0.5, sin( ang.mul( 3 ).add( uTime.mul( j ? - 7 : 5 ) ) ).mul( 0.5 ).add( 0.5 ) ).mul( 0.75 ).add( 0.25 );
+		const ring = float( 1 ).sub( smoothstep( 0.0, 0.035, abs( d.sub( uR[ j ] ) ) ) );
+		sum = sum.add( ring.mul( arcs ).mul( uI[ j ] ) );
+
+	}
+
+	m.colorNode = color( FIRE.hi ).mul( sum );
+	m.opacityNode = sum.clamp( 0, 1 );
+	Object.assign( m.userData, { uTime, uR, uI } );
+	return m;
+
+}
+
+function starMaterial() {
+
+	const uIntensity = uniform( 0 );
+	const m = new SpriteNodeMaterial( { transparent: true, depthWrite: false, blending: AdditiveBlending } );
+	const s = texture( starTexture( { size: 64 } ), uv() );
+	m.colorNode = color( FIRE.core ).mul( s.r ).mul( uIntensity );
+	m.opacityNode = s.a;
+	m.userData.uIntensity = uIntensity;
+	return m;
+
+}
+
+/**
+ * quarks 行为：旋入。每步把速度改成「朝 center 的向心分量 + 绕 axis 的切向分量」，向心随寿命加快（越近越快）；
+ * 进到 kill 以内就结束寿命。center / axis 由配方每步写（世界坐标）。无随机数（确定性）。
+ */
+class SpiralIn {
+
+	constructor( { pull, swirl, kill } ) {
+
+		this.type = 'VfxSpiralIn';
+		this.pull = pull;
+		this.swirl = swirl;
+		this.kill = kill;
+		this.s = 1;
+		this.center = new Vector3();
+		this.axis = new Vector3( 0, 0, 1 );
+		this.r = new Vector3();
+		this.tan = new Vector3();
+
+	}
+
+	initialize() {}
+
+	frameUpdate() {}
+
+	update( particle ) {
+
+		const r = this.r.subVectors( particle.position, this.center );
+		const d = r.length();
+		if ( d < this.kill * this.s ) {
+
+			particle.age = particle.life;
+			return;
+
+		}
+
+		r.multiplyScalar( 1 / d );
+		const k = particle.life > 0 ? particle.age / particle.life : 1;
+		const tan = this.tan.crossVectors( this.axis, r );
+		const tl = tan.length();
+		particle.velocity.copy( r ).multiplyScalar( - this.pull * this.s * ( 0.5 + 2.5 * k * k ) );
+		if ( tl > 1e-4 ) particle.velocity.addScaledVector( tan, this.swirl * this.s * ( 0.6 + 0.8 * k ) / tl );
+
+	}
+
+	vfxScale( s ) {
+
+		this.s = s;
+
+	}
+
+	reset() {}
+
+	clone() {
+
+		return new SpiralIn( { pull: this.pull, swirl: this.swirl, kill: this.kill } );
+
+	}
+
+	toJSON() {
+
+		return { type: this.type };
+
+	}
+
+}
+
 export class ProjectileInstance extends VFXInstance {
 
 	constructor( director, def ) {
@@ -81,41 +362,63 @@ export class ProjectileInstance extends VFXInstance {
 		this.to = new Vector3();
 		this.dir = new Vector3();
 		this.pos = new Vector3();
+		this.prev = new Vector3();
 		this.lightPos = new Vector3();
+		this.tail = new Vector3(); // 尾巴指向（单位向量）
+		this.q = new Quaternion();
+		this.right = new Vector3();
+		this.upv = new Vector3();
+		this.tmp = new Vector3();
 
-		// 分层：核心（白热、进 bloom）→ 火焰外壳（侵蚀火舌）→ 光晕（物体级发光）→ 粒子（收拢 / 拖尾转烟 / 余烬）→ 跟随光源
+		// 分层：核心（白热、进 bloom）→ 火焰外壳（侵蚀轮廓）→ 火舌 → 光团尾 → 光晕（物体级发光）→ 粒子 → 跟随光源
 		this.core = this.addMesh( new Mesh( new SphereGeometry( 1, 24, 16 ), fireCoreMaterial() ), 1.0 );
 		this.shell = this.addMesh( new Mesh( new SphereGeometry( 1, 32, 20 ), flameShellMaterial() ), 0.6 );
 		this.halo = this.addMesh( new Sprite( haloMaterial() ), 0.0 );
+		this.tongues = this.addMesh( new Mesh( tongueGeometry(), tongueMaterial() ), 0.7 );
+		this.orbs = this.addMesh( new Mesh( orbGeometry( PROJECTILE_ORBS.count ), orbMaterial() ), 0.5 );
+		this.telegraph = this.addMesh( new Sprite( telegraphMaterial() ), 0.6 );
+		this.muzzle = this.addMesh( new Sprite( starMaterial() ), 1.0 );
+		this.core.renderOrder = 7;
+		this.shell.renderOrder = 6;
+		this.tongues.renderOrder = 5;
+		this.orbs.renderOrder = 4;
+		this.halo.renderOrder = 3;
+		this.telegraph.renderOrder = 8;
+		this.muzzle.renderOrder = 9;
 
-		// 蓄力：收拢颗粒（球面发射、速度向内）
-		const gatherShape = new SphereEmitter( { radius: 1.1, thickness: 0.2 } );
+		// 蓄力：收拢轨迹（球壳上出生，SpiralIn 把它们旋进掌心；拉伸面片沿速度方向，画出来就是一道道弧线）
+		const G = PROJECTILE_CHARGE.gather;
+		this.spiral = new SpiralIn( G );
 		this.gather = this.addSystem( rateSystem( {
-			material: additiveMaterial( radialTexture( { size: 32, power: 1.5 } ), { emissive: 0.5 } ),
-			life: [ 0.42, 0.55 ], speed: [ - 2.4, - 1.9 ], startSize: [ 0.05, 0.09 ], shape: gatherShape,
-			color: gradient( [ [ 0, 1.0, 0.7, 0.35, 0 ], [ 0.3, 1.0, 0.62, 0.25, 1 ], [ 1, 1.0, 0.85, 0.5, 1 ] ] ),
-			renderOrder: 2
-		} ), { layer: 'core', baseRate: 90 * 1.4 } );
+			material: additiveMaterial( radialTexture( { size: 32, power: 1.5 } ), { emissive: 0.6 } ),
+			life: G.life, speed: 0, startSize: G.width, shape: new SphereEmitter( { radius: G.r, thickness: 0.25 } ),
+			renderMode: RenderMode.StretchedBillBoard, speedFactor: G.stretch / ( ( G.width[ 0 ] + G.width[ 1 ] ) / 2 ),
+			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.25, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ),
+			shade: { ramp: [ [ 0, FIRE.deep ], [ 0.4, FIRE.main ], [ 0.8, FIRE.hi ], [ 1, FIRE.core ] ], hdr: [ [ 0, 1 ], [ 1, 2.2 ] ] },
+			behaviors: [ this.spiral ], renderOrder: 8
+		} ), { layer: 'core', baseRate: G.rate * 1.4 } );
 
-		// 飞行：火焰拖尾 → 烟（C12，预乘一套系统）。寿命比 ultra 的 0.5 s 短、尺寸随机更大：
-		// 18 m/s 下 0.5 s 寿命会拖成贯穿全程的一根「香肠」，缩到 0.2–0.36 s 后火焰段约 1.5 m，后面是飘散的烟。
-		this.flame = this.addSystem( fireSmokeSystem( { seed: 3, soft: true, life: [ 0.2, 0.36 ], startSize: [ 0.32, 0.62 ], intensity: 0.5 } ), { layer: 'ambient', baseRate: 600 } );
+		// 飞行：火转烟的小火丝（C12，预乘一套系统），按距离发射 —— 高速时也不成串、不留缝
+		const TR = PROJECTILE_TRAIL;
+		this.flame = this.addSystem( fireSmokeSystem( { seed: 3, soft: true, life: TR.life, startSize: TR.size, radius: 0.24 } ), { layer: 'ambient', spacing: TR.spacing } );
 
-		// 余烬：小亮点。ultra 是 200/s、寿命 2.5 s；中景镜头下会在弹道上留一串均匀的亮点（像虚线），
-		// 这里降到 70/s、寿命 0.5–0.9 s，加湍流和阻尼让它们散在拖尾周围而不是排成一条线
+		// 掉落火星：真阻尼 + 重力，从弹体身上甩下来往下掉
 		this.embers = this.addSystem( rateSystem( {
 			material: additiveMaterial( radialTexture( { size: 16, power: 1.2 } ), { emissive: 0.8 } ),
-			life: [ 0.5, 0.9 ], speed: [ 0.6, 1.8 ], startSize: [ 0.03, 0.055 ], radius: 0.16, drag: 0.4,
-			turbulence: { scale: 0.5, strength: 4.0, timeScale: 1.2, seed: 13 },
-			color: gradient( [ [ 0, 1.0, 0.82, 0.45, 1 ], [ 0.5, 1.0, 0.45, 0.12, 1 ], [ 1, 0.6, 0.12, 0.03, 0 ] ] ),
-			force: [ 0, - 1, 0, 1.2 ], renderOrder: 3
-		} ), { layer: 'sparks', baseRate: 70 } );
+			life: TR.embersLife, speed: TR.embersSpeed, startSize: [ 0.02, 0.038 ], radius: 0.14, damp: TR.embersDamp,
+			turbulence: { scale: 0.5, strength: 3.0, timeScale: 1.2, seed: 13 },
+			color: gradient( [ [ 0, 1, 1, 1, 1 ], [ 0.7, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 0 ] ] ),
+			size: curveKeys( [ [ 0, 1 ], [ 0.5, 0.8 ], [ 1, 0.25 ] ] ),
+			shade: { ramp: [ [ 0, FIRE.core ], [ 0.25, FIRE.hi ], [ 0.6, FIRE.main ], [ 1, FIRE.accent ] ], hdr: [ [ 0, 2.4 ], [ 1, 1.2 ] ] },
+			force: [ 0, - 1, 0, TR.embersGravity ], renderOrder: 8
+		} ), { layer: 'sparks', baseRate: TR.embersRate } );
 
 	}
 
 	/**
 	 * params：{ from, to, power = 1, speed = 18, chargeTime = 0.7, impact?（覆盖 def.children.impact，null = 不生成）, shake = 0.5, hitStop = 0.05, floorY?, scale?, follow? }
 	 * 尺度：火球尺寸、光源距离（强度乘 scale²）随 this.scale；飞行速度只随 worldScale（单位换算），单次 scale 不改命中时刻。
+	 * speed 是平均速度（命中时刻 = chargeTime + 距离 / speed）；瞬时速度按「先冲后加速」变（PROJECTILE_FLIGHT）。
 	 * floorY 原样传给冲击（地面不在 y = 0 时才有地面环和焦痕）。follow：蓄力期间起点跟随（施法的手），出手后不再跟。
 	 * 只给 follow 不给 from：起点取跟随目标出生时的位置（Director 已写进 position）。from、position 都没有时报错。
 	 */
@@ -138,19 +441,33 @@ export class ProjectileInstance extends VFXInstance {
 		this.flightTime = this.distance / this.speed;
 		this.phase = 'charge';
 		this.t = 0;
-		this.radius = 0.28 * Math.sqrt( this.power ) * this.scale;
+		this.clock = 0; // 从出生起的总时间（材质的噪声相位）
+		this.trailAcc = 0; // 火丝按距离发射攒的路程（米）
+		this.vel = 0;
+		this.radius = PROJECTILE_RADIUS * Math.sqrt( this.power ) * this.scale;
 		this.pos.copy( this.from );
-		this.core.visible = true;
-		this.shell.visible = true;
-		this.halo.visible = true;
+		this.prev.copy( this.from );
+		this.tail.copy( UP );
+		for ( const m of [ this.core, this.shell, this.halo, this.tongues ] ) m.visible = true;
+		this.orbs.visible = false;
+		this.telegraph.visible = true;
+		this.muzzle.visible = false;
 		this.core.scale.setScalar( 0.001 );
 		this.shell.scale.setScalar( 0.001 );
-		this.core.material.userData.uTime.value = 0; // 池里复用的实例从同一噪声相位开始（确定性）
-		this.shell.material.userData.uTime.value = 0;
+		this.tongues.scale.setScalar( 0.001 );
+		// 池里复用的实例从同一噪声相位开始（确定性）
+		for ( const m of [ this.core, this.shell, this.tongues, this.telegraph ] ) m.material.userData.uTime.value = 0;
+		this.tongues.material.userData.uIntensity.value = 0;
+		this.telegraph.material.userData.uI[ 0 ].value = 0;
+		this.telegraph.material.userData.uI[ 1 ].value = 0;
 		this.gather.ps.emitter.position.copy( this.from );
 		this.flame.ps.emitter.position.copy( this.from );
 		this.embers.ps.emitter.position.copy( this.from );
+		this.spiral.center.copy( this.from );
+		this.spiral.axis.copy( this.dir );
 		this.gather.phase = 1;
+		// 出膛小星芒不走闪光限流（80 ms、不到 1 m、不带光源，量不到屏占比；限流名额留给命中），减闪模式下自己压到 0.15
+		this.muzzleGain = this.director.reducedFlash ? 0.15 : 1;
 		this.lightPos.copy( this.from );
 		this.light = this.director.light( { position: this.from, color: 0xff8a3a, intensity: 0, rise: 0.001, decay: Infinity, distance: 4.5 * this.scale, follow: this.lightPos } );
 		this.onTier( this.director.tier );
@@ -164,43 +481,117 @@ export class ProjectileInstance extends VFXInstance {
 
 	}
 
+	/** 弹体各层摆到 this.pos：r 半径、gain 亮度倍率、len 火舌长、tongue 火舌亮度、erodeBias 火舌整体提前侵蚀。 */
+	_body( r, gain, len, tongue, erodeBias ) {
+
+		const T = PROJECTILE_TONGUES;
+		this.core.position.copy( this.pos );
+		this.core.scale.setScalar( r * PROJECTILE_CORE_SIZE );
+		this.shell.position.copy( this.pos );
+		this.shell.scale.setScalar( r * 1.5 );
+		this.halo.position.copy( this.pos );
+		this.halo.scale.setScalar( r * 5.5 );
+		this.core.material.userData.uIntensity.value = PROJECTILE_CORE_GAIN * gain;
+		this.shell.material.userData.uIntensity.value = 1.2 * gain;
+		this.halo.material.userData.uIntensity.value = 0.35 * gain * this.haloGain;
+		// 火舌：局部 +Z 对着尾巴的反方向（头朝前）
+		this.tmp.copy( this.tail ).negate();
+		this.q.setFromUnitVectors( AXIS_Z, this.tmp );
+		this.tongues.position.copy( this.pos );
+		this.tongues.quaternion.copy( this.q );
+		this.tongues.scale.set( r * T.width, r * T.width, Math.max( 1e-3, len ) );
+		const tu = this.tongues.material.userData;
+		tu.uIntensity.value = tongue;
+		tu.uErode.value = erodeBias;
+
+	}
+
+	/** 光团尾：12 个朝相机的方片沿尾巴排开；还没飞出那么远的光团不画（尺寸 0）。 */
+	_orbs( len, traveled, gain ) {
+
+		const O = PROJECTILE_ORBS, n = O.count, S = Math.sqrt( this.power ) * this.scale;
+		const cam = this.director.camera;
+		this.right.setFromMatrixColumn( cam.matrixWorld, 0 );
+		this.upv.setFromMatrixColumn( cam.matrixWorld, 1 );
+		const attr = this.orbs.geometry.attributes.position, a = attr.array;
+		const gap = len / n;
+		// 侧向摆动沿尾巴传下去（越靠后摆得越大）：方向取「尾巴 × 视线」的近似 —— 相机的上方向
+		for ( let s = 0; s < n; s ++ ) {
+
+			const back = gap * ( s + O.lead );
+			const half = back <= traveled ? 0.5 * ( O.size0 - O.sizeStep * s ) * S : 0;
+			const sway = Math.sin( this.clock * 15 - s * 0.85 ) * 0.012 * s * S;
+			const cx = this.pos.x + this.tail.x * back + this.upv.x * sway;
+			const cy = this.pos.y + this.tail.y * back + this.upv.y * sway;
+			const cz = this.pos.z + this.tail.z * back + this.upv.z * sway;
+			const rx = this.right.x * half, ry = this.right.y * half, rz = this.right.z * half;
+			const ux = this.upv.x * half, uy = this.upv.y * half, uz = this.upv.z * half;
+			const o = s * 12;
+			a[ o ] = cx - rx - ux; a[ o + 1 ] = cy - ry - uy; a[ o + 2 ] = cz - rz - uz;
+			a[ o + 3 ] = cx + rx - ux; a[ o + 4 ] = cy + ry - uy; a[ o + 5 ] = cz + rz - uz;
+			a[ o + 6 ] = cx + rx + ux; a[ o + 7 ] = cy + ry + uy; a[ o + 8 ] = cz + rz + uz;
+			a[ o + 9 ] = cx - rx + ux; a[ o + 10 ] = cy - ry + uy; a[ o + 11 ] = cz - rz + uz;
+
+		}
+
+		attr.needsUpdate = true;
+		this.orbs.material.userData.uIntensity.value = O.hdr * gain;
+
+	}
+
 	update( dt ) {
 
 		const h = dt.core;
 		this.t += h;
-		const mat = this.core.material;
-		const shell = this.shell.material.userData;
-		mat.userData.uTime.value += h;
-		shell.uTime.value += h;
+		this.clock += h;
+		const S = this.scale;
+		for ( const m of [ this.core, this.shell, this.tongues, this.telegraph ] ) m.material.userData.uTime.value += h;
 		// 跟随光源轻微闪烁（确定性：按本实例的模拟时间）
-		const flicker = ( 1 + 0.1 * Math.sin( this.t * 37 ) + 0.06 * Math.sin( this.t * 71 + 1.3 ) ) * this.scale * this.scale;
+		const flicker = ( 1 + 0.1 * Math.sin( this.clock * 37 ) + 0.06 * Math.sin( this.clock * 71 + 1.3 ) ) * S * S;
+		const C = PROJECTILE_CHARGE, F = PROJECTILE_FLIGHT, T = PROJECTILE_TONGUES;
 
 		if ( this.phase === 'charge' ) {
 
 			const k = clamp01( this.t / this.chargeTime );
-			const r = this.radius * ( 0.15 + 0.85 * easeInQuad( k ) );
-			this.core.position.copy( this.from );
-			this.core.scale.setScalar( r );
-			this.shell.position.copy( this.from );
-			this.shell.scale.setScalar( r * 1.45 );
-			shell.uIntensity.value = 0.5 + 0.7 * k;
-			mat.userData.uIntensity.value = 0.9 + 0.9 * k;
-			this.halo.position.copy( this.from );
-			this.halo.scale.setScalar( r * 5.5 );
-			this.halo.material.userData.uIntensity.value = 0.35 * k * this.haloGain;
+			// 先胀后收：长到原大的同时鼓出去 swell，出手前收回
+			const r = this.radius * ( 0.18 + 0.82 * EASE.outCubic( k ) ) * ( 1 + C.swell * Math.sin( Math.PI * k * k ) );
+			this.pos.copy( this.from );
+			this.tail.copy( UP );
+			this._body( r, 0.5 + 0.5 * k, T.chargeLen * S * ( 0.25 + 0.75 * k ), 0.55 + 0.45 * k, 0.35 * ( 1 - k ) );
 			this.gather.ps.emitter.position.copy( this.from ); // follow 时起点会动
 			this.flame.ps.emitter.position.copy( this.from );
+			this.breakTrail( this.flame ); // 蓄力时手在动也不拖火丝（按距离发射只在飞行段用）
 			this.embers.ps.emitter.position.copy( this.from );
+			this.spiral.center.copy( this.from );
+			this.spiral.axis.copy( this.dir );
 			this.lightPos.copy( this.from );
-			this.gather.phase = 0.4 + k; // 90 × (0.4 + k)
+			// 收拢颗粒：90 × (0.4 + k)，出手前 stopBefore 秒停发（让最后一批正好收进来）
+			this.gather.phase = this.t < this.chargeTime - C.gather.stopBefore ? 0.4 + k : 0;
+			// 预兆环：第 j 道在 [start + gap·j, start + gap·j + span] × 蓄力时长里从 r0 收到 r1
+			const R = C.rings, tu = this.telegraph.material.userData;
+			this.telegraph.position.copy( this.from );
+			this.telegraph.scale.setScalar( R.size * S );
+			for ( let j = 0; j < R.count; j ++ ) {
+
+				const x = ( k - R.start - R.gap * j ) / R.span;
+				const on = x > 0 && x < 1;
+				tu.uR[ j ].value = on ? ( R.r0 + ( R.r1 - R.r0 ) * x * x ) / ( R.size * 0.5 ) : 2;
+				tu.uI[ j ].value = on ? Math.pow( Math.sin( Math.PI * x ), 0.6 ) * ( 0.9 + 0.8 * j ) : 0;
+
+			}
+
 			if ( this.light ) this.light.peak = 6 * k * flicker;
 			if ( this.t >= this.chargeTime ) {
 
 				this.phase = 'flight';
 				this.t = 0;
 				this.gather.phase = 0;
-				this.flame.phase = 1;
 				this.embers.phase = 1;
+				this.telegraph.visible = false;
+				this.muzzle.visible = this.muzzleGain > 0;
+				this.muzzle.position.copy( this.from );
+				this.orbs.visible = true;
+				this.breakTrail( this.flame );
 
 			}
 
@@ -210,39 +601,64 @@ export class ProjectileInstance extends VFXInstance {
 
 		if ( this.phase === 'flight' ) {
 
-			const s = Math.min( this.distance, this.t * this.speed );
-			this.pos.copy( this.from ).addScaledVector( this.dir, s );
-			this.core.position.copy( this.pos );
-			this.core.scale.setScalar( this.radius );
-			this.shell.position.copy( this.pos );
-			this.shell.scale.setScalar( this.radius * 1.5 );
-			shell.uIntensity.value = 1.3;
-			mat.userData.uIntensity.value = 1.9;
-			this.halo.position.copy( this.pos );
-			this.halo.scale.setScalar( this.radius * 5.5 );
-			this.halo.material.userData.uIntensity.value = 0.35 * this.haloGain;
-			this.flame.ps.emitter.position.copy( this.pos );
+			// 位置：先一冲，再越飞越快；命中判定仍按匀速的那条线（命中时刻不变）
+			const linear = this.t * this.speed;
+			const u = clamp01( linear / this.distance );
+			const s = this.distance * ( F.lunge * EASE.outCubic( clamp01( u / F.lungeEnd ) ) + ( 1 - F.lunge ) * EASE.inCubic( u ) );
+			this.prev.copy( this.pos );
+			this.pos.copy( this.from ).addScaledVector( this.dir, Math.min( this.distance, s ) );
+			this.vel = h > 0 ? this.pos.distanceTo( this.prev ) / h : this.vel;
+			// 尾巴：速度上来之后甩到身后；慢的时候（刚冲完那一下）火往上飘
+			const sf = clamp01( this.vel / ( T.fullSpeed * this.director.o.worldScale ) );
+			this.tail.copy( this.dir ).multiplyScalar( - sf ).addScaledVector( UP, ( 1 - sf ) * 0.9 ).normalize();
+			const v1 = this.vel / this.director.o.worldScale; // 按 1 m 世界的速度取尾长
+			const len = ( T.chargeLen + ( Math.min( T.lenMax, Math.max( T.lenMin, v1 * T.perSpeed ) ) - T.chargeLen ) * sf ) * S;
+			// 命中前 1–2 帧最大最亮
+			const peak = ( this.flightTime - this.t ) * 60 <= F.peakFrames;
+			this._body( this.radius * ( peak ? F.peakScale : 1 ), peak ? F.peakGain : 1, len, 1, 0 );
+			const O = PROJECTILE_ORBS;
+			this._orbs( Math.min( O.lenMax, Math.max( O.lenMin, v1 * O.perSpeed ) ) * S, s, sf );
+			// 出膛小星芒
+			const km = this.t / F.muzzle;
+			if ( km < 1 ) {
+
+				this.muzzle.material.userData.uIntensity.value = 2.4 * this.muzzleGain * ( 1 - km );
+				this.muzzle.scale.setScalar( F.muzzleSize * S * ( 0.7 + 0.5 * km ) );
+
+			} else this.muzzle.visible = false;
+
+			this.flame.ps.emitter.position.copy( this.pos ).addScaledVector( this.tail, this.radius * 0.8 );
+			// 按距离发射的档位比例：Director 每步只要在动就至少补 1 颗（向上取整），弹体慢的那一段 low 档和 high 档发得一样多。
+			// 这里自己攒路程：攒够一个间距（已按档位放大）才放行这一步，其余步断开拖尾（那一步不发）
+			const eff = PROJECTILE_TRAIL.spacing * S / Math.max( 1e-3, this.flame.emitScale );
+			this.trailAcc += this.pos.distanceTo( this.prev );
+			if ( this.trailAcc >= eff ) this.trailAcc %= eff;
+			else this.breakTrail( this.flame );
 			this.embers.ps.emitter.position.copy( this.pos );
 			this.lightPos.copy( this.pos );
 			if ( this.light ) this.light.peak = 7 * flicker;
-			if ( s >= this.distance ) this._hit();
+			if ( linear >= this.distance ) this._hit();
 			return true;
 
 		}
 
-		// 'fade'：核心已经交给冲击层，等拖尾与余烬自然消散
+		// 'fade'：核心已经交给冲击层，等拖尾与火星自然消散
 		return this.liveParticles() > 0;
+
+	}
+
+	_hideBody() {
+
+		for ( const m of [ this.core, this.shell, this.halo, this.tongues, this.orbs, this.telegraph, this.muzzle ] ) m.visible = false;
 
 	}
 
 	_hit() {
 
 		this.phase = 'fade';
-		this.core.visible = false;
-		this.shell.visible = false;
-		this.halo.visible = false;
-		this.flame.phase = 0;
+		this._hideBody();
 		this.embers.phase = 0;
+		this.breakTrail( this.flame );
 		if ( this.light ) {
 
 			this.director.releaseLight( this.light );
@@ -273,9 +689,7 @@ export class ProjectileInstance extends VFXInstance {
 		if ( this.phase !== 'fade' ) {
 
 			this.phase = 'fade';
-			this.core.visible = false;
-			this.shell.visible = false;
-			this.halo.visible = false;
+			this._hideBody();
 
 		}
 
@@ -294,21 +708,26 @@ export class ProjectileInstance extends VFXInstance {
 
 }
 
-/** 预设定义：priority 2（投射物）；粒子上限按 high 档算（600/s × 0.36 s + 70/s × 0.9 s + 收拢 ≈ 330，留余量）。 */
 /**
  * 层清单（E8，layer-lint.js 格式；spawn = 0，蓄力 0.7 s，默认 10 m / 18 m/s 飞行到 1.256 s 命中；冲击另算，见 C01 IMPACT_LAYER_LIST）。
- * hdr 按材质系数估算：核心 FIRE_CORE_RAMP 顶端 1 × (1.2 + 0.3) × 1.9 ≈ 2.85；壳 1 × 1.3；光晕 0.35。
+ * hdr 按材质系数估算：核心 FIRE_CORE_RAMP 顶端 1 × (1.2 + 0.3) × 1.2 = 1.8；火舌 1.5；收拢轨迹 2.2；
+ * 掉落火星 2.4；出膛小星芒 2.4；光团 0.55；壳 1.2；光晕 0.35。没有超过 4 的层（G6 §3.0 第 5 条）。
  */
 export const PROJECTILE_LAYER_LIST = Object.freeze( [
-	{ id: 'core', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 2.85 },
+	{ id: 'core', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 1.8 },
 	{ id: 'halo', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 0.35 },
-	{ id: 'shell', role: 'body', start: 0, life: 1.256, blend: 'additive', hdr: 1.3 },
-	{ id: 'gather', role: 'sparks', start: 0, life: 0.7, blend: 'additive', hdr: 1 },
-	{ id: 'flame', role: 'smoke', start: 0.7, life: 0.92, blend: 'premult', hdr: 1 },
-	{ id: 'embers', role: 'sparks', start: 0.7, life: 1.46, blend: 'additive', hdr: 1 },
+	{ id: 'shell', role: 'body', start: 0, life: 1.256, blend: 'additive', hdr: 1.2 },
+	{ id: 'tongues', role: 'body', start: 0, life: 1.256, blend: 'additive', hdr: 1.5 },
+	{ id: 'gather', role: 'sparks', start: 0, life: 0.7, blend: 'additive', hdr: 2.2 },
+	{ id: 'telegraph', role: 'flash', start: 0.042, life: 0.66, blend: 'additive', hdr: 1.7 },
+	{ id: 'muzzle', role: 'flash', start: 0.7, life: 0.08, blend: 'additive', hdr: 2.4 },
+	{ id: 'orbs', role: 'body', start: 0.7, life: 0.556, blend: 'additive', hdr: 0.55 },
+	{ id: 'flame', role: 'smoke', start: 0.72, life: 0.9, blend: 'premult', hdr: 1 },
+	{ id: 'embers', role: 'sparks', start: 0.7, life: 1.31, blend: 'additive', hdr: 2.4 },
 	{ id: 'light', role: 'light', start: 0, life: 1.256, blend: 'none', hdr: 0 }
 ] );
 
+/** 预设定义：priority 2（投射物）；粒子上限按 high 档算（收拢 ≈ 60 + 火丝 ≈ 60 + 火星 ≈ 70，留余量）。 */
 export function projectileDef( { id = 'fireball', impact = 'impact', maxPool = 4, preload = 2 } = {} ) {
 
 	return {
@@ -316,7 +735,7 @@ export function projectileDef( { id = 'fireball', impact = 'impact', maxPool = 4
 		priority: PRIORITY.projectile,
 		maxPool,
 		preload,
-		budget: { maxParticles: 800 },
+		budget: { maxParticles: 400 },
 		timeline: { first: 0.7, last: 0.7 + 10 / 18, end: 2.6 },
 		flashes: [],
 		hitstop: { core: 'realtime', sparks: 'freeze', ambient: 0.05 },
@@ -326,4 +745,3 @@ export function projectileDef( { id = 'fireball', impact = 'impact', maxPool = 4
 	};
 
 }
-

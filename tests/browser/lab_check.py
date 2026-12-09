@@ -228,8 +228,10 @@ def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tup
 
 # D1 基准读回（?fx=D1&t=1.2&seed=7&paused=1&hud=0，WebGPU）。P2C-ENG-1 E4 把 bloom 默认改成 0.35 / 0.25 / 0.8 + 预夹 9 后重录：
 # 原 6af8da4d / 1.6547% → 5a80fe7d / 1.6249%（2026-12-09，本机 Chrome 无头）。
-GOLDEN_HASH = "5a80fe7d"
-GOLDEN_BRIGHT = 1.6249
+# ART-D1 美术返工后重录：D1 的画面整个换了（爆心改成七色标火球团、拖尾改成火舌 + 光团尾、焦痕改成三层裂纹贴花），
+# 5a80fe7d / 1.6249% → 3b6c078f / 1.3753%（2026-12-09，本机 Chrome 无头）。引擎与管线没动。
+GOLDEN_HASH = "3b6c078f"
+GOLDEN_BRIGHT = 1.3753
 
 
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
