@@ -94,7 +94,7 @@ function sceneViewDepth( depthTexture ) {
  * 形状、侵蚀、alpha 倍率合成一个裁切量 cut：
  *   - 都乘进 a；
  *   - 预乘材质（One / OneMinusSrcAlpha，rgb 直接加到画面上、不乘 a）：rgb 也乘 cut，否则被裁掉的地方是亮方块（返修 5）；
- *   - 加法材质（SrcAlpha / One）：混合时已乘 a，rgb 不再乘（不改原来的观感），只在最终 a = 0 处把 rgb 清零，免得污染 vfxMask 与 bloom；
+ *   - 加法材质（SrcAlpha / One）：混合时已乘 a，rgb 不再乘（不改原来的观感），只在最终输出（回调、软粒子之后）a = 0 处把 rgb 清零，免得污染 vfxMask 与 bloom；
  *   - 侵蚀亮边只在粒子的形状 / 贴图范围内（cover），不出方块的角。
  */
 export function shadeColorNode( spec, { map = null, soft = false, depthTexture = null, fastColorDecode = false, premultiplied = false } = {} ) {
@@ -153,7 +153,6 @@ export function shadeColorNode( spec, { map = null, soft = false, depthTexture =
 	a = a.mul( cut );
 	if ( premultiplied ) rgb = rgb.mul( cut );
 	if ( edgeRgb ) rgb = rgb.add( edgeRgb );
-	if ( ! premultiplied ) rgb = rgb.mul( step( 1e-3, a ) ); // 加法：最终 alpha（裁切 × 粒子自身 alpha × 寿命淡出 × 贴图 alpha）为 0 时 rgb 清零
 	rgb = rgb.mul( scalarKeys( spec.hdr, age ) );
 	if ( spec.node ) {
 
@@ -180,6 +179,10 @@ export function shadeColorNode( spec, { map = null, soft = false, depthTexture =
 		out = out.mul( inv.mul( sceneViewDepth( depthTexture ).sub( near ).sub( positionView.z.negate() ) ).saturate() );
 
 	}
+
+	// 最终输出阶段（自定义回调、软粒子之后）：加法材质按最终 alpha 清 rgb —— alpha 为 0 时看不见，也不能写进 vfxMask / 辉光。
+	// 预乘材质不清：预乘下 alpha = 0、rgb > 0 是纯加法的光，看得见，算特效像素
+	if ( ! premultiplied ) out = vec4( out.rgb.mul( step( 1e-3, out.a ) ), out.a );
 
 	return out;
 

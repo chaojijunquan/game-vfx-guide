@@ -38,7 +38,7 @@
 import { Group, Mesh, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt } from './director-core.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
 import { TierGovernor } from './governor.js';
@@ -57,6 +57,18 @@ export { PRIORITY, TIER_MULT };
  */
 export const QUARKS_TARGETS = Object.freeze( [ 'desktop', 'mobile' ] );
 const SOFT_OFF_NEAR = - 1e6; // 关软粒子时的 softNearFade：淡出系数 saturate((场景深度 - near - 粒子深度) / 淡出距离) 恒为 1
+
+/** setMainTarget( MAIN_CANVAS )：主视图直接画到画布（先画副视图、再直绘画布时用）。也可以写 'canvas'。 */
+export const MAIN_CANVAS = 'canvas';
+
+/** 当前呈现帧的标识（浏览器里是 document.timeline.currentTime：同一帧内不变）；拿不到时 null（不去重）。 */
+function presentFrameKey() {
+
+	const tl = typeof document !== 'undefined' ? document.timeline : null;
+	const t = tl ? tl.currentTime : null;
+	return typeof t === 'number' ? t : null;
+
+}
 
 /**
  * 软粒子共用深度：不管画到哪个渲染目标，都拷进同一张 DepthTexture（父类按渲染目标各克隆一张、永不释放）。
@@ -77,12 +89,13 @@ class SharedViewportDepthNode extends ViewportDepthTextureNode {
 
 		const d = this.vfxDirector;
 		if ( ! d || frame.camera !== d.camera ) return;
-		// 只认主渲染目标（复核 3）：Director 显式记下的主目标（setMainTarget，或 usePipeline 时取 post.js 管线的场景 pass 目标）；
-		// 没有显式主目标时取「每帧第一次用主相机渲染」的那个目标。同相机渲到别的目标（反射、拾取、缩略图）不拷、不记。
+		// 只认主渲染目标：setMainTarget 指定的（渲染目标，或 MAIN_CANVAS = 画布本身）；没指定时自动：usePipeline 的场景 pass 目标，
+		// 再没有就取「每帧第一次用主相机渲染」的那个目标。同相机渲到别的目标（反射、拾取、缩略图）不拷、不记。
 		const rt = frame.renderer.getRenderTarget();
-		const explicit = d._userMainTarget || d._pipeMainTarget;
+		const want = d._userMainTarget !== null ? d._userMainTarget : d._pipeMainTarget;
 		const first = frame.frameId !== d._viewFrame;
-		if ( explicit ? rt !== explicit : ( ! first && rt !== d._frameMainRT ) ) return;
+		const isMain = want === MAIN_CANVAS ? isCanvasTarget( frame.renderer, rt ) : want ? rt === want : ( first || rt === d._frameMainRT );
+		if ( ! isMain ) return;
 		if ( first ) {
 
 			// 每帧只记一次主视图画到哪个目标（three 画到屏幕时内部也走一张帧缓冲目标，所以按目标本身区分）
@@ -792,14 +805,16 @@ export class VFXDirector {
 		this.flashLimiter = new FlashLimiter();
 		this.pulseGuard = new PulseGuard();
 		this.dimGuard = new DimGuard(); // E9 场景压暗：和整屏提亮同在 Director 这一处调度
-		this._dimRamp = new DimRamp(); // 压暗显示值的唯一调度：每次 beforeRender 按时钟限速追 dimGuard 的目标（复核 1、2）
-		this._stepMode = false; // advance() 驱动（步进、取证、?t= 重放）时压暗限速按模拟时间走，tick() 驱动时按墙钟
+		this._dimRamp = new DimRamp(); // 「显示中的压暗值」全局只有这一份；各管线渲染时只读它（_bindDim），自己不存暗度
+		this._stepMode = false; // step() / advance() / setStepMode(true)：步进 / 取证模式，压暗随模拟时间走；tick() 回到实时模式（墙钟）
 		// 压暗限速用的单调时间线（毫秒）：传了 opts.clock 按它走；步进时每步加 fixedStep；否则按墙钟。来源切换那一刻不计时间，
 		// 所以停表、换来源都不会把一段空白算成「走过的时间」。管线的 DimRamp 也用这条时间线（来源不变，不会卡住）
 		this._dimMs = 0;
 		this._dimSrc = null;
 		this._dimSrcLast = null;
-		this._dimClockFn = () => [ this._dimMs, 'director' ];
+		this._dimRead = this._dimRamp.issueReader( () => this._onPipeDimRead() ); // 管线只认 DimRamp 发的读值函数
+		this._dimFrameKey = null;
+		this._disposed = false;
 		this._userMainTarget = null;
 		this._pipeMainTarget = null;
 		this._frameMainRT = null;
@@ -1123,7 +1138,7 @@ export class VFXDirector {
 		let n = 0;
 		while ( this._acc >= this.fixedStep - 1e-9 ) {
 
-			this.step();
+			this._stepOnce();
 			this._acc -= this.fixedStep;
 			n ++;
 
@@ -1133,15 +1148,40 @@ export class VFXDirector {
 
 	}
 
-	/** 不看墙钟、按固定步走 steps 步（?t= 跳转、确定性重放用）。 */
+	/** 不看墙钟、按固定步走 steps 步（?t= 跳转、确定性重放用）。进入步进 / 取证模式。 */
 	advance( steps ) {
 
 		this._stepMode = true;
-		for ( let i = 0; i < steps; i ++ ) this.step();
+		for ( let i = 0; i < steps; i ++ ) this._stepOnce();
 
 	}
 
+	/** 走一个固定步（实验室逐帧取证用）。进入步进 / 取证模式（压暗随模拟时间走）。 */
 	step() {
+
+		this._stepMode = true;
+		this._stepOnce();
+
+	}
+
+	/**
+	 * 显式切换步进 / 取证模式（取证工具在 reset 之前调用，之后才能 resetDim({ immediate: true })）。tick() 会自动回到实时模式。
+	 * 步进模式下的可见跳转（一次推进多步、seek）是开发者取证工具，不算玩家可见输出，不受单帧限速约束。
+	 */
+	setStepMode( on = true ) {
+
+		this._stepMode = !! on;
+		return this;
+
+	}
+
+	get stepMode() {
+
+		return this._stepMode;
+
+	}
+
+	_stepOnce() {
 
 		withVfxRng( this.rng, this._stepBound );
 
@@ -1201,13 +1241,14 @@ export class VFXDirector {
 		if ( live > this._peakParticles ) this._peakParticles = live;
 		this.time += h;
 		this.steps ++;
-		if ( this._stepMode && ! this.o.clock ) {
+		if ( this._stepMode ) {
 
-			// 步进 / 取证：压暗时间线按模拟时间走，每步都推一次显示值（和 beforeRender 调几次无关，同 seed 同曲线）
+			// 步进 / 取证（传没传 opts.clock 都一样）：压暗和其他模拟状态一样按固定步推进，和 beforeRender 调几次、外部时钟怎么走无关。
+			// 实时时间线不动（回到实时模式那一帧从这里接着算，不会把暂停的这段算成走过的时间）
 			this._dimSrc = 'sim';
 			this._dimSrcLast = null;
-			this._dimMs += h * 1000;
-			this._stepDimRamp();
+			this._dimRamp.setTarget( this.dimGuard.value( this.time ) );
+			this._dimRamp.advanceBy( h );
 
 		}
 
@@ -1426,28 +1467,9 @@ export class VFXDirector {
 	usePipeline( pipe ) {
 
 		const next = pipe || null;
-		if ( next !== this._pipe ) {
-
-			// 换管线：旧管线目标归 0、换回墙钟（游戏若还在渲它，它自己按限速回亮）；新管线接着显示当前压暗量（只在它还没渲过时生效）
-			const old = this._pipe;
-			if ( old && old.setSceneDim ) {
-
-				old.setSceneDim( 0 );
-				old.useDimClock( null );
-
-			}
-
-			if ( next && next.setSceneDim ) {
-
-				next.useDimClock( this._dimClockFn );
-				next.adoptSceneDim( this._dimRamp.value );
-				next.setSceneDim( this._dimRamp.value );
-
-			}
-
-			this._pipe = next;
-
-		}
+		// 压暗：管线渲染时只读本 Director 的显示值（全局一份），自己不存暗度。旧管线保持绑定 —— 游戏还在渲它、或之后切回它，都显示同一个值
+		if ( next && typeof next._bindDim === 'function' ) next._bindDim( this._dimRead );
+		this._pipe = next;
 
 		this._pipeMainTarget = next && next.scenePass && next.scenePass.renderTarget ? next.scenePass.renderTarget : null;
 		this._distortion = !! ( pipe && pipe.distortion );
@@ -1574,13 +1596,33 @@ export class VFXDirector {
 	}
 
 	/**
-	 * 当前压暗量 0..0.35（显示值）：目标按模拟时间走（顿帧冻结时不变）；显示值只经 DimRamp 按时钟限速追目标（beforeRender 时推进，
-	 * 步进时每步推进），100 ms 最多变 0.0875。时钟：传了 opts.clock 用它；advance() 驱动（步进、取证）时用模拟时间（同 seed 结果一样）；
-	 * 否则用墙钟（游戏 2 倍速、慢动作时真实 100 ms 内的变化仍不超限）。reset、dispose、换管线都只改目标，不改显示值。
+	 * 当前压暗量 0..0.35（显示值，全局只有这一份；接法 c 的管线渲染时只读它）。目标按模拟时间走（顿帧冻结时不变），显示值按限速追目标：
+	 *   - 实时游玩（tick 驱动）：每个呈现帧在 beforeRender 里按墙钟推进一次（同一帧里再调不推进），100 ms 最多变 0.0875，单次最多按 0.1 s 算；
+	 *     传了 opts.clock 时按这个时钟推进（可注入的时钟，算取证口径，允许 resetDim 立即归零）；
+	 *   - 步进 / 取证（step / advance / setStepMode(true)，不管传没传 opts.clock）：每个固定步推进一次，随模拟时间走，同 seed 同曲线。
+	 * reset、dispose、换管线都只改目标，显示值照样按限速走；只有步进 / 取证模式下的 resetDim({ immediate: true }) 能直接归零。
 	 */
 	dimValue() {
 
 		return this._dimRamp.value;
+
+	}
+
+	/**
+	 * 压暗归零。缺省只清目标（按限速回落，实时模式可用）。immediate: true 直接把显示值归零 —— 只在步进 / 取证模式（或传了 opts.clock）可用，
+	 * 给离屏取证开头用；实时模式下调用会抛错（不归零），避免玩家看到一帧回亮。
+	 */
+	resetDim( { immediate = false } = {} ) {
+
+		if ( immediate && ! this._stepMode && ! this.o.clock ) {
+
+			throw new Error( 'resetDim({ immediate: true }) 只能在步进 / 取证模式下用（step / advance / setStepMode(true) 之后，或传了 opts.clock）；实时模式请用 resetDim() 按限速回落' );
+
+		}
+
+		this.dimGuard.reset();
+		if ( immediate ) this._dimRamp.snap( 0 );
+		return this;
 
 	}
 
@@ -1592,30 +1634,58 @@ export class VFXDirector {
 
 	}
 
-	_stepDimRamp() {
+	_stepDimRamp( maxDtS = Infinity ) {
 
 		this._dimRamp.setTarget( this.dimGuard.value( this.time ) );
-		this._dimRamp.step( this._dimMs, 'director' );
-
-	}
-
-	_updateDim() {
-
-		if ( this.o.clock ) this._feedDimClock( 'clock', this.o.clock() );
-		else if ( ! this._stepMode ) this._feedDimClock( 'wall', defaultClock() );
-		this._stepDimRamp(); // 步进时时间线只在 step() 里走，这里 dt = 0，只把值推给管线
-		// 管线自己也有一个 DimRamp（同一条时间线），目标是这里的显示值：它不会比 Director 快，Director 走了以后它自己回到 0
-		if ( this._pipe && this._pipe.setSceneDim ) this._pipe.setSceneDim( this._dimRamp.value );
+		this._dimRamp.step( this._dimMs, 'director', maxDtS );
 
 	}
 
 	/**
-	 * 指定主渲染目标（复核 3）：软粒子共用深度只在渲染这个目标时拷（null = 取消；没指定时用 usePipeline 的场景 pass 目标，
-	 * 再没有就取每帧第一次用主相机渲染的那个目标）。游戏先用主相机渲别的视图、再渲主视图时要调它。
+	 * 实时模式下推进压暗：墙钟（单次最多按 DIM_FRAME_DT_MAX_S 算），传了 opts.clock 时按它。每个呈现帧只推进一次：
+	 * 墙钟按呈现帧去重（同一帧里再调不再推进），opts.clock 按时钟读数去重。
+	 */
+	_advanceRealtimeDim() {
+
+		const clock = this.o.clock;
+		const src = clock ? 'clock' : 'wall';
+		const now = clock ? clock() : defaultClock();
+		const key = clock ? now : presentFrameKey();
+		if ( key !== null && key === this._dimFrameKey && src === this._dimSrc ) return;
+		this._dimFrameKey = key;
+		this._feedDimClock( src, now );
+		this._stepDimRamp( clock ? Infinity : DIM_FRAME_DT_MAX_S );
+
+	}
+
+	/** 每个呈现帧在 beforeRender 里调一次。步进模式下压暗在 step 里推进，这里不动。 */
+	_updateDim() {
+
+		if ( this._stepMode ) return;
+		this._advanceRealtimeDim();
+
+	}
+
+	/**
+	 * 管线读值时的钩子（DimRamp.issueReader 发给管线的函数先调它）。Director 释放后不再有 beforeRender，
+	 * 由仍在渲染的管线读值时推进（同样每个呈现帧只推进一次，同一帧里各管线读到同一个值），目标已归 0，按限速回到 0。
+	 */
+	_onPipeDimRead() {
+
+		if ( this._disposed ) this._advanceRealtimeDim();
+
+	}
+
+	/**
+	 * 指定主渲染目标：软粒子共用深度只在渲染它时拷。rt 可以是渲染目标，或 MAIN_CANVAS（= 'canvas'，主视图直接画到画布）；
+	 * null = 恢复自动识别（有 usePipeline 的管线时取它的场景 pass 目标，没有时取每帧第一次用主相机渲染的那个目标）。
+	 * 游戏先用主相机画别的视图（反射、半分辨率主视图、同尺寸副视图）再画主视图时要指定。
 	 */
 	setMainTarget( rt ) {
 
-		this._userMainTarget = rt || null;
+		if ( rt === undefined || rt === null ) this._userMainTarget = null;
+		else if ( rt === MAIN_CANVAS || rt.isRenderTarget ) this._userMainTarget = rt;
+		else throw new TypeError( 'setMainTarget：要渲染目标、MAIN_CANVAS（\'canvas\'）或 null' );
 		return this;
 
 	}
@@ -1740,7 +1810,7 @@ export class VFXDirector {
 		this._peakParticles = 0;
 		this.flashLimiter.reset();
 		this.pulseGuard.reset();
-		this.dimGuard.reset(); // 只清目标；显示值由 DimRamp 按限速回到 0（复核 1：reset 不能一帧回亮；时间线单调，不随 reset 归零）
+		this.dimGuard.reset(); // 只清目标；显示值按限速回到 0（reset 不能一帧回亮）。离屏取证要立即归零用 resetDim({ immediate: true })
 		for ( const l of this._lights ) this.releaseLight( l );
 		withNativeRandom( this._batchBound );
 		this._emit( 'reset', this.seed );
@@ -1851,14 +1921,8 @@ export class VFXDirector {
 	dispose() {
 
 		this.reset();
-		// 管线还归游戏：压暗目标归 0、换回墙钟，它自己按限速回亮（不卡在暗、不一帧跳亮）
-		if ( this._pipe && this._pipe.setSceneDim ) {
-
-			this._pipe.setSceneDim( 0 );
-			this._pipe.useDimClock( null );
-
-		}
-
+		// 管线还归游戏：它们仍读本 Director 的压暗值（目标已归 0），由管线读值时按墙钟推进回到 0（不卡在暗、不一帧跳亮）
+		this._disposed = true;
 		this._pipe = null;
 		for ( const inst of this._all ) inst.dispose();
 		this._all.length = 0;

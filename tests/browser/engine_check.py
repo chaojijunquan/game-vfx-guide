@@ -199,14 +199,14 @@ JS_DIM_WALL = """async () => { const G = __g, d = G.director(); const out = {};
   let m = 0; for (let i = 6; i < vals.length; i++) m = Math.max(m, Math.abs(vals[i] - vals[i - 6]));
   out.maxStep100 = m; out.peak = Math.max(...vals); out.min = Math.min(...vals); out.end = vals[vals.length - 1];
   nd.dispose();
-  // 负值不能提亮：模块不再导出可写的共享 sceneDim；管线的压暗量只读、写入夹到 [0, 0.35]
+  // 负值不能提亮、没有绕过限速的写口：模块不导出可写的共享 sceneDim；管线没有写暗度的方法，sceneDim 只读；没绑 Director 的管线不压暗
   const post = await import('/code/threejs/post.js'); out.moduleExportsSceneDim = 'sceneDim' in post;
   const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
   out.pipeType = typeof pp.sceneDim;
   try { pp.sceneDim = -1; } catch (e) { out.assignThrew = true; }
   out.afterAssign = pp.sceneDim;
-  if (pp.setSceneDim) pp.setSceneDim(-1); out.afterSetNeg = pp.sceneDim;
-  if (pp.setSceneDim) pp.setSceneDim(9); out.afterSetBig = pp.sceneDim; out.targetBig = pp.sceneDimTarget;
+  out.writeApis = ['setSceneDim', 'useDimClock', 'adoptSceneDim', 'sceneDimTarget'].filter((k) => k in pp);
+  pp.render(); out.unboundDim = pp.sceneDim;
   pp.dispose();
   out.negGranted = d.requestDim(-0.5);
   return out; }"""
@@ -250,15 +250,107 @@ JS_DIM_PATHS = """async () => { const G = __g, d = G.director(); const out = {};
   nd.requestDim(0.35, { hold: 10 }); for (let i = 0; i < 40; i++) frame();
   const pp2 = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); nd.usePipeline(pp2);
   wall += 1000 / 60; nd.tick(1 / 60); nd.beforeRender(); pp2.render(); out.switchNew = pp2.sceneDim;
-  // ③ dispose 之后管线自己按限速回到 0（不卡在暗、不一帧跳亮）
-  nd.dispose(); pp2.useDimClock(clock); const vd = [pp2.sceneDim];
+  // ③ dispose 之后管线读值时按时钟推进、按限速回到 0（不卡在暗、不一帧跳亮）
+  nd.dispose(); const vd = [pp2.sceneDim];
   for (let i = 0; i < 40; i++) { wall += 1000 / 60; pp2.render(); vd.push(pp2.sceneDim); }
   out.disposeMaxStep100 = maxStep(vd); out.disposeEnd = vd[40];
   pp.dispose(); pp2.dispose();
-  // ④ 直接调写入口：写的是目标，显示值照样限速
-  const p3 = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); let w3 = 0; p3.useDimClock(() => w3);
-  p3.render(); p3.setSceneDim(0.35); w3 += 1000 / 60; p3.render(); out.directOneFrame = p3.sceneDim;
-  p3.setSceneDim(-1); out.negTarget = p3.sceneDimTarget; p3.dispose();
+  // ④ 管线没有写暗度的入口；没绑 Director 的管线渲染时压暗量是 0
+  const p3 = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
+  out.writeApis = ['setSceneDim', 'useDimClock', 'adoptSceneDim'].filter((k) => k in p3); p3.render(); out.unbound = p3.sceneDim; p3.dispose();
+  return out; }"""
+
+# 实时模式（不传 clock，真墙钟）的断言口径（第五轮）：每个阶段按墙钟采样 >= 0.6 s；逐个相邻呈现帧检查
+#   |Δ压暗| <= 0.0875 × min(Δt, DIM_FRAME_DT_MAX_S) / 0.1 s
+# Δt 用 Director 自己这一帧读到的墙钟（nd._dimSrcLast，并核对它落在 beforeRender 前后两次 performance.now() 之间，确认是真墙钟）；
+# 有效相邻帧少于 10 个判失败（不许零样本通过）。bad = 违规帧数，worst = 最大超出量。
+JS_DIM_RT_HELPERS = """
+  const raf = () => new Promise((r) => requestAnimationFrame(r));
+  const DT_MAX = 100, PER100 = 0.0875;
+  const audit = (rec) => { let pairs = 0, bad = 0, worst = 0, clockOk = true;
+    for (let i = 0; i < rec.length; i++) { const r = rec[i]; if (!(r.t >= r.b - 1e-6 && r.t <= r.a + 1e-6) && !(i > 0 && r.t === rec[i - 1].t)) clockOk = false; }
+    for (let i = 1; i < rec.length; i++) { const dt = rec[i].t - rec[i - 1].t; if (!(dt >= 0)) { clockOk = false; continue; }
+      pairs++; const lim = PER100 * Math.min(dt, DT_MAX) / 100 + 1e-9, d = Math.abs(rec[i].v - rec[i - 1].v);
+      if (d > lim) { bad++; worst = Math.max(worst, d - lim); } }
+    return { pairs, bad, worst, clockOk }; };
+  const phase = async (ms, frame) => { const t0 = performance.now(); let n = 0; while (performance.now() - t0 < ms || n < 10) { await frame(); n++; } return n; };
+"""
+
+JS_DIM_SWITCHBACK = """async () => { const G = __g, d = G.director(); const post = await import('/code/threejs/post.js');""" + JS_DIM_RT_HELPERS + """
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  const pA = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }), pB = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
+  // 两条管线每帧都渲（另一条当画中画），只记主视图那条显示的压暗量
+  let cur = pA, last = performance.now(); const rec = [], marks = {};
+  const frame = async () => { await raf(); const now = performance.now(); nd.tick((now - last) / 1000); last = now;
+    const b = performance.now(); nd.beforeRender(); const a = performance.now(); (cur === pA ? pB : pA).render(); cur.render();
+    rec.push({ b, a, t: nd._dimSrcLast, v: cur.sceneDim }); };
+  nd.reset(1); nd.usePipeline(pA); await phase(200, frame);                                          // A 先渲过（压暗 0）
+  cur = pB; nd.usePipeline(pB); nd.requestDim(0.35, { hold: 10 }); await phase(700, frame); marks.onB = cur.sceneDim;
+  cur = pA; nd.usePipeline(pA); await frame(); marks.backToA = cur.sceneDim;                         // 切回渲过的 A：要接着 0.35
+  await phase(100, frame); nd.reset(1); await phase(150, frame);
+  cur = pB; nd.usePipeline(pB); await frame(); marks.backToB = cur.sceneDim; marks.dirAtB = nd.dimValue();
+  await phase(700, frame); marks.end = cur.sceneDim;
+  nd.dispose(); pA.dispose(); pB.dispose();
+  return Object.assign({ marks, frames: rec.length, spanMs: Math.round(rec[rec.length - 1].t - rec[0].t) }, audit(rec)); }"""
+
+JS_DIM_RESETDIM = """async () => { const G = __g, d = G.director(); const post = await import('/code/threejs/post.js');""" + JS_DIM_RT_HELPERS + """
+  const out = {}; const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); nd.usePipeline(pp);
+  let last = performance.now(); const rec = [];
+  const frame = async () => { await raf(); const now = performance.now(); nd.tick((now - last) / 1000); last = now;
+    const b = performance.now(); nd.beforeRender(); const a = performance.now(); pp.render(); rec.push({ b, a, t: nd._dimSrcLast, v: pp.sceneDim }); };
+  nd.reset(1); nd.requestDim(0.35, { hold: 10 }); await phase(700, frame);
+  out.before = nd.dimValue();
+  try { nd.resetDim({ immediate: true }); out.threw = false; } catch (e) { out.threw = String(e && e.message || e).slice(0, 80); }
+  out.afterCall = nd.dimValue(); await phase(300, frame); out.after = nd.dimValue();
+  nd.resetDim(); await phase(700, frame); out.afterSoftReset = nd.dimValue();                      // 缺省 resetDim：按限速回落到 0
+  Object.assign(out, audit(rec), { frames: rec.length });
+  // 步进 / 取证模式：立即归零可用（开发者工具，不算玩家可见输出）
+  nd.requestDim(0.35, { hold: 10 }); nd.advance(60); out.stepBefore = nd.dimValue(); nd.resetDim({ immediate: true }); out.stepAfter = nd.dimValue();
+  nd.beforeRender(); pp.render(); out.stepPipe = pp.sceneDim;
+  nd.dispose(); pp.dispose(); return out; }"""
+
+# 第五轮 4：Director 释放后，同一呈现帧里各条管线读到同一个压暗量（每帧只推进一次），并按限速回到 0
+JS_DIM_DISPOSED = """async () => { const G = __g, d = G.director(); const post = await import('/code/threejs/post.js');""" + JS_DIM_RT_HELPERS + """
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  const pA = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }), pB = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
+  nd.usePipeline(pB); nd.usePipeline(pA); let last = performance.now();
+  const live = async () => { await raf(); const now = performance.now(); nd.tick((now - last) / 1000); last = now; nd.beforeRender(); pA.render(); pB.render(); };
+  nd.reset(1); nd.requestDim(0.35, { hold: 10 }); await phase(700, live); const before = pA.sceneDim;
+  nd.dispose(); const rec = []; let mismatch = 0, frames = 0;
+  const gone = async () => { await raf(); const b = performance.now(); pA.render(); pB.render(); pA.render(); const a = performance.now();
+    if (pA.sceneDim !== pB.sceneDim) mismatch++; frames++; rec.push({ b, a, t: nd._dimSrcLast, v: pA.sceneDim }); };
+  await phase(800, gone); const end = pA.sceneDim; pA.dispose(); pB.dispose();
+  return Object.assign({ before, end, mismatch, frames }, audit(rec)); }"""
+
+# 第五轮 1：管线只接受 Director 自己的读值函数（模块私有登记），任意回调 / null 抛错，不会被绑上
+JS_DIM_BIND = """async () => { const G = __g; const post = await import('/code/threejs/post.js'); const out = {};
+  const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
+  try { pp._bindDim(() => 0.35); out.fnThrew = false; } catch (e) { out.fnThrew = true; }
+  try { pp._bindDim(null); out.nullThrew = false; } catch (e) { out.nullThrew = true; }
+  pp.render(); out.dimAfter = pp.sceneDim; pp.dispose(); return out; }"""
+
+# 第五轮 2：传了 opts.clock、步进模式下压暗按固定步推进，和渲染次数、外部时钟怎么走无关
+JS_DIM_CLOCK_STEP = """() => { const G = __g, d = G.director(); let wall = 0;
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high', clock: () => wall });
+  const run = (renders) => { nd.setStepMode(true); nd.reset(1); nd.resetDim({ immediate: true }); nd.beforeRender();
+    nd.requestDim(0.35, { attack: 0.4, hold: 0.2, release: 0.4 }); const vals = [];
+    for (let i = 0; i < 40; i++) { for (let k = 0; k < 3; k++) { nd.advance(1); for (let r = 0; r < renders; r++) { wall += 37 * (r + 1); nd.beforeRender(); } }
+      vals.push(+nd.dimValue().toFixed(9)); }
+    return vals; };
+  const a = run(0), b = run(3); nd.dispose(); return { a, b }; }"""
+
+JS_MAIN_CANVAS = """async () => { const G = __g, r = G.renderer, d = G.director(); const dir = await import('/code/threejs/director.js');
+  await G.goto(1.32); await G.nextFrames(3);
+  const proto = Object.getPrototypeOf(r), orig = proto.copyFramebufferToTexture; const out = { hasConst: 'MAIN_CANVAS' in dir };
+  const tally = { side: 0, canvas: 0 };
+  proto.copyFramebufferToTexture = function (...a) { tally[r.getRenderTarget() === G.sideRT ? 'side' : 'canvas']++; return orig.apply(this, a); };
+  const run = async (target) => { d.setMainTarget(target); await G.nextFrames(4); tally.side = tally.canvas = 0; await G.nextFrames(20);
+    return { side: tally.side, canvas: tally.canvas, depthSize: [d._depthTex.image.width, d._depthTex.image.height] }; };
+  try { G.setExtraView('samesize');   // 先用主相机画同尺寸副视图，再直接画到画布
+    out.auto = await run(null); out.canvas = await run(dir.MAIN_CANVAS); out.autoAgain = await run(null);
+    G.setCanvasHook(true); out.hooked = await run(dir.MAIN_CANVAS); }                // 宿主钩子标明画布（首选判断）
+  finally { proto.copyFramebufferToTexture = orig; G.setExtraView(false); G.setCanvasHook(false); d.setMainTarget(null); await G.nextFrames(2); }
   return out; }"""
 
 JS_DIM_STEPMODE = """async () => { const G = __g, d = G.director(); G.setPaused(true);
@@ -452,6 +544,21 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         guarded(f"integration-{mode}", one)
 
     # E0：同帧多渲一个 RT 视图（小地图 / 反射）：共用深度贴图不重建、贴图数不涨、console 0
+    # 第四轮 B：先用主相机画同尺寸副视图、再直接画到画布 —— MAIN_CANVAS 显式指定画布；null 恢复自动识别
+    def main_canvas():
+        w = Game(browser, base, be)
+        try:
+            w.open("post=none")
+            r = w.page.evaluate(JS_MAIN_CANVAS)
+            console = w.log.snapshot()
+            ok = (r.get("hasConst") and r["canvas"]["side"] == 0 and r["canvas"]["canvas"] == 20 and r["canvas"]["depthSize"] == [800, 450]
+                  and r["auto"]["side"] == 20 and r["autoAgain"]["side"] == 20 and r["autoAgain"]["canvas"] == 0
+                  and r["hooked"]["side"] == 0 and r["hooked"]["canvas"] == 20 and not console)
+            return check(f"main-canvas-{be}", ok, method, console=console[:5], **r)
+        finally:
+            w.close()
+    guarded("main-canvas", main_canvas)
+
     def extra_view():
         w = Game(browser, base, be)
         try:
@@ -661,8 +768,8 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         def dim_wall():
             r = g.ev(JS_DIM_WALL)
             ok = (abs(r["granted"] - 0.35) < 1e-9 and r["maxStep100"] <= 0.0875 + 1e-9 and r["peak"] > 0.2 and r["min"] >= 0 and r["end"] == 0
-                  and not r["moduleExportsSceneDim"] and r["pipeType"] == "number" and r["afterAssign"] == 0 and r["afterSetNeg"] == 0
-                  and r["afterSetBig"] == 0 and abs(r["targetBig"] - 0.35) < 1e-9 and r["negGranted"] == 0)
+                  and not r["moduleExportsSceneDim"] and r["pipeType"] == "number" and r["afterAssign"] == 0 and r["writeApis"] == []
+                  and r["unboundDim"] == 0 and r["negGranted"] == 0)
             return check(f"scene-dim-wall-{be}", ok, method, **r)
         guarded("scene-dim-wall", dim_wall)
 
@@ -695,7 +802,7 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             lim = 0.0875 + 1e-9
             ok = (abs(r["before"] - 0.35) < 1e-9 and r["resetFirst"] >= 0.35 - 0.0146 - 1e-9 and r["resetMaxStep100"] <= lim and r["pipeResetMaxStep100"] <= lim
                   and r["resetEnd"] == 0 and r["switchNew"] >= 0.33 and r["disposeMaxStep100"] <= lim and r["disposeEnd"] == 0
-                  and r["directOneFrame"] <= 0.35 * (1 / 60) / 0.4 + 1e-6 and r["negTarget"] == 0)
+                  and r["writeApis"] == [] and r["unbound"] == 0)
             return check(f"scene-dim-paths-{be}", ok, method, **r)
         guarded("scene-dim-paths", dim_paths)
 
@@ -705,6 +812,45 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             ok = r["a"] == r["b"] and max(r["a"]) > 0.2 and r["a"][0] == 0
             return check(f"scene-dim-stepmode-{be}", ok, method, peak=max(r["a"]), same=r["a"] == r["b"], a=r["a"][:12], b=r["b"][:12])
         guarded("scene-dim-stepmode", dim_step)
+
+        # 第四轮 A：实时模式（真墙钟）切回已渲染过的管线，压暗接着当前值，任意 100 ms 内变化 <= 0.0875
+        def dim_switchback():
+            r = g.ev(JS_DIM_SWITCHBACK)
+            m = r["marks"]
+            ok = (r["pairs"] >= 10 and r["bad"] == 0 and r["clockOk"] and abs(m["onB"] - 0.35) < 1e-9 and m["backToA"] >= 0.35 - 0.0875
+                  and abs(m["backToB"] - m["dirAtB"]) < 1e-9 and m["end"] == 0)
+            return check(f"scene-dim-switchback-{be}", ok, method, **r)
+        guarded("scene-dim-switchback", dim_switchback)
+
+        # 第四轮 A：resetDim({ immediate: true }) 实时模式下报错且不跳变；步进模式下立即归零
+        def dim_resetdim():
+            r = g.ev(JS_DIM_RESETDIM)
+            ok = (bool(r["threw"]) and abs(r["afterCall"] - r["before"]) < 1e-12 and r["before"] >= 0.34 and abs(r["after"] - r["before"]) < 1e-12
+                  and r["afterSoftReset"] == 0 and r["pairs"] >= 10 and r["bad"] == 0 and r["clockOk"]
+                  and r["stepBefore"] >= 0.34 and r["stepAfter"] == 0 and r["stepPipe"] == 0)
+            return check(f"scene-dim-resetdim-{be}", ok, method, **r)
+        guarded("scene-dim-resetdim", dim_resetdim)
+
+        # 第五轮 4：Director 释放后，同一呈现帧各管线读到同一个值，并按限速回到 0
+        def dim_disposed():
+            r = g.ev(JS_DIM_DISPOSED)
+            ok = (r["before"] >= 0.34 and r["mismatch"] == 0 and r["end"] == 0 and r["pairs"] >= 10 and r["bad"] == 0 and r["clockOk"])
+            return check(f"scene-dim-disposed-{be}", ok, method, **r)
+        guarded("scene-dim-disposed", dim_disposed)
+
+        # 第五轮 1：_bindDim 只认 Director 的读值函数
+        def dim_bind():
+            r = g.ev(JS_DIM_BIND)
+            ok = r["fnThrew"] and r["nullThrew"] and r["dimAfter"] == 0
+            return check(f"scene-dim-bind-{be}", ok, method, **r)
+        guarded("scene-dim-bind", dim_bind)
+
+        # 第五轮 2：传了 opts.clock 的步进取证：同 seed 结果与渲染次数、外部时钟无关
+        def dim_clock_step():
+            r = g.ev(JS_DIM_CLOCK_STEP)
+            ok = r["a"] == r["b"] and max(r["a"]) >= 0.34 and r["a"][0] > 0
+            return check(f"scene-dim-clock-step-{be}", ok, method, same=r["a"] == r["b"], a=r["a"][:10], b=r["b"][:10])
+        guarded("scene-dim-clock-step", dim_clock_step)
 
         # 复核 5：局部空间的尘粒系统（发射器在别处、在动）——尘粒出现在落地点
         def local_dust():

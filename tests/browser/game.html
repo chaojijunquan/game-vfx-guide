@@ -37,7 +37,7 @@ import * as THREE from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { VFXDirector } from '/code/threejs/director.js';
-import { buildPipeline } from '/code/threejs/post.js';
+import { buildPipeline, markCanvasRender } from '/code/threejs/post.js';
 import { projectileDef } from '/code/threejs/recipes/C02-projectile.js';
 import { impactDef, embersDef } from '/code/threejs/recipes/C01-impact.js';
 import { scorchDef } from '/code/threejs/recipes/M15-ground-scorch.js';
@@ -187,6 +187,7 @@ class TestEmit extends VFXInstance {
 const qs = new URLSearchParams( location.search );
 const forceWebGL = qs.get( 'forceWebGL' ) === '1';
 let postMode = qs.get( 'post' ) || 'none';
+let canvasHook = false;
 let tier = qs.get( 'tier' ) || 'high';
 const worldScale = Number( qs.get( 'worldScale' ) || 1 );
 const errors = [];
@@ -240,7 +241,8 @@ function makePipe() {
 
 	}
 
-	return { render: () => renderer.render( scene, camera ), dispose() {} };
+	// 接法 a 直接画到画布；G.setCanvasHook(true) 时用宿主钩子在渲染入口标明「这次画到画布」（MAIN_CANVAS 的首选判断）
+	return { render: () => ( canvasHook ? markCanvasRender( renderer, () => renderer.render( scene, camera ) ) : renderer.render( scene, camera ) ), dispose() {} };
 
 }
 
@@ -384,6 +386,7 @@ G.setExtraView = ( on ) => {
 	extraView = [ 'same', 'samesize', 'half' ].includes( on ) ? on : !! on;
 	// 半分辨率主视图和场景 pass 用同样的采样数（主视图本来就该一致；软粒子的深度绑定按主视图的采样数编译）
 	if ( on === 'half' && halfRT.samples !== renderer.samples ) halfRT.samples = renderer.samples;
+	if ( on === 'samesize' && sideRT.samples !== renderer.samples ) sideRT.samples = renderer.samples; // 同尺寸副视图也同采样数：只考识别，不考采样数不一致
 
 };
 
@@ -400,6 +403,11 @@ G.setBackdrop = ( on ) => {
 };
 
 G.extraRT = extraRT;
+G.setCanvasHook = ( on ) => {
+
+	canvasHook = !! on;
+
+};
 G.sideRT = sideRT;
 G.halfRT = halfRT;
 G.distortionGain = () => distortionGain.value;

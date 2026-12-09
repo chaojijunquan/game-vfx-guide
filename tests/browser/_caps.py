@@ -84,9 +84,17 @@ def hot_pixels(im: Image.Image) -> int:
     return sum(1 for p in im.getdata() if p[0] >= 250 and p[1] >= 200)
 
 
-def mask_frac(page, box, label: str) -> float:
-    """实验室取证读回（256×144，alpha = vfxMask）里框内遮罩 > 8/255 的像素占比。"""
-    cap = page.evaluate("async (l) => { await __lab.capture(l); return JSON.parse(localStorage.getItem('vfxlab:cap:' + l)); }", label)
+JS_CAPTURE_RAW_MASK = """async (l) => { const m = __lab.meter, p = __lab.director._pipe, src = m._source;
+  m.setSource({ colorNode: src.colorNode, maskNode: p.scenePass.getTextureNode('vfxMask').r });
+  try { await __lab.capture(l); } finally { m.setSource(src); }
+  return JSON.parse(localStorage.getItem('vfxlab:cap:' + l)); }"""
+
+
+def mask_frac(page, box, label: str, raw: bool = False) -> float:
+    """实验室取证读回（256×144，alpha = 遮罩）里框内遮罩 > 8/255 的像素占比。
+    raw=False 读管线给读数用的遮罩（vfxMask 并上辉光亮度）；raw=True 只读 MRT 的 vfxMask 附件本身。"""
+    js = JS_CAPTURE_RAW_MASK if raw else "async (l) => { await __lab.capture(l); return JSON.parse(localStorage.getItem('vfxlab:cap:' + l)); }"
+    cap = page.evaluate(js, label)
     raw = base64.b64decode(cap["b64"])
     w, h = cap["w"], cap["h"]
     x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(math.ceil(box[2] * w)), int(math.ceil(box[3] * h))
@@ -106,6 +114,8 @@ def check_e1(page, base: str, be: str, check, method: str, console) -> list[dict
     structure = page.evaluate("() => __vfx.caps.e1()")
     early = shoot(page)
     m_pre0, m_fade0 = mask_frac(page, boxes["premult"], "pm0"), mask_frac(page, boxes["fade"], "fd0")
+    m_ghost, m_ghost_all = mask_frac(page, boxes["ghost"], "gh0", raw=True), mask_frac(page, boxes["ghost"], "gh1")
+    ghost_lit = lit_stats(crop(early, boxes["ghost"]))["lit"]
     step_to(page, 60)  # 寿命 0.5
     mid = shoot(page)
     step_to(page, 102)  # 寿命 0.85
@@ -134,8 +144,8 @@ def check_e1(page, base: str, be: str, check, method: str, console) -> list[dict
     out.append(check(f"9-caps-e1-premult-erode-{be}", ok, method, early=p0, mid=pm, late=p1))
 
     # vfxMask：被侵蚀掉的预乘粒子、自身 alpha 已降到 0 的加法粒子都不能再写遮罩（实验室读数 256×144 的 alpha 通道）
-    ok = m_pre0 > 0.3 and m_pre1 <= 0.1 * m_pre0 and m_fade0 > 0.3 and m_fade1 <= 0.1 * m_fade0
-    out.append(check(f"9-caps-e1-mask-clean-{be}", ok, method, premult=[m_pre0, m_pre1], fade=[m_fade0, m_fade1]))
+    ok = m_pre0 > 0.3 and m_pre1 <= 0.1 * m_pre0 and m_fade0 > 0.3 and m_fade1 <= 0.1 * m_fade0 and m_ghost == 0
+    out.append(check(f"9-caps-e1-mask-clean-{be}", ok, method, premult=[m_pre0, m_pre1], fade=[m_fade0, m_fade1], ghost=m_ghost, ghostWithBloom=m_ghost_all, ghostLit=ghost_lit))
 
     hs = hue_split(crop(early, boxes["node"]))
     out.append(check(f"9-caps-e1-node-seed-{be}", hs["cyan"] > 0.02 and hs["pink"] > 0.02, method, **hs))
@@ -324,4 +334,34 @@ def check_e11(page, base: str, be: str, check, method: str, console) -> list[dic
                   ratedEarly=early, ratedMid=mid, ratedAt60=rows[60]["rated"], ratedAt90=rows[90]["rated"], rateAt90=rows[90]["rate"], console=errs[:5])]
 
 
-CHECKS = (check_e1, check_e2, check_e3, check_e4, check_e5, check_e6, check_e7, check_e11)
+JS_LAB_DIM = """async () => { const L = __lab, V = __vfx, d = L.director; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const frames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+  const run = async (gaps) => {
+    V.resume(); L.replay(); d.requestDim(0.35, { hold: 10 }); await frames(20);     // 先实时播一段，显示值按墙钟升到一半左右
+    d.tick(0.05); d.tick(0.05); d.tick(0.05);                                       // 模拟一次卡顿：模拟时间先走，显示值（按墙钟限速）落后于目标
+    V.pause(); const atPause = d.dimValue(), lagAtPause = d.dimGuard.value(d.time) - atPause;
+    await sleep(300); const pausedWait = d.dimValue();                              // 暂停那一刻就进步进模式：第一次步进之前也不再按墙钟追目标
+    L.seek(0.2);                                                                    // 离屏取证：reset + 步进模式 + 立即归零 + 按固定步重放
+    const afterSeek = d.dimValue(); await sleep(300); const frozen = d.dimValue(); // 暂停且不步进时不动
+    d.requestDim(0.35, { attack: 0.4, hold: 0.2, release: 0.4 }); const vals = [];
+    for (let i = 0; i < 40; i++) { await V.step(1); vals.push(+d.dimValue().toFixed(9)); if (gaps && i % 4 === 0) await sleep(120); }
+    return { atPause, lagAtPause, pausedWait, afterSeek, frozen, vals }; };
+  const a = await run(true), b = await run(false); return { a, b }; }"""
+
+
+def check_lab_dim(page, base: str, be: str, check, method: str, console) -> list[dict]:
+    """实验室暂停后逐帧取证（__vfx.step）：暂停那一刻就进步进模式（显示值落后目标时，暂停后、第一次步进前也不动）；
+    压暗随模拟时间走（每步最多 0.35 / 24），和步与步之间隔了多少墙钟无关；
+    seek 前先实时播过一段、压暗已有值，seek 后立即归零，两次（一次步间停 120 ms、一次不停）逐帧曲线完全一致。"""
+    r = page.evaluate(JS_LAB_DIM)
+    a, b = r["a"], r["b"]
+    steps = [abs(a["vals"][i] - a["vals"][i - 1]) for i in range(1, len(a["vals"]))]
+    ok = (a["vals"] == b["vals"] and a["atPause"] > 0.05 and a["afterSeek"] == 0 and a["frozen"] == 0
+          and max(steps) <= 0.35 / 24 + 1e-9 and max(a["vals"]) >= 0.34
+          and all(x["lagAtPause"] > 0.02 and x["pausedWait"] == x["atPause"] for x in (a, b)))
+    return [check(f"9-caps-lab-dim-step-{be}", ok, method, atPause=[a["atPause"], b["atPause"]], lagAtPause=[a["lagAtPause"], b["lagAtPause"]],
+                  pausedWait=[a["pausedWait"], b["pausedWait"]], afterSeek=a["afterSeek"], frozen=a["frozen"],
+                  maxStep=max(steps), same=a["vals"] == b["vals"], a=a["vals"][:10], b=b["vals"][:10])]
+
+
+CHECKS = (check_e1, check_e2, check_e3, check_e4, check_e5, check_e6, check_e7, check_e11, check_lab_dim)

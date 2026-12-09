@@ -174,7 +174,9 @@
   - 预热门禁每次用全新用户目录（`_harness.fresh_profile`），WebGPU 17.3 ms、WebGL2 17.1 ms。
   - §6 示例改用 `THREE.Timer`。
 - P2C-ENG-1 返修（非作者审查 11 条，2026-12-09）：压暗按墙钟限速、管线私有压暗量；扰动上限乘倍率；落地标记随粒子出生清掉、落地判定与派发用世界坐标；预乘材质下侵蚀同时裁 rgb；`stop()` 停爆点表、沿路径出生与按距离发射；`dispose` 释放扰动网格；深度只给主渲染目标拷；事件缺省值提成 `EVENT_DEFAULTS`。对应断言：`engine_check.py` 的 `scene-dim-wall`、`distortion-clamp`、`floor-world-replay`、`stop-emission`、`dispose-distortion`、`extra-view`（加了主相机渲到别的尺寸），`_caps.py` 的 `e1-premult-erode` 与 E6 同一 Director 重播。
-- P2C-ENG-1 复核返修（5 条，2026-12-09）：压暗显示值只走一个调度 `DimRamp`（`director-core.js`），reset / dispose / 换管线 / 管线 `setSceneDim` 都只改目标；步进时限速按模拟时间；主渲染目标改为显式识别（`setMainTarget`、管线场景 pass 目标、每帧第一次主相机渲染）；加法粒子按最终 alpha 清 rgb；局部空间子系统的落地出生点换算到发射器局部坐标。对应断言：`engine_check.py` 的 `scene-dim-paths`、`scene-dim-stepmode`、`main-target`、`floor-local-child`，`_caps.py` 的 `e1-mask-clean`，`tests/engine/dim-ramp.test.mjs`。
+- P2C-ENG-1 复核返修（5 条，2026-12-09）：压暗显示值只走一个调度 `DimRamp`（`director-core.js`），reset / dispose / 换管线都只改目标（管线写口第四轮已去掉）；步进时限速按模拟时间；主渲染目标改为显式识别（`setMainTarget`、管线场景 pass 目标、每帧第一次主相机渲染）；加法粒子按最终 alpha 清 rgb；局部空间子系统的落地出生点换算到发射器局部坐标。对应断言：`engine_check.py` 的 `scene-dim-paths`、`scene-dim-stepmode`、`main-target`、`floor-local-child`，`_caps.py` 的 `e1-mask-clean`，`tests/engine/dim-ramp.test.mjs`。
+- P2C-ENG-1 第四轮（2026-12-09）：压暗定结构 —— 显示值全局一份由 Director 持有，管线只读（`_bindDim`），去掉管线的 `setSceneDim` 等写口；实时按墙钟、步进 / 取证按模拟时间（`step()` 也进步进模式，`setStepMode`）；`resetDim({ immediate })` 只在取证模式可用；实验室 `seek` 先立即归零。主渲染目标加 `MAIN_CANVAS`，`null` 恢复自动。加法粒子的 rgb 清零挪到回调之后。对应断言：`engine_check.py` 的 `scene-dim-switchback`、`scene-dim-resetdim`、`main-canvas`，`_caps.py` 的 `lab-dim-step` 与 `e1-mask-clean`（加回调输出亮色、alpha 0 的格子）。
+- P2C-ENG-1 第五轮收尾（2026-12-09）：`_bindDim` 只认 `DimRamp.issueReader` 发的读值函数；步进时压暗一律按固定步（含传了 `opts.clock`）；实验室暂停即进步进模式；实时与释放后都按呈现帧去重；画到画布首选宿主钩子 `markCanvasRender` / `canvasScenePass`，内部字段只兜底。实时断言改为按墙钟采样 >= 0.6 s、逐个相邻呈现帧查 `|Δ| <= 0.0875 × min(Δt, 0.1 s) / 0.1 s`、有效相邻帧 >= 10。对应断言：`engine_check.py` 的 `scene-dim-bind`、`scene-dim-clock-step`、`scene-dim-disposed`、`main-canvas`（`hooked`），`_caps.py` 的 `lab-dim-step`（暂停后等 300 ms 不动），`tests/engine/canvas-mark.test.mjs`。
 - P2C-ENG-1 留下的：
   - 火球的层清单只有 2 个起始时刻档（蓄力 0、出膛 0.7 s），`layer_lint` 报 `FEW_START_TIERS`；冲击本身 0 条。子特效（焦痕、余烬、命中冲击）的层没并入父预设一起查。
   - 层清单的 `hdr` 是按材质系数估算的（注释写了算法），没有逐像素实测。
@@ -300,9 +302,17 @@ layerList: [ { id: 'star', role: 'flash', start: 0, life: 0.16, blend: 'additive
 	{ id: 'smoke', role: 'smoke', start: 0.08, life: 2.0, blend: 'premult', hdr: 0.2 }, … ],
 ```
 
-**场景压暗（E9）**：`fx.requestDim( 0.3, { attack: 0.4, hold: 1.5, release: 0.6 } )`；`fx.dimValue()` 是限速后的显示值（100 ms 内变化 <= 0.0875）。限速时钟：传了 `opts.clock` 用它；`advance()` 步进 / 取证时用模拟时间（每步推进，同 seed 同曲线）；`tick()` 正常运行用墙钟（游戏变速时真实 100 ms 内仍不超限）。`reset()`、`dispose()`、换管线都只改目标，显示值照样按限速走（不会一帧回亮）。接法 c 的管线 `setSceneDim(v)` 写的是目标，管线在 `render()` 里自己按同一条时间线限速逼近（直接调也不能一帧跳变）；接法 a / b 每帧读 `fx.dimValue()` 自己乘到场景灯光或曝光上。
+**场景压暗（E9）**：`fx.requestDim( 0.3, { attack: 0.4, hold: 1.5, release: 0.6 } )`；`fx.dimValue()` 是显示中的压暗量。结构：显示值全局只有一份，由 Director 持有（`DimRamp`）；接法 c 的管线渲染时只读它，自己不存暗度，也没有写暗度的入口 —— 切换、切回任何管线都显示同一个值。管线的 `_bindDim` 只接受 `DimRamp.issueReader` 发的读值函数（`director-core.js` 模块私有 WeakSet 登记），任意回调或 `null` 抛错。接法 a / b 每帧读 `fx.dimValue()` 自己乘到场景灯光或曝光上。
 
-**主渲染目标**：软粒子共用深度只在渲染主目标时拷。`usePipeline(pipe)` 时取管线的场景 pass 目标；接法 a / b 缺省取每帧第一次用主相机渲染的目标。游戏先用主相机渲别的视图（反射、半分辨率主视图等）时调 `fx.setMainTarget( rt )` 指定（`null` 取消）。
+时钟口径（主会话定）：
+- **实时游玩**（`tick()` 驱动）：每个呈现帧在 `beforeRender()` 里按墙钟推进一次（按呈现帧去重：浏览器里用 `document.timeline.currentTime`，同一帧里再调不推进），100 ms 最多变 0.0875、钳在 [0, 0.35]；单次最多按 0.1 s 算（`DIM_FRAME_DT_MAX_S`，切后台回来那一帧也不会一下变满）。传了 `opts.clock` 时按这个可注入的时钟推进（算取证口径，允许 `resetDim` 立即归零）。
+- **步进 / 取证**（`step()`、`advance()`、`seek`、`setStepMode(true)`；实验室**暂停的那一刻**就进入，第一次步进之前也不再按墙钟追目标）：压暗和其他模拟状态一样按固定步推进（`DimRamp.advanceBy(fixedStep)`），不管传没传 `opts.clock`，同 seed 结果与渲染次数、外部时钟无关。一次推进多步、`seek` 造成的可见跳转属于开发者取证工具，不是玩家可见输出，不受单帧限速约束（豁免理由：取证要的是「某个模拟时刻的画面」，和墙钟无关；限速护的是玩家实时看到的画面）。
+- `reset()`、`dispose()`、换管线只改目标，显示值照样按限速走。`resetDim()` 同样只清目标；`resetDim({ immediate: true })` 直接归零，只在步进 / 取证模式可用，实时模式下调用**抛错**（不归零）。离屏取证开头要显式归零：实验室 `seek` 依次调 `setStepMode(true)` → `reset(seed)` → `resetDim({ immediate: true })` → `advance(n)`。
+- Director 释放后，仍在渲染的管线读值时按墙钟推进，回到 0；同样每个呈现帧只推进一次，同一帧里各管线读到同一个值。
+
+**主渲染目标**：软粒子共用深度只在渲染主目标时拷。缺省自动识别：`usePipeline(pipe)` 时取管线的场景 pass 目标，接法 a / b 取每帧第一次用主相机渲染的目标。游戏先用主相机画别的视图再画主视图时显式指定：`fx.setMainTarget( rt )`（半分辨率主视图等渲染目标），或 `fx.setMainTarget( MAIN_CANVAS )`（= `'canvas'`，主视图直接画到画布）；`setMainTarget( null )` 恢复自动识别。判断「这次画到画布」首选宿主钩子：直绘画布的渲染入口用 `post.js` 的 `canvasScenePass( renderer, scene, camera )`，或自己包一层 `markCanvasRender( renderer, () => renderer.render( scene, camera ) )`；没标时才兜底读 three r187 的内部字段（`_frameBufferTargets` / `_canvasTarget` / `_outputRenderTarget`）。**升级 three 时复查这几个字段**；对不上时兜底判「不是画布」（不拷深度、不报错），用了宿主钩子的不受影响。
+
+**遮罩与加法粒子**：加法材质（SrcAlpha / One）在最终输出阶段（自定义回调、软粒子之后）按最终 alpha 清 rgb：回调输出「亮色、alpha = 0」也不会写进 vfxMask 和辉光。预乘材质不清（预乘下 alpha = 0、rgb > 0 是看得见的纯加法光，算特效像素）。
 
 **发射率曲线、沿路径依次出生（E11）**：
 

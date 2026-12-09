@@ -18,7 +18,8 @@ const CYCLE = 4;
 // 各格的位置（默认机位下画面上方一排，避开施法者与木桩）
 export const CAPS_CELLS = {
 	// premult：同一份侵蚀规格挂在预乘材质上（被侵蚀掉的地方 rgb 也要跟着没，不能留亮方块）
-	e1: { ramp: new Vector3( - 4.4, 3.3, 0 ), ring: new Vector3( - 3.45, 3.3, 0 ), erode: new Vector3( - 2.5, 3.3, 0 ), node: new Vector3( - 1.5, 3.3, 0 ), premult: new Vector3( - 2.5, 2.35, 0 ), fade: new Vector3( 0.6, 0.6, 3.2 ), size: 0.8 },
+	e1: { ramp: new Vector3( - 4.4, 3.3, 0 ), ring: new Vector3( - 3.45, 3.3, 0 ), erode: new Vector3( - 2.5, 3.3, 0 ), node: new Vector3( - 1.5, 3.3, 0 ), premult: new Vector3( - 2.5, 2.35, 0 ), fade: new Vector3( 0.6, 0.6, 3.2 ), ghost: new Vector3( - 0.35, 0.6, 3.2 ), size: 0.8 },
+	// ghost：自定义回调输出亮色、alpha = 0 —— 画面上看不见，vfxMask 里也必须是 0
 	// fade：加法粒子，自身 alpha 随寿命在 0.5 时降到 0（rgb 不变）—— alpha 为 0 后不能再写 vfxMask（放在前景地面上，离辉光远）
 	// E2：发射器 0.2 s 内以 30 m/s 从 x0 飞到 x1，再停 0.3 s
 	e2: { from: new Vector3( - 0.6, 3.3, 0 ), to: new Vector3( 5.4, 3.3, 0 ), speed: 30, spacing: 0.15, still: 0.3 },
@@ -47,6 +48,8 @@ export const E5_GLOW = keyframes( [ [ 0, 1 ], [ 0.4, 3 ], [ 1.2, 1 ] ], { interp
 
 // ---- E1：自定义着色（随寿命的颜色、解析形状、噪声侵蚀 + 亮边、回调拿每粒子随机数）----
 const tintBySeed = ( { seed, a, uv } ) => ( { rgb: vec3( seed, float( 1 ).sub( seed ), 0.6 ).mul( 1.4 ), a: a.mul( shapeMask( 'softDot', uv ) ) } );
+// 回调输出亮色、alpha = 0（加法材质下看不见）：rgb 清零要在回调之后按最终 alpha 判，否则会写进 vfxMask / 辉光
+const brightZeroAlpha = ( { a } ) => ( { rgb: vec3( 4, 4, 4 ), a: a.mul( 0 ) } );
 
 class CapsShade extends VFXInstance {
 
@@ -64,6 +67,7 @@ class CapsShade extends VFXInstance {
 			color: gradient( [ [ 0, 0.6, 0.9, 1, 1 ], [ 0.5, 0.6, 0.9, 1, 0 ], [ 1, 0.6, 0.9, 1, 0 ] ] ), shade: { shape: 'softDot' } } ), { layer: 'core', baseBurst: 1 } );
 		this.node = this.addSystem( burstSystem( { life: 2, speed: 0, startSize: 0.2, radius: 0.42, rotation: 0, material: additiveMaterial( null, { emissive: 0.5 } ),
 			shade: { node: tintBySeed } } ), { layer: 'core', baseBurst: 14 } );
+		this.ghost = this.addSystem( burstSystem( { ...big, material: additiveMaterial( null, { emissive: 0.5 } ), shade: { node: brightZeroAlpha } } ), { layer: 'core', baseBurst: 1 } );
 		this.premult = this.addSystem( burstSystem( { ...big, material: premultMaterial( null, { emissive: 0.5 } ),
 			shade: { ramp: [ [ 0, 0xff7a2a ], [ 1, 0xc0401a ] ], erode: { from: 0, to: 1, edge: 0.08, edgeColor: 0xffd27a, edgeHdr: 3, scale: 4 } } } ), { layer: 'core', baseBurst: 1 } );
 
@@ -72,7 +76,7 @@ class CapsShade extends VFXInstance {
 	start() {
 
 		const c = CAPS_CELLS.e1;
-		for ( const [ e, p ] of [ [ this.ramp, c.ramp ], [ this.ring, c.ring ], [ this.erode, c.erode ], [ this.node, c.node ], [ this.premult, c.premult ], [ this.fade, c.fade ] ] ) {
+		for ( const [ e, p ] of [ [ this.ramp, c.ramp ], [ this.ring, c.ring ], [ this.erode, c.erode ], [ this.node, c.node ], [ this.premult, c.premult ], [ this.fade, c.fade ], [ this.ghost, c.ghost ] ] ) {
 
 			e.ps.emitter.position.copy( p );
 			this.fire( e );
@@ -444,7 +448,7 @@ export const CAPS = {
 
 				const c = CAPS_CELLS.e1, half = c.size / 2, c3 = CAPS_CELLS.e3;
 				return {
-					e1: { ramp: project( c.ramp, half ), ring: project( c.ring, half ), erode: project( c.erode, half ), node: project( c.node, 0.55 ), premult: project( c.premult, half ), fade: project( c.fade, half ) },
+					e1: { ramp: project( c.ramp, half ), ring: project( c.ring, half ), erode: project( c.erode, half ), node: project( c.node, 0.55 ), premult: project( c.premult, half ), fade: project( c.fade, half ), ghost: project( c.ghost, half ) },
 					e3: { wave: project( c3.wave, c3.waveSize / 2 ), haze: project( c3.haze, c3.hazeSize[ 1 ] / 2 ) },
 					e4: { a: project( CAPS_CELLS.e4.a, CAPS_CELLS.e4.box / 2 ), b: project( CAPS_CELLS.e4.b, CAPS_CELLS.e4.box / 2 ) },
 					e7: projectGround( CAPS_CELLS.e7.at, CAPS_CELLS.e7.size / 2 )

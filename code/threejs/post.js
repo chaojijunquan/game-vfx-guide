@@ -22,7 +22,9 @@ import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending } from 't
 import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, screenUV, screenSize, uniform } from 'three/tsl';
 import { bloom as bloomNodeFn } from 'three/addons/tsl/display/BloomNode.js';
 import { distortionMrtOf, DISTORTION_MAX, distortionGain } from './distortion.js';
-import { DIM_MAX, DimRamp } from './director-core.js';
+import { DIM_MAX, isDimReader, markCanvasRender } from './director-core.js';
+
+export { markCanvasRender };
 
 export const BLOOM_MIN_THRESHOLD = 0.6;
 /** bloom 输入预夹上限（emissive 每通道先 min 到这个值再进 bloom）：HDR 40 的核心不会炸出比 HDR 9 大得多的辉光。出处 G6 §4.3。 */
@@ -112,21 +114,11 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 	}
 
 	let maskNode = opts.vfxMask ? scenePass.getTextureNode( 'vfxMask' ).r.min( 1 ) : float( 0 );
-	// 场景压暗（E9）：每条管线私有一个 DimRamp。setSceneDim 只改目标（夹到 0..DIM_MAX，负值不能提亮），显示值在每次 render()
-	// 里按时钟限速逼近目标（复核 1：任何写入口都不能一帧跳变）。时钟缺省墙钟；Director.usePipeline 换成它的时钟（步进时是模拟时间）。
+	// 场景压暗（E9）：管线自己不存暗度。「显示中的压暗值」全局一份，由 Director 持有并限速；Director.usePipeline 经 _bindDim 把读值函数交进来，
+	// 每次 render() 读一次写进 uniform（夹到 0..DIM_MAX）。没绑 Director 的管线不压暗。切换、切回任何管线都显示同一个值。
 	// 只作用在场景上：特效像素（vfxMask）保持原样，辉光加在压暗之后；没开 vfxMask 时整屏压暗
 	const dimU = uniform( 0 );
-	const dimRamp = new DimRamp();
-	const wallClock = () => ( typeof performance !== 'undefined' ? performance.now() : Date.now() );
-	let dimClock = null;
-	const stepDim = () => {
-
-		const c = dimClock ? dimClock() : wallClock();
-		if ( Array.isArray( c ) ) dimRamp.step( c[ 0 ], c[ 1 ] );
-		else dimRamp.step( c, dimClock ? 'clock' : 'wall' );
-		dimU.value = dimRamp.value;
-
-	};
+	let dimRead = null;
 	const keep = float( 1 ).sub( dimU.clamp( 0, DIM_MAX ).mul( float( 1 ).sub( maskNode ) ) );
 	finalColor = bloomNode ? vec4( color.rgb.mul( keep ).add( bloomNode.rgb ), 1 ) : vec4( color.rgb.mul( keep ), color.a );
 	if ( bloomNode ) maskNode = max( maskNode, step( BLOOM_MASK_LUM, luminance( bloomNode.rgb ) ) );
@@ -140,42 +132,23 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 		mrt: hasMrt, // director.usePipeline(pipe) 据此决定特效材质要不要挂 MRT
 		distortion: !! opts.distortion, // 有扰动通道时 Director 才画扰动网格
 		options: Object.freeze( { ...opts, bloom: bloomOpts } ),
-		/** 当前显示的压暗量（只读）。 */
+		/** 上一次 render() 用的压暗量（只读；值来自绑定的 Director）。 */
 		get sceneDim() {
 
-			return dimRamp.value;
+			return dimU.value;
 
 		},
-		/** 压暗目标（只读）。 */
-		get sceneDimTarget() {
+		/** 内部：Director.usePipeline 专用，交进读压暗显示值的函数（管线没有写暗度的入口）。只认 DimRamp 发的读值函数，别的（含 null）抛错。 */
+		_bindDim( fn ) {
 
-			return dimRamp.target;
-
-		},
-		/** 设压暗目标（夹到 0..DIM_MAX）；显示值在 render() 里按限速逼近。Director.beforeRender 每帧写它的显示值。 */
-		setSceneDim( v ) {
-
-			dimRamp.setTarget( v );
-
-		},
-		/** 换限速时钟：fn() → 毫秒，或 [毫秒, 来源]；null = 墙钟。 */
-		useDimClock( fn ) {
-
-			dimClock = typeof fn === 'function' ? fn : null;
-
-		},
-		/** 还没渲过任何一帧时接手一个显示值（换管线时接着显示旧管线的值）；渲过之后无效，返回是否生效。 */
-		adoptSceneDim( v ) {
-
-			const ok = dimRamp.adopt( v );
-			dimU.value = dimRamp.value;
-			return ok;
+			if ( ! isDimReader( fn ) ) throw new TypeError( '_bindDim 只接受 Director 的压暗读值函数（DimRamp.issueReader 发的）' );
+			dimRead = fn;
 
 		},
 		render: () => {
 
-			stepDim();
-			pipeline.render();
+			dimU.value = dimRead ? Math.min( DIM_MAX, Math.max( 0, Number( dimRead() ) || 0 ) ) : 0;
+			return pipeline.render();
 
 		},
 		dispose: () => {
@@ -186,6 +159,16 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 
 		}
 	};
+
+}
+
+/**
+ * 接法 a 的直绘画布场景 pass：渲染入口用宿主钩子 markCanvasRender 标明「这次画到画布」，Director 的 setMainTarget( MAIN_CANVAS )
+ * 先认这个标记（不靠 three 内部字段）。游戏自己的渲染循环也可以直接用 markCanvasRender( renderer, () => renderer.render( scene, camera ) )。
+ */
+export function canvasScenePass( renderer, scene, camera ) {
+
+	return { render: () => markCanvasRender( renderer, () => renderer.render( scene, camera ) ), dispose() {} };
 
 }
 

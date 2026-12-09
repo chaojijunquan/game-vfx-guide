@@ -525,11 +525,23 @@ export class DimGuard {
 }
 
 /**
- * 压暗显示值的唯一调度（P2C-ENG-1 复核 1、2）：目标随便改（夹到 0..max），显示值只在 step(now, base) 里按时钟限速逼近目标，
- * 100 ms 最多变 max × 0.1 / minRamp。now 是毫秒；base 是时钟来源（'wall' 墙钟 / 'director' Director 的压暗时间线 / 'clock' 调用方给的时钟），
- * 第一帧、时钟倒退、换来源的那一帧都不走时间，所以没有哪条路能一帧跳变。
- * adopt(v)：还没走过任何一帧时直接接手一个显示值（换管线时新管线接着显示旧管线的值），走过之后无效。
+ * 压暗显示值的限速器（P2C-ENG-1 第四轮）：全局只有一份，由 Director 持有，各管线渲染时只读 Director 的显示值。
+ * 目标随便改（夹到 0..max），显示值只在 step(now, base, maxDtS) 里按时钟逼近目标，每秒最多变 max / minRamp（100 ms 最多 0.0875）。
+ * now 是毫秒；base 是时钟来源（Director 用它自己的单调时间线 'director'），第一帧、时钟倒退、换来源的那一帧都不走时间。
+ * advanceBy(dtS)：步进 / 取证时按固定步推进（不经时间线，第一步也算时间）。
+ * maxDtS：单次最多按多少秒算（实时游玩时 Director 传 DIM_FRAME_DT_MAX_S，切后台回来那一帧也不会一下变满）。
+ * snap(v)：直接把显示值和目标设成 v —— 只给 Director.resetDim({ immediate: true }) 在步进 / 取证模式下用。
+ * issueReader(onRead)：发一个读值函数给管线（post.js 的 _bindDim 只认这里发的，登记在本模块私有的 WeakSet 里，任意回调会被拒）。
  */
+const DIM_READERS = new WeakSet();
+
+/** 是不是 DimRamp.issueReader 发的读值函数（post.js 绑定前校验）。 */
+export function isDimReader( fn ) {
+
+	return typeof fn === 'function' && DIM_READERS.has( fn );
+
+}
+
 export class DimRamp {
 
 	constructor( { max = DIM_MAX, minRamp = DIM_MIN_RAMP_S } = {} ) {
@@ -545,30 +557,107 @@ export class DimRamp {
 
 	setTarget( v ) {
 
-		this.target = Math.min( this.max, Math.max( 0, Number( v ) || 0 ) );
+		this.target = this._clamp( v );
 
 	}
 
-	adopt( v ) {
+	snap( v ) {
 
-		if ( this._prev !== null ) return false;
-		this.value = Math.min( this.max, Math.max( 0, Number( v ) || 0 ) );
-		return true;
+		this.value = this.target = this._clamp( v );
 
 	}
 
-	step( now, base = 'wall' ) {
+	issueReader( onRead = null ) {
 
-		const dt = this._prev === null || base !== this._base ? 0 : Math.max( 0, now - this._prev ) / 1000;
-		this._prev = now;
-		this._base = base;
-		const k = this.max * dt / this.minRamp;
-		this.value = Math.min( this.max, Math.max( 0, this.value + Math.min( k, Math.max( - k, this.target - this.value ) ) ) );
+		const fn = () => {
+
+			if ( onRead ) onRead();
+			return this.value;
+
+		};
+		DIM_READERS.add( fn );
+		return fn;
+
+	}
+
+	/** 按给定秒数推进（步进 / 取证时每个固定步调一次）：和 step 的时间线无关，第一步也算时间。 */
+	advanceBy( dtS ) {
+
+		const k = this.max * Math.max( 0, dtS ) / this.minRamp;
+		this.value = this._clamp( this.value + Math.min( k, Math.max( - k, this.target - this.value ) ) );
 		return this.value;
 
 	}
 
+	step( now, base = 'wall', maxDtS = Infinity ) {
+
+		const dt = this._prev === null || base !== this._base ? 0 : Math.min( maxDtS, Math.max( 0, now - this._prev ) / 1000 );
+		this._prev = now;
+		this._base = base;
+		const k = this.max * dt / this.minRamp;
+		this.value = this._clamp( this.value + Math.min( k, Math.max( - k, this.target - this.value ) ) );
+		return this.value;
+
+	}
+
+	_clamp( v ) {
+
+		return Math.min( this.max, Math.max( 0, Number( v ) || 0 ) );
+
+	}
+
 }
+
+// ---------------------------------------------------------------------------
+// 主视图画到画布的识别（setMainTarget( MAIN_CANVAS )）
+
+const CANVAS_MARKS = new WeakMap();
+
+/**
+ * 宿主钩子：fn() 里的渲染是「主视图画到画布」（直绘画布的场景 pass 在渲染入口包一层）。可嵌套，抛错也会撤掉标记。返回 fn 的返回值。
+ * Director 判断 MAIN_CANVAS 时先看这个标记（首选），没标时才读 three 的内部字段兜底。
+ */
+export function markCanvasRender( renderer, fn ) {
+
+	CANVAS_MARKS.set( renderer, ( CANVAS_MARKS.get( renderer ) || 0 ) + 1 );
+	try {
+
+		return fn();
+
+	} finally {
+
+		const n = CANVAS_MARKS.get( renderer ) - 1;
+		if ( n > 0 ) CANVAS_MARKS.set( renderer, n );
+		else CANVAS_MARKS.delete( renderer );
+
+	}
+
+}
+
+export function canvasMarked( renderer ) {
+
+	return CANVAS_MARKS.has( renderer );
+
+}
+
+/**
+ * 当前渲染（目标 rt）是不是画到画布。首选宿主钩子（markCanvasRender）；没标时兜底读 three r187 的内部字段：
+ * 画到画布时先画进内部帧缓冲目标（Renderer._getFrameBufferTarget，按画布目标存在 _frameBufferTargets 里），不需要时直接画（rt 为 null 或输出目标）。
+ * 出处：three.webgpu.js r187。升级 three 时复查这几个字段（_frameBufferTargets / _canvasTarget / _outputRenderTarget）；字段对不上时兜底返回 false（不拷深度，不报错），宿主钩子不受影响。
+ */
+export function isCanvasTarget( renderer, rt ) {
+
+	if ( canvasMarked( renderer ) ) return true;
+	if ( ! rt ) return true;
+	const out = renderer._outputRenderTarget || null;
+	if ( out && rt === out ) return true;
+	const fbs = renderer._frameBufferTargets, key = out || renderer._canvasTarget;
+	return !! ( fbs && typeof fbs.get === 'function' && key && fbs.get( key ) === rt );
+
+}
+
+/** 实时游玩时压暗单次最多按 0.1 s 算（出处：每 100 ms <= 0.0875 的护眼口径推出 —— 相邻两帧之间也不超过一个 100 ms 的量；暂定）。 */
+export const DIM_FRAME_DT_MAX_S = 0.1;
 
 // ---------------------------------------------------------------------------
 // E11 沿路径依次出生

@@ -194,6 +194,7 @@ async function main() {
 		peaks: { drawCalls: 0, fireballParticles: 0, impactParticles: 0, brightFireball: 0, brightImpact: 0, concurrent: 0, gpuMs: 0 },
 		sampleClock: new Map(), lastSampleT: null, capture: null
 	};
+	if ( state.paused ) director.setStepMode( true ); // ?paused=1：一开始就是取证口径
 
 	director.on( 'tier', ( { tier, auto, change } ) => {
 
@@ -242,15 +243,26 @@ async function main() {
 
 	}
 
+	/** 暂停那一刻就进步进 / 取证模式（压暗不再按墙钟追目标，第一次步进之前也不动）；继续播放后 tick() 自动回到实时模式。 */
+	function setPaused( v ) {
+
+		state.paused = !! v;
+		if ( state.paused ) director.setStepMode( true );
+
+	}
+
 	/** 跳到模拟时刻 t（重置种子后按固定步重放）并暂停；与 ?t= 首次加载的画面一致。 */
 	function seek( t, seed = director.seed ) {
 
+		// 离屏取证：进步进模式（压暗随模拟时间走）、reset 后压暗立即归零，再按固定步重放 —— 同 seed 同画面，和之前实时播到哪无关
+		director.setStepMode( true );
 		director.reset( seed );
+		director.resetDim( { immediate: true } );
 		demo.reset();
 		hitfeel.reset();
 		director.advance( Math.round( Math.max( 0, t ) / STEP ) );
 		resetPeaks();
-		state.paused = true;
+		setPaused( true );
 		syncControls();
 
 	}
@@ -305,7 +317,7 @@ async function main() {
 	$( 'replay' ).addEventListener( 'click', () => restart() );
 	$( 'pause' ).addEventListener( 'click', () => {
 
-		state.paused = ! state.paused;
+		setPaused( ! state.paused );
 		syncControls();
 
 	} );
@@ -324,7 +336,7 @@ async function main() {
 		if ( map[ e.code ] ) setTier( map[ e.code ] );
 		else if ( e.code === 'Space' ) {
 
-			state.paused = ! state.paused;
+			setPaused( ! state.paused );
 			syncControls();
 			e.preventDefault();
 
@@ -670,13 +682,13 @@ async function main() {
 		lockCamera,
 		pause() {
 
-			state.paused = true;
+			setPaused( true );
 			syncControls();
 
 		},
 		resume() {
 
-			state.paused = false;
+			setPaused( false );
 			syncControls();
 
 		},
@@ -711,7 +723,7 @@ async function main() {
 		setTier,
 		setPaused: ( v ) => {
 
-			state.paused = !! v;
+			setPaused( v );
 			syncControls();
 
 		},
