@@ -3,14 +3,16 @@
 //
 // URL 开关（设计书 §3.5）：
 //   forceWebGL=1（别名 backend=webgl）· fx=D1…D8 · t=<秒> · seed=<整数> · tier=low|med|high|auto · reduced=flash,motion
-//   hitfeel=off · bg=dark|noon · meter=off|on|full|overdraw · hud=0 · paused=1
+//   hitfeel=off · bg=dark|noon|scene · cam=action|wuxia|far|iso|fps|shoulder|side|top · melee=1 · crowd=<n>
+//   meter=off|on|full|overdraw · hud=0 · paused=1
 // 确定性：固定 1/60 步长；?t= 时重置种子后按固定步重放到 t（不看墙钟）；tier=auto 且给了 t 时锁定 high（调速器看墙钟，会破坏复现）。
 import * as THREE from 'three/webgpu';
 import { VFXDirector } from '../../code/threejs/director.js';
 import { buildPipeline } from '../../code/threejs/post.js';
 import { VfxMeter, analyzeFrame, LAB_CONSTANTS } from '../../code/threejs/meters.js';
 import { radialTexture, puffTexture, starTexture, textureKB } from '../../code/threejs/textures.js';
-import { createStage } from './stage.js';
+import { createStage, applyCamera, cameraInfo } from './stage.js';
+import { RingGeometry, MeshStandardNodeMaterial, DoubleSide } from 'three/webgpu';
 import { Hud } from './hud.js';
 import { HitFeelDemo } from './hitfeel-demo.js';
 import { DEMOS } from './demos/index.js';
@@ -32,7 +34,10 @@ const P = {
 	reducedFlash: reducedParam ? reducedParam.has( 'flash' ) : prefersReduced,
 	reducedMotion: reducedParam ? reducedParam.has( 'motion' ) : prefersReduced,
 	hitfeel: qs.get( 'hitfeel' ) !== 'off',
-	bg: pick( 'bg', [ 'dark', 'noon' ], 'dark' ),
+	bg: pick( 'bg', [ 'dark', 'noon', 'scene' ], 'dark' ),
+	cam: pick( 'cam', [ 'action', 'wuxia', 'far', 'iso', 'fps', 'shoulder', 'side', 'top' ], null ),
+	melee: qs.get( 'melee' ) === '1',
+	crowd: qs.has( 'crowd' ) ? Math.max( 0, parseInt( qs.get( 'crowd' ), 10 ) || 0 ) : 0,
 	meter: pick( 'meter', [ 'off', 'on', 'full', 'overdraw' ], 'on' ),
 	hud: qs.get( 'hud' ) !== '0',
 	paused: qs.get( 'paused' ) === '1'
@@ -40,6 +45,50 @@ const P = {
 
 const $ = ( id ) => document.getElementById( id );
 const notes = [];
+
+/** n 个目标沿施法方向的侧向错开 2.5 m，触发依次晚 0.2 s。原点一起平移，施法距离不变。 */
+function crowdSlots( stage, n ) {
+
+	const a = stage.attackerPos, t = stage.targetPos;
+	const dx = t.x - a.x, dz = t.z - a.z;
+	const len = Math.hypot( dx, dz ) || 1;
+	const rx = dz / len, rz = - dx / len;
+	const mid = ( n - 1 ) / 2;
+	const slots = [];
+	for ( let i = 0; i < n; i ++ ) {
+
+		const o = ( i - mid ) * 2.5;
+		const shift = new THREE.Vector3( rx * o, 0, rz * o );
+		slots.push( {
+			origin: stage.casterHand.clone().add( shift ),
+			target: stage.targetPoint.clone().add( shift ),
+			ground: new THREE.Vector3( t.x + shift.x, 0.03, t.z + shift.z ),
+			delay: i * 0.2
+		} );
+
+	}
+
+	return slots;
+
+}
+
+function warnRing( ground ) {
+
+	// 普通网格，不进特效引擎。用和舞台一样的 Standard 节点材质，避免基础材质在场景 MRT 里丢输出。
+	const mesh = new THREE.Mesh(
+		new RingGeometry( 2.72, 3, 64 ),
+		new MeshStandardNodeMaterial( {
+			color: 0xff2a2a, emissive: 0xff2a2a, emissiveIntensity: 0.45,
+			roughness: 1, metalness: 0, transparent: true, opacity: 0.5,
+			side: DoubleSide, depthWrite: false
+		} )
+	);
+	mesh.rotation.x = - Math.PI / 2;
+	mesh.position.copy( ground );
+	mesh.name = 'warn-ring';
+	return mesh;
+
+}
 
 function fnvBytes( bytes ) {
 
@@ -91,10 +140,20 @@ async function main() {
 	$( 'view' ).appendChild( renderer.domElement );
 	await renderer.init();
 
-	const stage = createStage( { bg: P.bg, aspect: W / H } );
+	const stage = createStage( { bg: P.bg, aspect: W / H, melee: P.melee } );
+	if ( P.cam ) {
+
+		applyCamera( stage, P.cam );
+		stage.cameraBase.position.copy( stage.camera.position );
+		stage.cameraBase.quaternion.copy( stage.camera.quaternion );
+
+	}
+
 	const { scene, camera } = stage;
 	const director = new VFXDirector( renderer, scene, camera, { tier: startTier, seed: P.seed, reducedFlash: P.reducedFlash, reducedMotion: P.reducedMotion } );
-	const demo = demoUsed.setup( { director, stage } );
+	const slots = P.crowd >= 2 ? crowdSlots( stage, P.crowd ) : null;
+	if ( slots ) scene.add( warnRing( slots[ Math.floor( ( slots.length - 1 ) / 2 ) ].ground ) );
+	const demo = demoUsed.setup( { director, stage, slots } );
 	const hitfeel = new HitFeelDemo( { enabled: P.hitfeel } );
 	director.on( 'hit', ( e ) => hitfeel.onHit( e ) );
 	director.onStep( demo.hook );
@@ -121,7 +180,7 @@ async function main() {
 	}
 
 	const state = {
-		paused: P.paused, drawCalls: null, cpuMs: null, gpuMs: null, tierReason: '',
+		paused: P.paused, stepping: false, drawCalls: null, cpuMs: null, gpuMs: null, tierReason: '',
 		peaks: { drawCalls: 0, fireballParticles: 0, impactParticles: 0, brightFireball: 0, brightImpact: 0, concurrent: 0, gpuMs: 0 },
 		sampleClock: new Map(), lastSampleT: null, capture: null
 	};
@@ -427,10 +486,17 @@ async function main() {
 	renderer.setAnimationLoop( () => {
 
 		const now = performance.now();
+		// step() 自己渲那一帧。这里让开，避免和它抢同一次管线渲染。
+		if ( state.stepping ) {
+
+			last = now;
+			return;
+
+		}
 		const dtMs = now - last;
 		last = now;
 		if ( dtMs > 0 && dtMs < 250 ) cpuEma = cpuEma === null ? dtMs : cpuEma + 0.1 * ( dtMs - cpuEma );
-		if ( ! state.paused ) director.tick( dtMs / 1000 );
+		if ( ! state.paused && ! state.stepping ) director.tick( dtMs / 1000 );
 		hitfeel.apply( camera, stage.cameraBase );
 		director.beforeRender();
 		pipe.render();
@@ -526,7 +592,48 @@ async function main() {
 
 	} );
 
+	async function stepFrames( n = 1 ) {
+
+		const count = Math.max( 0, Math.floor( Number( n ) ) );
+		state.stepping = true;
+		try {
+
+			for ( let i = 0; i < count; i ++ ) director.step();
+			hitfeel.apply( camera, stage.cameraBase );
+			director.beforeRender();
+			const drawn = pipe.render();
+			if ( drawn && typeof drawn.then === 'function' ) await drawn;
+			if ( typeof director._waitGpu === 'function' ) await director._waitGpu();
+
+		} finally {
+
+			state.stepping = false;
+
+		}
+
+		return { frame: director.steps, t: director.time };
+
+	}
+
 	// ---- 自动化接口（只读为主；不弹 alert / confirm / prompt）----
+	window.__vfx = {
+		camInfo: () => cameraInfo( stage ),
+		pause() {
+
+			state.paused = true;
+			syncControls();
+
+		},
+		resume() {
+
+			state.paused = false;
+			syncControls();
+
+		},
+		step: ( n = 1 ) => stepFrames( n ),
+		hitTime: demo.hitTime ?? null,
+		endTime: demo.endTime ?? demoUsed.cycle
+	};
 	window.__lab = {
 		ready: true,
 		readyAt: performance.now(), // lab_check 量「预热后首播最长帧」用

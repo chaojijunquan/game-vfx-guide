@@ -7,7 +7,8 @@
 - 引擎真源 `code/threejs/`：`director.js`（Director / VFXHandle / VFXInstance）、`director-core.js`（池、闪光限流、全屏弱提亮守卫的纯逻辑，可在 Node 里测）、`rng.js`、`governor.js`、`meters.js`、`post.js`、`envelope.js`（分层时间曲线与色标渐变，纯函数）、`fx-nodes.js`（TSL 材质片段）、`textures.js`（程序贴图）、`recipes/`（K01 C01 C02 C12 M15）。
 - 镜像 `skills/game-vfx-add/examples/threejs/`：`python source-notes/sync_examples.py`（`--check` 只校验）。
 - 实验室 `demo/vfx-lab.html` + `demo/engine/`（`lab.js`、`hud.js`、`stage.js`、`hitfeel-demo.js`、`demos/`）。
-- 测试：`tests/engine/*.test.mjs`（Node 单测）；`tests/browser/lab_check.py`（Playwright 无头：实验室六项 + 预热后首播 + 引擎接入检查）；`tests/browser/engine_check.py` + `game.html`（不依赖实验室的最小「游戏」页，三种接法 × 两种后端、泄漏浸泡、确定性、句柄、尺度、跟随等）；`_harness.py`（起停服务器与浏览器、退出码约定）。
+- 测试：`tests/engine/*.test.mjs`（Node 单测）；`tests/browser/lab_check.py`（Playwright 无头：实验室六项 + 预热后首播 + 引擎接入检查 + 场景地面、八个机位、`step(120)` 截图、`crowd=3`）；`tests/browser/engine_check.py` + `game.html`（不依赖实验室的最小「游戏」页，三种接法 × 两种后端、泄漏浸泡、确定性、句柄、尺度、跟随等）；`_harness.py`（起停服务器与浏览器、退出码约定）。
+- 取证：`tests/browser/contact_sheet.py`（接触表，截图只写系统临时目录）、`tests/browser/_metrics.py`（帧读数，纯 Python + PIL）、`tests/browser/test_frame_steps.py` 与 `test_metrics.py`（不启浏览器）。
 
 ## 2 与设计书的偏差
 
@@ -102,7 +103,19 @@
 - 次级运动：K01 系统选项 `turbulence`（湍流，已固定 seed 并在出场时复位）、`drag`（阻尼）、`spin`（自转）；C12 另有 `fireBillowBurst`（爆炸火团）。
 - 序列帧：K01 选项 `tiles: [列, 行]`、`blendTiles`、`startTile`（数或 `[min, max]`）、`frameOverLife: [起始帧, 结束帧]`，原样转发给 quarks 的 `uTileCount` / `vTileCount` / `blendTiles` / `startTileIndex` / `FrameOverLife`。
 - 读数：`director.footprint(id)` 按实例结构实读 `{ emitters, meshes, batches, drawCalls }`（预算 JSON 的 `emitters` / `draw_calls` 用它）。
-- 示范清单：`demo/engine/demos/index.js`，D2–D8 已占位（禁用）。新示范导出 `{ id, name, covers, style, recipes, cycle, effectIds, setup({ director, stage }) → { hook, reset, hitTime } }`。
+- 示范清单：`demo/engine/demos/index.js`，D2–D8 已占位（禁用）。新示范导出 `{ id, name, covers, style, recipes, cycle, effectIds, setup({ director, stage, slots }) → { hook, reset, hitTime, endTime } }`。`slots` 是 `{ origin, target, delay }` 数组时按各自延迟循环施放。D1 另有可选 `spawnAt({ origin, target })`，立刻放一发；延迟由 slots 管，不进引擎。
+- 实验室 URL（在原有开关之外）：
+
+  | 参数 | 作用 |
+  |---|---|
+  | `bg` | `dark` / `noon` / `scene`。`scene` 是 20 m 游戏地面（石板、两个胶囊、目标后方两个箱体） |
+  | `cam` | `action` / `wuxia` / `far` / `iso` / `fps` / `shoulder` / `side` / `top`。不传则保持原机位（`(0, 2.3, 8.6)` 看向 `(0, 1.15, 0)`，FOV 40） |
+  | `melee` | `1` 时把攻击者与目标沿连线拉到相距 2.5 m，手与目标点保持原来的世界偏移 |
+  | `crowd` | 同屏 n 份当前示范，横向错开 2.5 m，触发依次晚 0.2 s。其中一个目标脚下有半径 3 m、不透明度 0.5 的红色预警圈（普通网格） |
+  | `paused` | `1` 时预热后停在 t = 0，不自动播放 |
+
+- `window.__vfx`：`camInfo()` → `{ preset, fov, distance, pitchDeg, position, target }`；`pause()` / `resume()`；`step(n = 1)` 走 n 个 1/60 步、渲一帧并等 GPU，返回 `{ frame, t }`；只读 `hitTime` / `endTime`。原有 `window.__lab`（含 `seek`）不动。
+- 接触表：`python tests/browser/contact_sheet.py --demo d1 [--seed 1] [--bg dark|scene|noon] [--cam action] [--out 目录] [--matrix] [--self-check]`。`--matrix` 是 seed {1, 2} × 背景 {dark, scene}，机位缺省 `action`。默认写到系统临时目录 `vfx-sheets/<demo>/<时间戳>/`。`--out` 落在仓库内则退出码 2。每组产物：`sheet.png`（5×4，格 320×180，左上角 `#步号 毫秒`）、`detail.png`（同一裁切框放大）、`peak.png` 与 `peak_128.png`、`strip.png`（冲击窗 8 帧）、`side.png`、`top.png`、`crowd.png`（峰值步附近 4 帧：前 1、峰值、后 2）、`baseline.png`、`manifest.json`，以及 `frames/00.png`–`19.png`。
 
 ### 4.2 配方作者：怎么写才算支持缩放与跟随
 
@@ -157,6 +170,7 @@
   - C02 投射物只给 `follow`、不给 `from` 时，`start` 抛 TypeError。
   - 预热门禁是在 GPU 缓存已热的浏览器里测的，真冷启动退步时可能抓不到。
   - §6 示例用的 `THREE.Clock` 有弃用警告。
+- 近白读数（三通道 ≥ 242）和特效像素差（任一通道 > 24）暂放在取证脚本 `tests/browser/_metrics.py`，本步只出读数、不设红线。之后并入 `vfx_probe.py` 和 `meters.js`。阈值注释「暂定，首批特效出图后校准」。
 
 ## 6 在自己的游戏里接入（最小示例）
 

@@ -169,6 +169,47 @@ def contact_sheet(lab: "Lab", extra_qs: str, shots: Path, frames: int = 12, t0: 
 
 RAF_INIT = "window.__rafTimes = []; (function f(t) { window.__rafTimes.push(performance.now()); requestAnimationFrame(f); })();"
 
+# 机位断言：距离 / 俯角按舞台脚点算，允许 1%。视线须朝向注视点（点积）。
+JS_CAM_DOT = """() => {
+  const info = __vfx.camInfo();
+  const c = __lab.director.camera;
+  c.updateMatrixWorld(true);
+  const e = c.matrixWorld.elements;
+  const fx = -e[8], fy = -e[9], fz = -e[10];
+  const dx = info.target[0] - info.position[0], dy = info.target[1] - info.position[1], dz = info.target[2] - info.position[2];
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return { info, dot: (fx * dx + fy * dy + fz * dz) / len };
+}"""
+
+_CAM_ORDER = ("action", "wuxia", "far", "iso", "fps", "shoulder", "side", "top")
+
+
+def _expected_cams() -> dict:
+    """dark 舞台脚点：攻击者 (-4.3, 0, 0.2)，目标 (4.3, 0, 0)，胸口在目标上方 1 m。"""
+    ax, az, tx, tz = -4.3, 0.2, 4.3, 0.0
+    fdx, fdz = tx - ax, tz - az
+    fl = math.hypot(fdx, fdz)
+    fx, fz = fdx / fl, fdz / fl
+    rx, rz = fz, -fx
+
+    def dist_pitch(px, py, pz, lx, ly, lz):
+        dx, dy, dz = lx - px, ly - py, lz - pz
+        horiz = math.hypot(dx, dz)
+        return math.hypot(horiz, dy), math.degrees(math.atan2(-dy, horiz))
+
+    fps_d, fps_p = dist_pitch(ax, 1.6, az, tx, 1.0, 0.0)
+    sh_d, sh_p = dist_pitch(ax + rx * 0.5 - fx * 1.5, 1.7, az + rz * 0.5 - fz * 1.5, tx, 1.0, 0.0)
+    return {
+        "action": {"fov": 45, "distance": 7.5, "pitch": 20},
+        "wuxia": {"fov": 45, "distance": 8.5, "pitch": 17},
+        "far": {"fov": 40, "distance": 22, "pitch": 30},
+        "iso": {"fov": 35, "distance": 14, "pitch": 50},
+        "fps": {"fov": 80, "distance": fps_d, "pitch": fps_p},
+        "shoulder": {"fov": 60, "distance": sh_d, "pitch": sh_p},
+        "side": {"fov": 45, "distance": 8.0, "pitch": 0.0},
+        "top": {"fov": 45, "distance": 12.0, "pitch": 90.0},
+    }
+
 
 def run(args) -> dict:
     """浏览器、服务器起不来时 browser_session 抛 EnvError（退出码 2）；之后的任何异常都记成失败项（退出码 1）。"""
@@ -291,6 +332,71 @@ def run(args) -> dict:
             results.append(check("6-hitfeel-off", ok, method, off=off, on=on))
         if primary:
             guarded("6-hitfeel-off", hitfeel)
+
+        # 8 场景地面、机位、步进、混战。原有断言不改。
+        if primary:
+            cams = _expected_cams()
+
+            def scene_ground():
+                import io
+                from PIL import Image
+                from _metrics import foreground_ground_lum
+                lab.open("fx=D1&bg=scene&paused=1&hud=0&meter=off&tier=high" + fq(primary))
+                raw = page.locator("#view canvas").screenshot()
+                (shots / "scene-baseline.png").write_bytes(raw)
+                im = Image.open(io.BytesIO(raw)).convert("RGB")
+                lum = foreground_ground_lum(im)
+                errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
+                out["scene_ground_rel_lum"] = round(lum, 4)
+                results.append(check("8-scene-ground", 0.06 <= lum <= 0.12 and not errs, method,
+                                      meanRelLum=round(lum, 4), size=list(im.size), console=errs))
+            guarded("8-scene-ground", scene_ground)
+
+            for name in _CAM_ORDER:
+                def one_cam(name=name):
+                    lab.open(f"fx=D1&bg=dark&paused=1&hud=0&meter=off&tier=high&cam={name}" + fq(primary))
+                    got = page.evaluate(JS_CAM_DOT)
+                    info, exp = got["info"], cams[name]
+                    dist_ok = abs(info["distance"] - exp["distance"]) <= 0.01 * exp["distance"]
+                    pitch_ok = abs(info["pitchDeg"] - exp["pitch"]) <= max(0.05, 0.01 * abs(exp["pitch"]))
+                    fov_ok = abs(info["fov"] - exp["fov"]) <= 0.01
+                    errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
+                    ok = dist_ok and pitch_ok and fov_ok and info.get("preset") == name and got["dot"] >= 0.999 and not errs
+                    results.append(check(
+                        f"8-cam-{name}", ok, method, expected=exp,
+                        distance=info["distance"], pitchDeg=info["pitchDeg"], fov=info["fov"],
+                        preset=info.get("preset"), dot=round(got["dot"], 6), console=errs,
+                    ))
+                guarded(f"8-cam-{name}", one_cam)
+
+            def step_det():
+                import io
+                from PIL import Image
+                qs = "fx=D1&seed=7&paused=1&hud=0" + fq(primary)
+
+                def grab():
+                    lab.open(qs)
+                    page.evaluate("async () => await __vfx.step(120)")
+                    im = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
+                    errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
+                    return im.size, im.tobytes(), errs
+
+                a, b = grab(), grab()
+                ok = a[0] == b[0] and a[1] == b[1] and not a[2] and not b[2]
+                results.append(check("8-step-determinism", ok, method, size=list(a[0]), console=a[2] + b[2]))
+            guarded("8-step-determinism", step_det)
+
+            def crowd():
+                lab.open("fx=D1&crowd=3&paused=1&hud=0&meter=off&tier=high&seed=1" + fq(primary))
+                info = page.evaluate("""async () => {
+                  const n = Math.round(__vfx.hitTime * 60);
+                  const r = await __vfx.step(n);
+                  return { n: n, frame: r.frame, t: r.t, active: __lab.stats().activeInstances, hitTime: __vfx.hitTime };
+                }""")
+                errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
+                ok = info["active"] >= 3 and info["frame"] == info["n"] and not errs
+                results.append(check("8-crowd", ok, method, console=errs, **info))
+            guarded("8-crowd", crowd)
 
         # D1 接触表（不是检查项，只导出图给人看）
         if primary and not args.no_sheet:

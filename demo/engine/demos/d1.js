@@ -18,14 +18,30 @@ export const D1 = {
 	cycle: 3.6, // 每 3.6 s 放一发（确定性：按模拟时间排程）
 	effectIds: { fireball: [ 'fireball' ], impact: [ 'impact', 'scorch', 'embers' ] },
 
-	setup( { director, stage } ) {
+	setup( { director, stage, slots = null } ) {
 
 		director.register( projectileDef( { id: 'fireball', impact: 'impact' } ) );
 		director.register( impactDef() );
 		director.register( scorchDef() );
 		director.register( embersDef() );
+		const cast = ( d, from, to ) => d.spawn( 'fireball', { from, to, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
 		let nextAt = 0;
-		const hook = ( h, d ) => {
+		let next = slots ? slots.map( ( s ) => s.delay ) : null;
+		// 不传 slots 时与原来逐字同一条路径（确定性哈希不能变）
+		const hook = slots ? ( h, d ) => {
+
+			for ( let i = 0; i < slots.length; i ++ ) {
+
+				if ( d.time + 1e-9 >= next[ i ] ) {
+
+					cast( d, slots[ i ].origin, slots[ i ].target );
+					next[ i ] += D1.cycle;
+
+				}
+
+			}
+
+		} : ( h, d ) => {
 
 			if ( d.time + 1e-9 >= nextAt ) {
 
@@ -36,15 +52,24 @@ export const D1 = {
 
 		};
 
+		const hitTime = 0.7 + stage.casterHand.distanceTo( stage.targetPoint ) / 18;
 		return {
 			hook,
 			reset() {
 
 				nextAt = 0;
+				if ( slots ) next = slots.map( ( s ) => s.delay );
 
 			},
 			// 本次飞行的命中时刻（秒，相对本轮开始），预算 JSON 的 start_ms 用
-			hitTime: 0.7 + stage.casterHand.distanceTo( stage.targetPoint ) / 18
+			hitTime,
+			// 焦痕是最长的一层（命中后 2.6 s）。接触表的 Te 用这个，不拿循环周期当结束
+			endTime: hitTime + 2.6,
+			spawnAt( { origin, target } ) {
+
+				director.spawn( 'fireball', { from: origin, to: target, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
+
+			}
 		};
 
 	}
