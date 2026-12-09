@@ -8,7 +8,9 @@
 //     emissive 倍率记在 material.userData.vfxEmissive，批重建后 Director 据此重挂 MRT。
 //   - 颜色按 sRGB 显示值写（quarks 的 webgl-compatible 色彩模式会在 GPU 上解码成线性）。
 //   - 次级运动：options 里给 turbulence（湍流）/ drag（阻尼：数 = 寿命末的速度倍率，或折线 [[t, 倍率], …]）/ spin（自转），或直接传 behaviors。
-//     damp（真阻尼，1/s：速度向量按指数衰减，拉伸火花慢下来条纹跟着变短）。尺寸曲线 size：curve(a, b, c, d)（一条贝塞尔）或 curveKeys([[t, v], …])（折线）。
+//     damp（真阻尼，1/s：速度向量按指数衰减，拉伸火花慢下来条纹跟着变短）。
+//   - 拉伸面片（renderMode: RenderMode.StretchedBillBoard）：长 = 宽 × (速度 × speedFactor + lengthFactor)。lengthFactor 默认 0
+//     （停下来就缩没了，火花要的就是这个）；烟丝这类慢下来还要留着的给 lengthFactor（= 静止时的长宽比）。尺寸曲线 size：curve(a, b, c, d)（一条贝塞尔）或 curveKeys([[t, v], …])（折线）。
 //   - 序列帧（sprite sheet）：tiles: [列, 行]、blendTiles（相邻帧插值）、startTile（起始帧，数或 [min, max]）、
 //     frameOverLife: [起始帧, 结束帧]（随寿命线性播放）。quarks 的 uTileCount / vTileCount / blendTiles / startTileIndex 原样转发。
 //   - 尺度：配方按 1 m 世界写；VFXDirector 在 spawn 时按实例 scale 缩放发射器、起始速度、ApplyForce 与 TurbulenceField。
@@ -266,7 +268,13 @@ function baseParams( o ) {
 		softNearFade: 0,
 		softFarFade: o.softFar ?? 0.5
 	};
-	if ( p.renderMode === RenderMode.StretchedBillBoard ) p.speedFactor = o.speedFactor ?? 0.02;
+	if ( p.renderMode === RenderMode.StretchedBillBoard ) {
+
+		p.speedFactor = o.speedFactor ?? 0.02;
+		if ( o.lengthFactor !== undefined ) p.rendererEmitterSettings = { lengthFactor: o.lengthFactor };
+
+	}
+
 	if ( o.tiles ) {
 
 		p.uTileCount = o.tiles[ 0 ];

@@ -24,7 +24,7 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   python tests/browser/lab_check.py --shots <目录>        # 截图目录（默认系统临时目录，不进仓）
   python tests/browser/lab_check.py --strict              # 有 skip 也算失败
   python tests/browser/lab_check.py --only-sheet          # 只导出 D1 接触表（美术迭代用）
-  python tests/browser/lab_check.py --budget-out <文件>   # 另把 high 档实测预算 JSON 写出来
+  python tests/browser/lab_check.py --budget-out <文件>   # 另把 high 档实测预算 JSON 写出来（附 med / low 档读数、overdraw 层数实测）
 
 另外导出 D1 接触表 d1-contact-sheet.png（生命周期内按模拟时间均匀取 12 帧，3 列 × 4 行，宽 1278），存截图目录。
 
@@ -75,6 +75,122 @@ JS_WAIT_SIM = """async (simT) => {
     alarms: p.alarms, alarmReasons: p.alarmReasons, meterSamples: p.samples, peakDrawCalls: p.peaks.drawCalls,
     peakParticles: s.peakParticles, gpuPeakMs: p.peaks.gpuMs };
 }"""
+
+# D1 预算导出用（--budget-out）：透明叠层的「包围盒上界估计」。不是预算口径，不写进 overdraw_layers，也不拿来对上限 ——
+# 预算的 overdraw 口径是「特效覆盖区域内逐像素层数的 p95，rasterized 计数，不取单像素最大值」（source-notes/skill-content-plan.md §5.1），
+# 要用 lab 的 GPU 诊断模式（?meter=overdraw，同文件 §3.4）量；那个读数还没实现（并入 ENG-2），所以 overdraw_layers 留空、预算脚本记「未测」。
+# 这里在 CPU 上按几何估一个上界：每个看得见的网格、每个有粒子的系统各算一层；把这一层所有面片的屏幕包围盒涂到 96×54 的格子上
+# （一层在一个格子里只算一次），一个格子叠了几层就是几。按固定步重放（__lab.seek），每 2 步量一次，取整段里最大的那个格子。
+# 比预算口径严在三处：按包围盒占位（面片里透明度是 0 的地方、球和泪滴的包围盒四角都算）；取的是最大的格子，不是 p95；
+# 一格约 13×13 像素，格子里只要沾到就算一层。顶点着色里的位移不计；扭曲网格不计。
+JS_OVERDRAW = """async (o) => {
+  const d = __lab.director, cam = d.camera, V3 = cam.position.constructor, M4 = cam.matrixWorld.constructor;
+  const GW = 96, GH = 54, vp = new M4(), v = new V3(), right = new V3(), up = new V3();
+  const GROUP = { fireball: 'D1-fireball', impact: 'D1-impact', scorch: 'D1-impact', embers: 'D1-impact' };
+  const peak = { 'D1-fireball': 0, 'D1-impact': 0, scene: 0 }, at = { 'D1-fireball': 0, 'D1-impact': 0, scene: 0 };
+  const proj = (x, y, z, box) => { const e = vp.elements, w = e[3] * x + e[7] * y + e[11] * z + e[15]; if (w <= 1e-6) return false;
+    const sx = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w * 0.5 + 0.5) * GW, sy = (0.5 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w * 0.5) * GH;
+    if (sx < box[0]) box[0] = sx; if (sx > box[2]) box[2] = sx; if (sy < box[1]) box[1] = sy; if (sy > box[3]) box[3] = sy; return true; };
+  const stamp = (mask, box) => { if (!(box[2] > box[0]) && !(box[3] > box[1])) return;
+    const x0 = Math.max(0, Math.floor(box[0])), x1 = Math.min(GW - 1, Math.floor(box[2])), y0 = Math.max(0, Math.floor(box[1])), y1 = Math.min(GH - 1, Math.floor(box[3]));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) mask[y * GW + x] = 1; };
+  const board = (c, hx, hy, box) => { for (const sx of [-1, 1]) for (const sy of [-1, 1])
+    proj(c.x + right.x * hx * sx + up.x * hy * sy, c.y + right.y * hx * sx + up.y * hy * sy, c.z + right.z * hx * sx + up.z * hy * sy, box); };
+  const newBox = () => [1e9, 1e9, -1e9, -1e9];
+  const steps = Math.round(o.until * 60);
+  for (let s = 0; s <= steps; s += 2) {
+    __lab.seek(s / 60);
+    d.root.updateMatrixWorld(true); cam.updateMatrixWorld(true);
+    vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    right.setFromMatrixColumn(cam.matrixWorld, 0); up.setFromMatrixColumn(cam.matrixWorld, 1);
+    const counts = { 'D1-fireball': new Uint8Array(GW * GH), 'D1-impact': new Uint8Array(GW * GH) };
+    for (const inst of d._all) {
+      const g = GROUP[inst.def.id]; if (!g) continue;
+      const layers = [];
+      for (const m of inst.meshes) {
+        if (!m.visible || !inst.group.visible) continue;
+        const mask = new Uint8Array(GW * GH);
+        if (m.isSprite) { const box = newBox(); board(v.setFromMatrixPosition(m.matrixWorld), m.scale.x * 0.5, m.scale.y * 0.5, box); stamp(mask, box); }
+        else { const pa = m.geometry.attributes.position, n = pa.count, ix = m.geometry.index, e = m.matrixWorld.elements, a = pa.array;
+          const quads = n % 4 === 0 && ix && ix.count === n / 4 * 6, dr = m.geometry.drawRange, used = quads ? Math.min(n / 4, isFinite(dr.count) ? dr.count / 6 : n / 4) : 1;
+          for (let q = 0; q < used; q++) { const box = newBox(), i0 = quads ? q * 4 : 0, i1 = quads ? i0 + 4 : n;
+            if (quads && a[i0 * 3] === a[i0 * 3 + 6] && a[i0 * 3 + 1] === a[i0 * 3 + 7] && a[i0 * 3 + 2] === a[i0 * 3 + 8]) continue; // 收成一个点的方片（这一档不画的、还没出来的）
+            for (let i = i0; i < i1; i++) { const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+              proj(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14], box); }
+            stamp(mask, box); } }
+        layers.push(mask);
+      }
+      for (const en of inst.systems) {
+        const ps = en.ps; if (!ps.particleNum) continue;
+        const mask = new Uint8Array(GW * GH), st = ps.rendererEmitterSettings || {}, stretched = st.speedFactor !== undefined;
+        for (let i = 0; i < ps.particleNum; i++) { const q = ps.particles[i], box = newBox(), h = q.size.x * 0.5;
+          board(q.position, h, h, box);
+          if (stretched) { const len = q.size.x * (q.velocity.length() * st.speedFactor + (st.lengthFactor || 0)), k = len / (q.velocity.length() || 1);
+            board(v.copy(q.position).addScaledVector(q.velocity, -k), h, h, box); }
+          stamp(mask, box); }
+        layers.push(mask);
+      }
+      const c = counts[g]; for (const mask of layers) for (let i = 0; i < c.length; i++) c[i] += mask[i];
+    }
+    let mf = 0, mi = 0, ms = 0; const cf = counts['D1-fireball'], ci = counts['D1-impact'];
+    for (let i = 0; i < cf.length; i++) { if (cf[i] > mf) mf = cf[i]; if (ci[i] > mi) mi = ci[i]; if (cf[i] + ci[i] > ms) ms = cf[i] + ci[i]; }
+    if (mf > peak['D1-fireball']) { peak['D1-fireball'] = mf; at['D1-fireball'] = s; }
+    if (mi > peak['D1-impact']) { peak['D1-impact'] = mi; at['D1-impact'] = s; }
+    if (ms > peak.scene) { peak.scene = ms; at.scene = s; }
+  }
+  return { peak, atStep: at, grid: [GW, GH], everySteps: 2, untilStep: steps };
+}"""
+
+# D1 预算 JSON 里要按现配方写的说明（lab.js budgetJson() 里的 particles_note 是写死的旧版计数；lab.js 属引擎，不在美术返工的范围里，导出时在这里盖掉）。
+D1_PARTICLES_NOTE = ("D1-impact 含冲击叠层（high 档、力量 1：火球团 12 + 次级小爆 10 + 火星针 14 + 碎块 16 + 尘环 18 + 落地扑尘 ≤ 4）、焦痕（纯网格）"
+                     "与余烬预设（只在 med / high 出）；D1-fireball 含收拢颗粒、拖尾烟丝、掉落火星")
+# 手机档对照：vfx_budget_check.py 的 mobile / high 上限（单特效 draw call、发射器）。overdraw 没有可对照的读数（见 JS_OVERDRAW 上面的说明）。
+MOBILE_LIMITS = {"draw_calls": 15, "emitters": 4}
+OVERDRAW_UNMEASURED = ("未测：预算口径是特效覆盖区域内逐像素层数的 p95（rasterized 计数，不取单像素最大值；上限移动 3、PC 5），"
+                       "要用 lab 的 GPU 诊断模式（?meter=overdraw）量，这个读数还没实现（并入 ENG-2）。字段留空，预算脚本记 P2 FIELD_MISSING。"
+                       "CPU 包围盒的上界估计在 overdraw_bbox_upper_bound_not_budget_metric，那是另一种更严的量法，不能拿来对上限")
+
+
+def d1_budget(budgets: dict, overdraw: dict, exported_by: str) -> dict:
+    """high 档的预算 JSON + 三档读数。budgets / overdraw：{档: __lab.budgetJson() / JS_OVERDRAW 的结果}。"""
+    out = budgets["high"]
+    meta = out["_meta"]
+    meta["particles_note"] = D1_PARTICLES_NOTE
+    # overdraw_layers 留空（未测）：顶层的 effects[] / scene 不写这个字段，预算脚本记 P2 FIELD_MISSING，不判超标
+    for fx in out["effects"]:
+        fx.pop("overdraw_layers", None)
+    out["scene"].pop("overdraw_layers", None)
+    meta["overdraw_layers"] = OVERDRAW_UNMEASURED
+    od = overdraw.get("high")
+    if od:
+        meta["overdraw_bbox_upper_bound_not_budget_metric"] = {
+            "note": (f"包围盒上界估计，不是预算口径，不对上限。CPU 上按几何算（lab_check.py JS_OVERDRAW）：每个看得见的网格、每个有粒子的系统算一层，"
+                     f"面片的屏幕包围盒涂到 {od['grid'][0]}×{od['grid'][1]} 的格子上，取 0–{od['untilStep']} 步里叠得最多的那个格子（每 {od['everySteps']} 步量一次）。"
+                     "比预算口径严：按包围盒占位（透明度是 0 的地方也算）、取最大格不取 p95、一格约 13×13 像素沾到就算"),
+            "max_cell_layers": {tier: dict(o["peak"]) for tier, o in overdraw.items() if o},
+            "at_step": {tier: dict(o["atStep"]) for tier, o in overdraw.items() if o},
+        }
+    tiers = {}
+    for tier, b in budgets.items():
+        row = {fx["id"]: {k: fx.get(k) for k in ("particles", "emitters", "draw_calls", "bright_coverage_pct")} for fx in b["effects"]}
+        row["scene"] = {k: b["scene"].get(k) for k in ("global_particles", "frame_draw_calls", "bright_coverage_pct", "peak_concurrent_effects")}
+        row["peak_flashes_per_s"] = b["_meta"].get("peak_flashes_per_s")
+        tiers[tier] = row
+    meta["tiers"] = tiers
+    low = tiers.get("low")
+    if low:
+        over = {fid: {k: v[k] for k in MOBILE_LIMITS if isinstance(v.get(k), (int, float)) and v[k] > MOBILE_LIMITS[k]}
+                for fid, v in low.items() if isinstance(v, dict) and "draw_calls" in v}
+        meta["mobile_tier"] = {
+            "tier": "low",
+            "note": ("手机用 low 档（没有 bloom 与扭曲、余烬不出、粒子约三成）。本文件的顶层数字是 PC high 档；low 档读数在 tiers.low，"
+                     "按 vfx_budget_check.py 的 mobile / high 上限对照 draw call 和发射器；overdraw 未测（见 overdraw_layers）"),
+            "limits": MOBILE_LIMITS,
+            "over_limit": {k: v for k, v in over.items() if v},
+        }
+    meta["exported_by"] = exported_by
+    return out
+
 
 JS_HITFEEL = """async (simT) => {
   __lab.replay();
@@ -231,8 +347,10 @@ def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tup
 # ART-D1 美术返工后重录：D1 的画面整个换了（爆心改成七色标火球团、拖尾改成火舌 + 光团尾、焦痕改成三层裂纹贴花），
 # 5a80fe7d / 1.6249% → 3b6c078f / 1.3753%（2026-12-09，本机 Chrome 无头）。引擎与管线没动。
 # ART-D1 第 7 版（放射火花线、火焰本体、尘环受光、暖色星芒）：3b6c078f / 1.3753% → 6de2963b / 1.3645%（同日，同环境）。
-GOLDEN_HASH = "6de2963b"
-GOLDEN_BRIGHT = 1.3645
+# ART-D1 第 8 版（第 7 版审查后：地面环打断并收亮度、尘环提前、拖尾改烟丝、迎风缘撕开、白芯泪滴形、预兆环加宽起伏、烟团各不相同、
+# 网格合并）：6de2963b / 1.3645% → 4a85998a / 1.1746%（同日，同环境）。阈值没动。
+GOLDEN_HASH = "4a85998a"
+GOLDEN_BRIGHT = 1.1746
 
 
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
@@ -315,6 +433,7 @@ def run(args) -> dict:
 
         # 2 tiers
         if primary:
+            budgets, overdraw = {}, {}
             for tier in ("high", "med", "low"):
                 def tiers(tier=tier):
                     lab.open(f"fx=D1&tier={tier}&meter=full&seed=1{fq(primary)}")
@@ -322,13 +441,15 @@ def run(args) -> dict:
                     ok = (r["peakBrightPct"] <= RED["bright_pct"] and r["peakFlashesPerS"] <= RED["flashes_per_s"]
                           and r["alarms"] == 0 and r["meterSamples"] > 0 and not lab.console)
                     results.append(check(f"2-tier-{tier}", ok, method, warn=r["peakBrightPct"] > RED["bright_warn_pct"], console=list(lab.console), **r))
-                    if tier == "high" and args.budget_out:
-                        budget = page.evaluate("() => __lab.budgetJson()")
-                        budget["_meta"]["exported_by"] = (f"python tests/browser/lab_check.py --budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
-                                                          f"?fx=D1&tier=high&meter=full&seed=1{fq(primary)}，两个完整循环（模拟 {CYCLE_SIM_S} s）")
-                        Path(args.budget_out).write_text(json.dumps(budget, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-                        out["budget_out"] = args.budget_out
+                    if args.budget_out:
+                        budgets[tier] = page.evaluate("() => __lab.budgetJson()")
+                        overdraw[tier] = page.evaluate(JS_OVERDRAW, {"until": budgets[tier]["effects"][1]["start_ms"] / 1000 + 1.2})  # 量完页面停在步进模式，下一档重新打开
                 guarded(f"2-tier-{tier}", tiers)
+            if args.budget_out and len(budgets) == 3:
+                by = (f"python tests/browser/lab_check.py --budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
+                      f"?fx=D1&tier=high|med|low&meter=full&seed=1{fq(primary)}，每档两个完整循环（模拟 {CYCLE_SIM_S} s）")
+                Path(args.budget_out).write_text(json.dumps(d1_budget(budgets, overdraw, by), ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+                out["budget_out"] = args.budget_out
 
             # E8：预算 JSON 每个特效带层清单的 lint 结果（Director.layerManifest；vfx_budget_check.py 不读这两个字段）
             def budget_layers():
@@ -604,7 +725,7 @@ def main() -> int:
     ap.add_argument("--headed", action="store_true", help="调试用：显示浏览器窗口")
     ap.add_argument("--no-sheet", action="store_true", help="不导出 D1 接触表")
     ap.add_argument("--sheet-bg", choices=["dark", "noon"], default="dark", help="接触表用的背景（默认 dark）")
-    ap.add_argument("--budget-out", help="把 high 档两轮实测的 __lab.budgetJson() 写到这个路径（vfx_budget_check.py 的输入格式）")
+    ap.add_argument("--budget-out", help="把 high 档两轮实测的 __lab.budgetJson() 写到这个路径（vfx_budget_check.py 的输入格式；_meta 里附三档读数与手机档对照）")
     ap.add_argument("--only-sheet", action="store_true", help="只导出接触表，跳过六项检查（美术迭代用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
     ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")
