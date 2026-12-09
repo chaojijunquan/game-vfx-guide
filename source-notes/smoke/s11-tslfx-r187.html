@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S11">
+<head>
+<meta charset="UTF-8" />
+<title>S11 tslfx 写法在 r187 上能否运行 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S11 tslfx 的 impact / shape 工厂（<code>lib/tslfx-port.js</code>，原样去类型移植）与 <code>vertexIndex</code> 取模在 r187 上能否运行</h3>
+<p>① impact：<code>Loop(uniform)</code> 次数 5 → 3，画面要随之变化；带 instanceIndex 的 4 实例版本也要能画；② shape：time 0.5 的环（fade = 0 与 fade = 0.01 各画一次）；
+③ <code>vertexIndex.mod(3)</code> 与 tslfx 的绕路写法 <code>vertexIndex.sub(vertexIndex.div(3).toInt().mul(3))</code> 画出的顶点色要一致。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { vertexIndex, vertexStage, vec3, vec4, float, instanceIndex } from 'three/tsl';
+import { impact, shape } from './lib/tslfx-port.js';
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const W = 256, H = 144;
+	const renderer = await C.createRenderer();
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+	const camera = new THREE.OrthographicCamera( - 16 / 9, 16 / 9, 1, - 1, 0.1, 10 );
+	camera.position.z = 5;
+	const rt = C.makeTarget( W, H );
+	const shot = async ( scene ) => {
+
+		renderer.setRenderTarget( rt );
+		renderer.render( scene, camera );
+		return ( await C.readTarget( renderer, rt ) ).px;
+
+	};
+
+	const sceneWith = ( mesh ) => { const s = new THREE.Scene(); s.background = new THREE.Color( 0x000000 ); s.add( mesh ); return s; };
+	const out = {};
+	const phaseErrors = ( p ) => window.__smoke.errors.filter( ( e ) => e.startsWith( '[' + p + ']' ) ).length;
+
+	// ① impact
+	C.setPhase( 'impact' );
+	try {
+
+		const fx = impact( { time: 0.5, aspect: 1, circleColor: new THREE.Vector4( 1, 0.6, 0.2, 1 ), vesicaColor: new THREE.Vector4( 1, 1, 1, 1 ), vesicaCount: 5, seed: 3 } );
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true } );
+		mat.colorNode = fx.nodes.colorNode;
+		const scene = sceneWith( new THREE.Mesh( new THREE.PlaneGeometry( 1.8, 1.8 ), mat ) );
+		const p5 = await shot( scene );
+		fx.uniforms.vesicaCount.value = 3;
+		const p3 = await shot( scene );
+		const diff = C.meanAbsDiff( p5, p3, W, H );
+		// 4 实例版本
+		const fx4 = impact( { time: 0.3, vesicaCount: 4 }, { instanceIndex, instanceCount: 4 } );
+		const mat4 = new THREE.MeshBasicNodeMaterial( { transparent: true } );
+		mat4.colorNode = fx4.nodes.colorNode;
+		const inst = new THREE.InstancedMesh( new THREE.PlaneGeometry( 0.7, 0.7 ), mat4, 4 );
+		const m = new THREE.Matrix4();
+		for ( let i = 0; i < 4; i ++ ) inst.setMatrixAt( i, m.makeTranslation( ( i - 1.5 ) * 0.8, 0, 0 ) );
+		const pi = await shot( sceneWith( inst ) );
+		out.impact = { nonEmpty5: C.pixelStats( p5, W, H ).nonEmptyPixels, loopUniformChangesImage: diff.changedPixels > 0, changedPixels5to3: diff.changedPixels,
+			instancedNonEmpty: C.pixelStats( pi, W, H ).nonEmptyPixels, errors: phaseErrors( 'impact' ) };
+
+	} catch ( e ) {
+
+		out.impact = { exception: String( e && e.message || e ) };
+
+	}
+
+	// ② shape
+	C.setPhase( 'shape' );
+	try {
+
+		const fx = shape( { time: 0.5, startSize: 0.2, endSize: 0.9, startThickness: 0.2, endThickness: 0.05, endColor: new THREE.Vector4( 0.4, 0.8, 1, 1 ), easing: 2 } );
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true } );
+		mat.colorNode = fx.nodes.colorNode;
+		const p = await shot( sceneWith( new THREE.Mesh( new THREE.PlaneGeometry( 1.8, 1.8 ), mat ) ) );
+		// 同一参数但 inner/outer fade 给 0.01：tslfx 默认 fade = 0 时 smoothstep( e, e, x ) 两端相等，属于未定义行为
+		const fxF = shape( { time: 0.5, startSize: 0.2, endSize: 0.9, startThickness: 0.2, endThickness: 0.05, endColor: new THREE.Vector4( 0.4, 0.8, 1, 1 ), easing: 2,
+			startInnerFade: 0.01, endInnerFade: 0.01, startOuterFade: 0.01, endOuterFade: 0.01 } );
+		const matF = new THREE.MeshBasicNodeMaterial( { transparent: true } );
+		matF.colorNode = fxF.nodes.colorNode;
+		const pF = await shot( sceneWith( new THREE.Mesh( new THREE.PlaneGeometry( 1.8, 1.8 ), matF ) ) );
+		// 解析期望：环半径约 0.744–0.813（平面 NDC），换成像素约 1430 个非空像素
+		out.shape = { nonEmpty_fade0: C.pixelStats( p, W, H ).nonEmptyPixels, nonEmpty_fade001: C.pixelStats( pF, W, H ).nonEmptyPixels, expectedRingPixelsApprox: 1430, errors: phaseErrors( 'shape' ) };
+
+	} catch ( e ) {
+
+		out.shape = { exception: String( e && e.message || e ) };
+
+	}
+
+	// ③ vertexIndex 取模
+	const tri = () => {
+
+		const g = new THREE.BufferGeometry();
+		const pos = [];
+		for ( let t = 0; t < 4; t ++ ) { const x = ( t - 1.5 ) * 0.8; pos.push( x - 0.35, - 0.6, 0, x + 0.35, - 0.6, 0, x, 0.6, 0 ); }
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( pos, 3 ) );
+		return g;
+
+	};
+
+	const colorFromIdx = ( idx ) => vec4( vertexStage( vec3( idx.equal( 0 ).select( float( 1 ), float( 0 ) ), idx.equal( 1 ).select( float( 1 ), float( 0 ) ), idx.equal( 2 ).select( float( 1 ), float( 0 ) ) ) ), 1 );
+	const vi = {};
+	for ( const [ name, idxFn ] of [ [ 'mod', () => vertexIndex.mod( 3 ) ], [ 'workaround', () => vertexIndex.sub( vertexIndex.div( 3 ).toInt().mul( 3 ) ) ] ] ) {
+
+		C.setPhase( 'vertexIndex-' + name );
+		try {
+
+			const mat = new THREE.MeshBasicNodeMaterial();
+			mat.colorNode = colorFromIdx( idxFn() );
+			vi[ name ] = { px: await shot( sceneWith( new THREE.Mesh( tri(), mat ) ) ) };
+			vi[ name ].stats = C.pixelStats( vi[ name ].px, W, H );
+
+		} catch ( e ) {
+
+			vi[ name ] = { exception: String( e && e.message || e ) };
+
+		}
+
+		vi[ name ].errors = phaseErrors( 'vertexIndex-' + name );
+
+	}
+
+	out.vertexIndex = { mod: { stats: vi.mod.stats, errors: vi.mod.errors, exception: vi.mod.exception }, workaround: { stats: vi.workaround.stats, errors: vi.workaround.errors, exception: vi.workaround.exception } };
+	if ( vi.mod.px && vi.workaround.px ) out.vertexIndex.modEqualsWorkaround = C.meanAbsDiff( vi.mod.px, vi.workaround.px, W, H );
+
+	C.setPhase( '' );
+	renderer.setRenderTarget( null );
+	const errors = C.capturedErrors();
+	const pass = errors.length === 0 && out.impact && out.impact.loopUniformChangesImage === true && out.impact.instancedNonEmpty > 0 && out.shape && out.shape.nonEmpty_fade001 > 0;
+	C.report( { backend, pass, details: out } );
+
+} );
+</script>
+</body>
+</html>

@@ -9,7 +9,8 @@ verify_repo.py —— game-vfx-guide 仓库上线前自动化门禁自检：
   5. 视觉资产：GIF / 实验室截图 / 浅深双套示意图齐全
      —— 骨架阶段（P0–P3）可加 --allow-missing-assets，资产缺失时输出 SKIP 而不是 FAIL；
         P4 图文完成后去掉该开关，恢复强制检查
-  6. 第三方协议：demo/vendor/ 下每个第三方库目录都必须带 LICENSE 文件；目录不存在时 SKIP
+  6. 第三方协议：demo/vendor/ 下每个第三方库目录都必须带 LICENSE 文件；目录不存在时 SKIP。
+     vendor 根目录只允许两份说明文件散放：README.md（来源与校验清单）、PATCHES.md（补丁记录）
   7. 脚本自测：skills/*/scripts/*.py 逐个跑 `--help`（失败或超时即 FAIL），帮助输出里列出 `--self-test`
      的再跑 `--self-test`，任何一个退出码非 0（或超时）就 FAIL；用 -B 运行，不在仓里留 __pycache__
 
@@ -39,6 +40,7 @@ SYNC_DST = ROOT / "skills" / "game-vfx-add" / "examples"
 SYNC_IGNORE = {"README.md"}
 VENDOR_DIR = ROOT / "demo" / "vendor"
 LICENSE_NAMES = {"license", "license.md", "license.txt", "copying", "copying.md", "copying.txt"}
+VENDOR_DOC_FILES = {"README.md", "PATCHES.md"}
 
 # P4 图文阶段按最终清单补全；示意图要求浅 / 深两套同名同数。
 REQUIRED_IMAGES = ("gif00-hero-showcase.gif", "lab-screenshot.png")
@@ -227,6 +229,8 @@ def check_vendor_licenses() -> None:
         return
     for p in sorted(entries):
         if p.is_file():
+            if p.name in VENDOR_DOC_FILES:
+                continue
             errors.append(f"[VENDOR] Loose file {rel(p)}: each third-party library must live in its own folder with a LICENSE")
             continue
         has_license = any(c.is_file() and c.name.lower() in LICENSE_NAMES for c in p.iterdir())

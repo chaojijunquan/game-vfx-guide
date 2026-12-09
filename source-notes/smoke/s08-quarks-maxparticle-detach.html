@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S8">
+<head>
+<meta charset="UTF-8" />
+<title>S8 quarks maxParticle 与离开场景自毁 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S8 three.quarks：<code>maxParticle</code> 是否死参数；发射器离开场景一帧是否自毁</h3>
+<p>A：传 <code>maxParticle: 10</code>，发射率 500/s、寿命 2 s，跑 1 s 数 <code>particleNum</code>。
+B：把发射器移出场景、跑一帧 <code>batch.update</code>、再移回，看 <code>destroy</code> 事件、批里是否还登记、之后还发不发粒子。
+C：对照——只把 <code>emitter.visible = false</code> 一帧（池化时「藏起来」而不是「移出去」）。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { BatchedRenderer, ParticleSystem, ConstantValue, ConstantColor, Vector4, PointEmitter, RenderMode } from 'three.quarks/webgpu';
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const renderer = await C.createRenderer();
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+	const scene = new THREE.Scene();
+	const camera = new THREE.PerspectiveCamera( 50, 16 / 9, 0.1, 100 );
+	camera.position.set( 0, 1, 6 );
+	const batch = new BatchedRenderer();
+	scene.add( batch );
+	const map = C.radialTexture();
+	const make = ( x ) => {
+
+		const ps = new ParticleSystem( {
+			maxParticle: 10,
+			duration: 5, looping: true,
+			startLife: new ConstantValue( 2 ), startSpeed: new ConstantValue( 1 ), startSize: new ConstantValue( 0.1 ),
+			startColor: new ConstantColor( new Vector4( 1, 1, 1, 1 ) ),
+			emissionOverTime: new ConstantValue( 500 ),
+			shape: new PointEmitter(),
+			material: new THREE.MeshBasicMaterial( { map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false } ),
+			renderMode: RenderMode.BillBoard
+		} );
+		ps.emitter.position.x = x;
+		ps.events = [];
+		ps.addEventListener( 'destroy', () => ps.events.push( 'destroy' ) );
+		scene.add( ps.emitter );
+		batch.addSystem( ps );
+		return ps;
+
+	};
+
+	const step = ( n ) => { for ( let i = 0; i < n; i ++ ) batch.update( 1 / 60 ); };
+	const out = {};
+
+	// A
+	const a = make( - 1.5 );
+	step( 60 );
+	out.A_maxParticle = { passedMaxParticle: 10, hasOwnField: Object.prototype.hasOwnProperty.call( a, 'maxParticle' ), particleNumAfter1s: a.particleNum, isDeadParameter: a.particleNum > 10 };
+
+	// B
+	const b = make( 1.5 );
+	step( 10 );
+	const bBefore = b.particleNum;
+	scene.remove( b.emitter );
+	step( 1 );
+	const registeredAfterDetach = batch.systemToBatchIndex.has( b );
+	scene.add( b.emitter );
+	step( 30 );
+	out.B_detachOneFrame = { particleNumBefore: bBefore, destroyEvents: b.events.slice(), stillRegisteredInBatch: registeredAfterDetach, emitterParentAfterReAdd: b.emitter.parent ? b.emitter.parent.type : null, particleNumAfterReAdd30Frames: b.particleNum, selfDestroyed: b.events.includes( 'destroy' ) && ! registeredAfterDetach };
+	// B2：重新 addSystem 能否恢复
+	batch.addSystem( b );
+	step( 30 );
+	out.B_reAddSystem = { particleNumAfter30Frames: b.particleNum, registered: batch.systemToBatchIndex.has( b ) };
+
+	// C
+	const c = make( 0 );
+	step( 10 );
+	c.emitter.visible = false;
+	step( 1 );
+	c.emitter.visible = true;
+	step( 10 );
+	out.C_hideOneFrame = { destroyEvents: c.events.slice(), registered: batch.systemToBatchIndex.has( c ), particleNum: c.particleNum };
+
+	renderer.render( scene, camera );
+	const errors = C.capturedErrors();
+	// 本项是「查清行为」，没有失败退路；页面通过 = 跑完无报错，结论看 details
+	const pass = errors.length === 0;
+	C.report( { backend, pass, details: out } );
+
+} );
+</script>
+</body>
+</html>

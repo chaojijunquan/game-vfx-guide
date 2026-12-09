@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S4">
+<head>
+<meta charset="UTF-8" />
+<title>S4 importmap 下 three.quarks 基础包能否加载 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S4 importmap（"three" 指向 three.webgpu.js）下动态 import three.quarks 与 three.quarks/webgpu</h3>
+<p>判据：两个模块都加载成功，没有缺导出的 SyntaxError；关键导出存在；基础包的 BatchedRenderer 与 webgpu 入口的不是同一个类（webgpu 入口把它别名成 WebGPUBatchedRenderer）。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const out = {};
+	const load = async ( spec, keys ) => {
+
+		try {
+
+			const m = await import( spec );
+			const missing = keys.filter( ( k ) => typeof m[ k ] === 'undefined' );
+			return { ok: missing.length === 0, exportCount: Object.keys( m ).length, missing, module: m };
+
+		} catch ( e ) {
+
+			return { ok: false, error: String( e && ( e.name + ': ' + e.message ) || e ) };
+
+		}
+
+	};
+
+	const base = await load( 'three.quarks', [ 'ParticleSystem', 'BatchedRenderer', 'QuarksLoader', 'QuarksUtil', 'RenderMode', 'ConstantValue', 'ConeEmitter', 'TRAIL_POINT_LAYOUT' ] );
+	const gpu = await load( 'three.quarks/webgpu', [ 'WebGPUBatchedRenderer', 'BatchedRenderer', 'QuarksCompositor', 'createPerformanceProfile', 'ParticleSystem', 'softParticleFade' ] );
+	const three = await import( 'three' );
+
+	// 渲染器不是本项的对象，这里只记录后端名，便于两次打开对照
+	const renderer = await C.createRenderer( { width: 64, height: 36 } );
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+
+	out.base = { ok: base.ok, exportCount: base.exportCount, missing: base.missing, error: base.error };
+	out.webgpu = { ok: gpu.ok, exportCount: gpu.exportCount, missing: gpu.missing, error: gpu.error };
+	if ( base.module && gpu.module ) {
+
+		out.webgpuBatchedRendererIsAlias = gpu.module.BatchedRenderer === gpu.module.WebGPUBatchedRenderer;
+		out.baseBatchedRendererDiffers = base.module.BatchedRenderer !== gpu.module.BatchedRenderer;
+		out.sameParticleSystemClass = base.module.ParticleSystem === gpu.module.ParticleSystem;
+
+	}
+
+	out.threeIsWebGPUBuild = typeof three.WebGPURenderer === 'function' && typeof three.ShaderMaterial === 'function';
+	const errors = C.capturedErrors();
+	const pass = errors.length === 0 && base.ok && gpu.ok;
+	C.report( { backend, pass, details: out } );
+
+} );
+</script>
+</body>
+</html>

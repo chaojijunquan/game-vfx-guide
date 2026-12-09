@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S10">
+<head>
+<meta charset="UTF-8" />
+<title>S10 溶解时阴影同步镂空 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S10 溶解物体的阴影能否同步镂空：opacityNode + alphaTest / colorNode.a + alphaTest / maskNode / maskShadowNode</h3>
+<p>俯视正交相机看地面；方块悬空，平行光斜照，阴影落在方块右侧。溶解图案 = 方块局部 z 方向的条纹（与光线所在平面垂直，上下两面的缝能对齐），保留一半。
+在阴影区数暗像素：阴影跟着镂空时，暗像素约为不溶解时的一半；不跟时接近不溶解时的数量。同时数方块本体像素，确认主画面确实溶解了。</p>
+<div id="view"></div>
+<div id="thumbs" style="display:flex;gap:6px;margin-top:6px"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { positionLocal, fract, float, vec4, materialColor } from 'three/tsl';
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const W = 256, H = 256;
+	const renderer = await C.createRenderer( { width: W, height: H } );
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+	renderer.shadowMap.enabled = true;
+
+	const camera = new THREE.OrthographicCamera( - 3, 3, 3, - 3, 0.1, 30 );
+	camera.position.set( 0, 10, 0 );
+	camera.up.set( 0, 0, - 1 );
+	camera.lookAt( 0, 0, 0 );
+
+	const keep = fract( positionLocal.z.mul( 5 ).add( 0.25 ) ).greaterThanEqual( 0.5 );
+	const variants = {
+		none: () => new THREE.MeshBasicNodeMaterial( { color: 0xff3333 } ),
+		opacityAlphaTest: () => { const m = new THREE.MeshBasicNodeMaterial( { color: 0xff3333, alphaTest: 0.5 } ); m.opacityNode = keep.select( float( 1 ), float( 0 ) ); return m; },
+		colorAlphaAlphaTest: () => { const m = new THREE.MeshBasicNodeMaterial( { color: 0xff3333, alphaTest: 0.5 } ); m.colorNode = vec4( materialColor.rgb, keep.select( float( 1 ), float( 0 ) ) ); return m; },
+		maskNode: () => { const m = new THREE.MeshBasicNodeMaterial( { color: 0xff3333 } ); m.maskNode = keep; return m; },
+		maskShadowNodeOnly: () => { const m = new THREE.MeshBasicNodeMaterial( { color: 0xff3333 } ); m.maskShadowNode = keep; return m; }
+	};
+
+	const rt = C.makeTarget( W, H );
+	const thumbs = document.getElementById( 'thumbs' );
+	const res = {};
+	// 世界坐标 → 读回像素（读回行序见 S7，这里两种行序都按同一换算，只数区域内像素，不依赖上下方向）
+	const regionCount = ( px, x0, x1, test ) => {
+
+		let n = 0;
+		const p0 = Math.floor( ( x0 + 3 ) / 6 * W ), p1 = Math.ceil( ( x1 + 3 ) / 6 * W );
+		for ( let y = 0; y < H; y ++ ) for ( let x = p0; x < p1; x ++ ) {
+
+			const i = ( y * W + x ) * 4;
+			if ( test( px[ i ], px[ i + 1 ], px[ i + 2 ] ) ) n ++;
+
+		}
+
+		return n;
+
+	};
+
+	for ( const [ name, makeMat ] of Object.entries( variants ) ) {
+
+		const scene = new THREE.Scene();
+		scene.background = new THREE.Color( 0x000000 );
+		scene.add( new THREE.AmbientLight( 0xffffff, 0.15 ) );
+		const sun = new THREE.DirectionalLight( 0xffffff, 3 );
+		sun.position.set( - 4, 8, 0 );
+		sun.castShadow = true;
+		sun.shadow.mapSize.set( 1024, 1024 );
+		Object.assign( sun.shadow.camera, { left: - 4, right: 4, top: 4, bottom: - 4, near: 0.5, far: 30 } );
+		scene.add( sun );
+		const ground = new THREE.Mesh( new THREE.PlaneGeometry( 12, 12 ), new THREE.MeshStandardNodeMaterial( { color: 0xcccccc, roughness: 1 } ) );
+		ground.rotation.x = - Math.PI / 2;
+		ground.receiveShadow = true;
+		scene.add( ground );
+		const box = new THREE.Mesh( new THREE.BoxGeometry( 1, 1, 1 ), makeMat() );
+		box.position.set( 0, 2.5, 0 );
+		box.castShadow = true;
+		scene.add( box );
+
+		renderer.setRenderTarget( rt );
+		renderer.render( scene, camera );
+		const rb = await C.readTopDown( renderer, rt );
+		const luma = ( r, g, b ) => 0.299 * r + 0.587 * g + 0.114 * b;
+		// 阴影区：世界 x ∈ [0.6, 2.2]（方块投影只到 x = 0.5）
+		const shadowDark = regionCount( rb.px, 0.6, 2.2, ( r, g, b ) => luma( r, g, b ) < 60 );
+		// 方块本体：世界 x ∈ [-0.5, 0.5]，红色像素
+		const boxRed = regionCount( rb.px, - 0.5, 0.5, ( r, g, b ) => r > 150 && g < 80 );
+		res[ name ] = { shadowDarkPixels: shadowDark, boxRedPixels: boxRed };
+		const cv = document.createElement( 'canvas' );
+		cv.width = W; cv.height = H; cv.style.width = '160px'; cv.title = name;
+		cv.getContext( '2d' ).putImageData( new ImageData( new Uint8ClampedArray( rb.px.buffer.slice( 0, W * H * 4 ) ), W, H ), 0, 0 );
+		thumbs.appendChild( cv );
+
+	}
+
+	const base = res.none;
+	for ( const k of Object.keys( res ) ) {
+
+		res[ k ].shadowRatio = base.shadowDarkPixels ? +( res[ k ].shadowDarkPixels / base.shadowDarkPixels ).toFixed( 3 ) : null;
+		res[ k ].boxRatio = base.boxRedPixels ? +( res[ k ].boxRedPixels / base.boxRedPixels ).toFixed( 3 ) : null;
+		// 阴影比例 < 0.75 记为「阴影跟着镂空」；本体比例 < 0.75 记为「主画面溶解了」
+		res[ k ].shadowCutout = res[ k ].shadowRatio !== null && res[ k ].shadowRatio < 0.75;
+		res[ k ].bodyDissolved = res[ k ].boxRatio !== null && res[ k ].boxRatio < 0.75;
+
+	}
+
+	renderer.setRenderTarget( null );
+	const errors = C.capturedErrors();
+	const anySync = Object.entries( res ).some( ( [ k, v ] ) => k !== 'none' && k !== 'maskShadowNodeOnly' && v.shadowCutout && v.bodyDissolved );
+	const pass = errors.length === 0 && base.shadowDarkPixels > 200 && anySync;
+	C.report( { backend, pass, details: { variants: res, note: 'pass = 至少一种写法让主画面和阴影同时镂空' } } );
+
+} );
+</script>
+</body>
+</html>

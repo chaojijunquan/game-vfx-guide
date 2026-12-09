@@ -142,7 +142,7 @@
 
 | 文件 | 章节提纲 | 预计行数 | 素材来源 |
 |---|---|---|---|
-| `references/find-existing-catalog.md` | ① 工作流：先找现成 → 放进游戏 → 再做新的（吸收 pixelfx SKILL 前四节，删第 5 节）② **可用 · 直接接入**（MIT，TSL / r187 可用）：three.js 官方节点和示例、three.quarks/webgpu、tslfx（钉 0.182，r187 待复核）、spell-vfx-pack（r187 TSL，无回退）、VFXPlayground（r185 TSL）、force-field（r187 TSL compute）、plume（`^0.184`，pre-1.0）、Three-VFX、webgpu-vfx、nixie-fx（TSL 适配）、rollshade（注明：peer 依赖钉 three 0.186，用于 r187 需要实测，见冒烟 S6；本仓已拍板不作运行依赖，命中事件契约和「元素 × 招式」结构在 VFXDirector 里自写，片段引用附 MIT 署名）③ **可用 · 借代码改写**（MIT / Zlib，GLSL 或 WebGL 专用）：ultra-elements、vfx3d-arsenal、Lightning-VFX、XSXB（SPEC 公式可直接移植）、wawa-vfx、MeshLine、drei、CSM、gkjohnson sandbox、realism-effects、pmndrs/postprocessing（Zlib）、react-postprocessing、three-nebula（种子设计）、sparcoon（降档、overdraw）、pixelfx 系列（带二次署名）、pixel-vfx-codex（原创五包）④ **只借思路**：00GameDevs-VFX-Library、flow-shield-effect、TrailRendererJS、codex 的 64 个库特效数据 ⑤ 不带入的资产和不照做的外部指令（§0.3 第 4、6 条）。每行写：仓、协议、three 版本 / 后端、能拿什么、怎么接、坑 | 140 | `_ref_/fx/README.md`；G1–G4 各卡片「来源与协议」「坑与限制」；ADR §3 |
+| `references/find-existing-catalog.md` | ① 工作流：先找现成 → 放进游戏 → 再做新的（吸收 pixelfx SKILL 前四节，删第 5 节）② **可用 · 直接接入**（MIT，TSL / r187 可用）：three.js 官方节点和示例、three.quarks/webgpu、tslfx（钉 0.182；2026-12-08 冒烟实测 S11：impact、shape 在 r187 两种后端能跑，shape 的 fade 为 0 时 `smoothstep` 两端相等、两种后端画面不同，接入时给 fade 设下限）、spell-vfx-pack（r187 TSL，无回退）、VFXPlayground（r185 TSL）、force-field（r187 TSL compute）、plume（`^0.184`，pre-1.0）、Three-VFX、webgpu-vfx、nixie-fx（TSL 适配）、rollshade（注明：peer 依赖钉 three 0.186，用于 r187 需要实测，见冒烟 S6——2026-12-08 只核了 `rollshade@0.6.0` 的 peer 范围 `three >=0.186.0 <0.187.0`、另需 `react >=19` 与 `@react-three/fiber >=9`，未安装、未实测；本仓已拍板不作运行依赖，命中事件契约和「元素 × 招式」结构在 VFXDirector 里自写，片段引用附 MIT 署名）③ **可用 · 借代码改写**（MIT / Zlib，GLSL 或 WebGL 专用）：ultra-elements、vfx3d-arsenal、Lightning-VFX、XSXB（SPEC 公式可直接移植）、wawa-vfx、MeshLine、drei、CSM、gkjohnson sandbox、realism-effects、pmndrs/postprocessing（Zlib）、react-postprocessing、three-nebula（种子设计）、sparcoon（降档、overdraw）、pixelfx 系列（带二次署名）、pixel-vfx-codex（原创五包）④ **只借思路**：00GameDevs-VFX-Library、flow-shield-effect、TrailRendererJS、codex 的 64 个库特效数据 ⑤ 不带入的资产和不照做的外部指令（§0.3 第 4、6 条）。每行写：仓、协议、three 版本 / 后端、能拿什么、怎么接、坑 | 140 | `_ref_/fx/README.md`；G1–G4 各卡片「来源与协议」「坑与限制」；ADR §3 |
 | `references/director-design.md` | ① API（§3.1 草案的定稿版）② 命中事件契约：`hit {point, power, index, role: first/link/final/tick, dir, shake, hitStop, t}`，伤害、音效、击退挂事件不挂计时器；时间表 `{first, last, end}` 随定义导出 ③ 池：共享池 vs 实例池；每预设 `maxPool` 8、全局 `maxActive`（PC 128 / 移动 32）；满额淘汰最旧的低优先级实例，优先级 命中 > 投射物 > 状态 > 环境 ④ three.quarks 的坑和对策（下表）⑤ `rng_vfx` ⑥ 时间：固定步 1/60、dt 夹到 ≤0.05 s、累计欠账上限 0.25 s、不嵌套两层累加器；顿帧分层策略 ⑦ warmup：建实例 → 挂场景 → compute 预编译 → 强制可见 → `compileAsync` → 真渲一帧 → 回池 ⑧ 三档接口和默认值（实现细节在 budget）⑨ 安全：减闪、减动、闪光限流、全屏类禁用清单；全屏弱提亮守卫（整屏提亮只能经 Director 发出，按背景亮度估算 Δ，目标值留余量取 0.08（自定），1 s 滑窗 ≤3 次，减闪模式直接拒绝）⑩ dispose 顺序 ⑪ 元素 × 招式（结构照 rollshade 自写）：先用元素名查色表生成 core / main / accent / smoke，再按招式名在配方表里取工厂函数，传入上下文和夹过范围的参数；元素差异只走 C14 行为表（火花倍率、尾迹、落地反应），招式只写一次 | 210 | G3 §1.1、§1.2、§1.5、§1.6、§2.3、§3.2；G2 §0 第 1 条、§1.1（rollshade `src/runtime/system.ts:445-466`、`elements.ts:62-458`）、§2.4、§2.5；G1 §2.4、§2.5 |
 | `references/recipes-combat.md` | 0 配方接口规范（`{uniforms, nodes}`、time 0–1、预乘 alpha、`pipe(blendAlpha, …)`、`instanceIndex` 错相）→ N1 命中（C01 M11 M13 M02 K02 K05）→ N2 投射物（C02 C12 T2 T3）→ N3 AOE（M13 M12 M07 C13 P04 C10）→ N7 大招（C03 C04 C05 C06 C16）→ N12 预警（M12 M13 T2 瞄准线，节拍规则）。每条写：WebGPU 写法要点（节点材质类型、要赋的节点、混合、是否进 emissive MRT）、参数表（取参考仓默认值）、所属档位（L / M / H） | 210 | G4 §1.1、§2.1；G2 §1.1、§1.2、§1.5、§3.2；G1 §1.5 |
 | `references/recipes-body-world.md` | N4 状态（M10 M05 M08）→ N6 环境（M08 M14 M07 K06 C11）→ N8 拾取 / 升级 / UI 相邻（M14 M11 M13）→ N9 死亡溶解（M01 K07，阴影同步镂空）→ N11 格挡护盾（M03 C07）→ N13 地面场（M15 C09）→ N14 转场（P17 和红线）→ N15 选中 / 可交互高亮（M06 反向外壳恒定像素宽、P05 后处理描边对象 ≤3 个、P07 / X06 像素描边、M17 菲涅尔轮廓光；脉冲 ≤1 Hz；和 UI 焦点框的分界）。写法同上 | 220 | G2 §1.1 状态、§1.2 GroundField、§1.7 格挡；G4 R1–R8、R14、§2.2 P5 P7 |
@@ -267,29 +267,29 @@ export class VFXDirector {
 | D7 | 像素冲刺斩 | N10 N5 N1 | S1-c 3D 低分辨率 | X01（`pixelationPass` pixelSize 4）X03 X04 X05 X06 X07 X08 X09 | 新月刀光 sweep 0.06 / hold 0.06 / trail 0.24 s；残影每 1/30 s 一个、最多 7 个、寿命 0.16 s；30 fps 步进（姿势 12 fps）；抖动 0.55（G1 §1.1、§1.5、§3.1） | 像素管线本身省（场景降到 1/16）；low 残影减到 3 个 | 不开全屏 bloom；闪光 ≤1 次 / 秒；可切「像素 off / on」对照 |
 | D8 | 冰冻状态 + 火把 + 拾取 + 可交互高亮小品 | N4 N6 N8 N15 | S2 卡通（ice / fire / light） | M10 M08 C11 M14 M11 T2 M06 M17 P05 | 冻结 progress 0.9 s 从脚往上（front = amount×1.25 − 0.12，G2 §1.1）；火把公告板只绕 y 轴朝向、锚点在底边（flames，G4 §1.2）；固定 4 盏光池；拾取爆星 + Line2 引导线；宝箱悬停时反向外壳描边（恒定 2 px，自定）加菲涅尔轮廓光 p = 3、≤1 Hz 呼吸（G4 R3、R6），按 `O` 键切到后处理 `outline()` 对照（P05，edgeGlow 0） | low：火苗数量 ×0.3、关星点光晕，只留反向外壳描边 | 闪光 0；循环无接缝；描边不进 bloom |
 
-覆盖：N1–N13 和 N15 都有（N14 转场属于红线高风险区，只在 eval 反例库用静态帧条讲，不做示范）；风格覆盖 S1、S2、S3、S4、S6、S8 六种，另用 URL 开关 `retro=1` 把任意示范切到 S9 对照（冒烟项 S13 通过才开）；包含 1 个像素风（D7，`PixelationPassNode`）、1 个刀光（D2）、1 个护盾（D4）和 1 个溶解（D3）、1 个 TSL 自写冲击波（D5）。
+覆盖：N1–N13 和 N15 都有（N14 转场属于红线高风险区，只在 eval 反例库用静态帧条讲，不做示范）；风格覆盖 S1、S2、S3、S4、S6、S8 六种，另用 URL 开关 `retro=1` 把任意示范切到 S9 对照（2026-12-08 冒烟实测 S13：管线能跑，可以开，但 quarks 批与 `Line2` 要放在 retroPass 之外渲染，见 §3.5）；包含 1 个像素风（D7，`PixelationPassNode`）、1 个刀光（D2）、1 个护盾（D4）和 1 个溶解（D3）、1 个 TSL 自写冲击波（D5）。
 
 ### 3.3 三档切换
 
 - 界面：右上角 `low / med / high / auto` 四个按钮，键盘 `1 / 2 / 3 / 0`；URL `?tier=`。
 - `setTier` 做的事：quarks `setProfile`（high、med 用 desktop 档；low 用 mobile 档，关软粒子、开 `fastColorDecode`）；发射乘子 1 / 0.6 / 0.3，同时缩尺寸、不补面积；按 `tierMask` 增删对象；后处理：low 关 MRT 和 bloom，med 开 bloom（`setResolutionScale(0.5)`），high 再开软粒子和演出用 P10 / P11；`pixelRatio` 上限 2 / 1.5 / 1。
 - `auto`：交给 `governor.js`，HUD 显示当前档和最近一次升降的原因（帧预算、掉 vsync 比例）。
-- WebGL2 回退后端：不论选哪档，compute 类（K04 / K05 / K06 / T4）关闭并在 HUD 提示「compute 不可用，已降级」（照 nixie 的显式回退，不静默缩量）。
+- WebGL2 回退后端：T4 和用到 atomic 的 compute 关闭，并在 HUD 提示「compute 不可用，已降级」（照 nixie 的显式回退，不静默缩量）；K04 / K05 / K06 里只用 `instancedArray + compute + toAttribute`、不用 atomic 的可以照开，但先按 M 档上限。2026-12-08 冒烟实测 S3：回退后端能跑基本 compute，T4 写法读回错误、atomic 是静默失败（不抛异常），所以按 `renderer.backend.isWebGPUBackend` 预先关，不靠捕获异常；回退后端 compute 性能未测。
 
 ### 3.4 屏占比和闪光的实时读数
 
 | 读数 | 方法 | 口径对齐 |
 |---|---|---|
 | 后端 | `renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2'` | ADR §2.1 第 5 条 |
-| 帧耗时 | CPU：`performance.now()`；GPU：时间戳查询可用时显示（r187 接口待核，冒烟 S9） | — |
-| draw call、在场粒子、批数 | `renderer.info`（字段名待核，冒烟 S9）；quarks 批里各系统 `particleNum` 求和；`batch.batches.length` | G3 §3.4 |
-| VFX 覆盖率 | 场景 pass 的 MRT 加一路 `vfxMask`：特效材质写 1，其余写 0；输出缩到 256×144 读回，求均值 | 只统计特效像素，所以静态亮天空不会被算进来（对照 §5.3 的误报问题） |
+| 帧耗时 | CPU：`performance.now()`；GPU：构造渲染器时 `trackTimestamp: true`，再 `await renderer.resolveTimestampsAsync('render' \| 'compute')`（返回毫秒，同时写进 `info.render.timestamp` / `info.compute.timestamp`；2026-12-08 冒烟实测 S9：两种后端都可用，WebGPU 的 render 时间戳渲染后立刻读是 0，要隔帧读） | — |
+| draw call、在场粒子、批数 | `renderer.info.render.drawCalls`（2026-12-08 冒烟实测 S9 核实字段名；动画循环每帧开头自动清零，要在 `setAnimationLoop` 里每帧读一次，手动连调 `render()` 会累加）；quarks 批里各系统 `particleNum` 求和；`batch.batches.length` | G3 §3.4 |
+| VFX 覆盖率 | 场景 pass 的 MRT 加一路 `vfxMask`：特效材质写 1，其余写 0；输出缩到 256×144 读回，求均值（2026-12-08 冒烟实测 S12：`material.mrtNode` 按材质写值可行，quarks 批建好后挂 `mrtNode` 也接得上；附件跟着材质混合，加法混合时存的是 α 累加，判特效像素用 `> 0`；`setTier` 重建批之后要重新挂） | 只统计特效像素，所以静态亮天空不会被算进来（对照 §5.3 的误报问题） |
 | VFX 高亮屏占比 | 同一次读回里，`vfxMask = 1` 且最终输出像素满足 vfx_probe 的高亮判据（Rec.601 ≥200，或 max(RGB) ≥240，或 max ≥200 且饱和度 >0.65）的比例；分母是整屏 | 判据与 `vfx_probe.py` `PROBE_DEFAULTS` 逐值一致；HUD 超过 8% 变黄、超过 10% 变红 |
 | 闪光 / 秒 | 同一次读回算每块的 WCAG 相对亮度（块网格 64×36）；逐块滞回：相对上一个极值反向变化 ≥0.10 且较暗一侧 <0.80 才算一次跳变；10° 视场窗口按整屏面积的 11.1% 换算，窗口内跳变块 ≥25% 算一次帧级跳变；一对相反跳变算 1 次闪光，1 秒闭区间滑窗 | 常量照抄 `vfx_probe.py`；窗口阈值用 §5.3 的 floor 修法，保证不比 WCAG 宽 |
 | 全屏闪警报 | 100 ms 内 ≥80% 的块同时变亮：亮跳 Δ ≥0.10 → 红色警报（全屏闪白）；0.03 ≤ Δ <0.10 记一次弱提亮，1 s 滑窗内 >3 次 → 红色警报；减闪模式下出现任何一次弱提亮 → 红色警报 | 和 §5.2 给 vfx_probe 补的「全屏同步亮跳」判据同口径 |
 | overdraw（诊断模式） | 照 sparcoon：把特效材质的输出临时换成常量 1/255、加法混合，渲到 1/4 分辨率离屏目标，读回求 `covered / (w·h)`、`fragments / covered`、`max`；分 `rasterized` 和 `surviving` 两种计数；quarks 批要通过覆写 `createBatch` 才能换输出（冒烟 S12） | G3 §1.8 |
 
-- 读回用 `renderer.readRenderTargetPixelsAsync`（r187 签名与 WebGL2 回退可用性待核，冒烟 S7）；平时 15 Hz 采样，`?meter=full` 时每帧采样；读回有 1–3 帧延迟，算法按采样帧的帧号计时。
+- 读回用 `renderer.readRenderTargetPixelsAsync( renderTarget, x, y, width, height, textureIndex = 0, faceIndex = 0 )`，RGBA8 目标返回 `Uint8Array`，长度 w×h×4（2026-12-08 冒烟实测 S7：两种后端都可用；**行序相反**，WebGPU 第 0 行在顶部、WebGL2 在底部，读数模块先统一翻成顶部在前；单次读回 WebGPU 约 0.5 ms、WebGL2 9–23 ms）；平时 15 Hz 采样，`?meter=full` 时每帧采样；读回有 1–3 帧延迟，算法按采样帧的帧号计时。
 - 读数不可用时 HUD 显示「N/A（后端不支持）」，不显示 0。
 
 ### 3.5 URL 开关
@@ -305,7 +305,7 @@ export class VFXDirector {
 | `hitfeel=off` | 打击感对照：`hit` 事件照发，`shake` 和 `hitStop` 置 0 | 照 codex「打击感 OFF 对照」；验证特效本体不靠顿帧撑着 |
 | `bg=dark\|noon` | 暗场或正午光照 | 正午可读性检查（ultra Noon 模式） |
 | `meter=off\|on\|full\|overdraw` | 读数模式 | — |
-| `retro=1` | 输出改走 `retroPass`（P13），把当前示范切到 S9 PS1 复古对照；和 D7 的像素管线互斥 | 冒烟项 S13 通过才开放 |
+| `retro=1` | 输出改走 `retroPass`（P13），把当前示范切到 S9 PS1 复古对照；和 D7 的像素管线互斥 | 2026-12-08 冒烟实测 S13：两种后端都能跑，可以开放，但有三条限制——quarks 批和 `Line2` 进 retroPass 会被画坏，要单独渲染后叠加；节点材质不会被顶点吸附（RetroPassNode 拷属性时把 `vertexNode` 冲成 null），要吸附的场景物体用经典材质或另打补丁；MRT `emissive` 附件是 8 位，发光按 ≤1 设计 |
 | `hud=0`、`paused=1` | 隐藏 HUD、暂停 | 录屏和截图用 |
 
 ## 4 P2 冒烟测试清单
@@ -330,6 +330,24 @@ export class VFXDirector {
 | S11 | tslfx 在 r187 上能否运行（`Loop(uniform)`、`vertexIndex` 取模） | G4 §1.1 坑、§5.2 第 7–8 条 | 跑 tslfx 的 impact 和 shape 两个工厂 | 只借算法，用 r187 写法自写 M11 / M13 |
 | S12 | MRT 给不同材质写不同值（`vfxMask`、`outlineId`）；quarks 批能否接 MRT | G4 §5.2 第 9 条 | 给特效材质设 `mrtNode`，读回 `vfxMask` | 改为单独用特效层（`camera.layers`）多渲一次 1/4 分辨率遮罩 |
 | S13 | `RetroPassNode`（S9）在 r187 两种后端能否运行；换材质渲染后特效材质的 `emissiveNode` 能否保留；自带 `vertexNode` 的 quarks 批、`Line2` 是否不被顶点吸附；8 位目标下 bloom 的表现；`posterize` 在 r187 的 TSL 导出名 | G4 §0 第 8 条、§2.2 P13；`RetroPassNode.js:57-61, 84-111, 198-202, 241-253` | 最小场景开 `retroPass` + P18，依次加 quarks 系统、`Line2`、写 `emissiveNode` 的 M17 材质、MRT emissive + bloom，分别带和不带 `?forceWebGL=1`，截图对比 | 只开不带 bloom 的 `retroPass` + P18；`emissiveNode` 丢失时 S9 的发光改写进 `colorNode`；不被吸附的组件接受现状或换成网格公告板；两种后端都跑不起来就关闭 `retro=1`，S9 只在文档里讲 |
+
+**2026-12-08 冒烟实测结果**（Chrome 158，WebGPU 与 `?forceWebGL=1` 各跑一次；页面在 `smoke/`，证据与细节见 [`smoke-report.md`](smoke-report.md)）：
+
+| ID | WebGPU | WebGL2 | 一句话结论 | 退路 |
+|---|---|---|---|---|
+| S1 | 通过 | 通过 | quarks billboard + trail 两种后端都能跑 | 未启用 |
+| S2 | 通过 | 通过 | S1 场景固定种子，按行序对齐后两种后端逐像素相同（D1 未做，按 §4 原判据待补测） | 未启用 |
+| S3 | 通过 | ① 通过 ② 未通过 ③ 不支持 | 基本 compute 能跑；T4 写法读回错误；atomic 静默失败 | 启用「T4 只在 WebGPU 档」「WebGL2 关 atomic 类」 |
+| S4 | 通过 | 通过 | 基础包与 webgpu 入口都能加载 | 未启用 |
+| S5 | 通过 | 通过（附注） | 原版正交下整片不可见；补丁后与透视逐值一致；WebGL2 每帧第一个读深度拷贝的物体会读错，用「替死」软粒子绕开 | 未启用（补丁生效） |
+| S6 | 未测 | 未测 | 按 P2a 任务书只核了 npm peer 范围（不含 r187，另需 React / R3F），未安装、未运行 | catalog 注明需实测 |
+| S7 | 通过 | 通过 | 签名已核；两种后端读回行序相反 | 未启用 |
+| S8 | 已查清 | 已查清 | `maxParticle` 是死参数；移出场景一帧就自毁，藏起来（`visible = false`）不会 | 不适用 |
+| S9 | 通过 | 通过 | `info.render.drawCalls`；时间戳两种后端都可用 | 未启用 |
+| S10 | 通过 | 通过 | `maskNode`（或 alpha 写进 `colorNode`）阴影同步镂空，`opacityNode + alphaTest` 不同步 | 未启用；D3 用 `maskNode` |
+| S11 | 通过 | 通过 | impact、shape 能跑，`vertexIndex.mod(3)` 可用；shape 的 fade 要设下限 | 未启用 |
+| S12 | 通过 | 通过 | 按材质写 `vfxMask` / `objId` 可行，quarks 批也接得上 | 未启用 |
+| S13 | 通过（附注） | 通过（附注） | 管线能跑、emissive 保留；节点材质不吸附，quarks 批与 `Line2` 被画坏，emissive 截到 1 | 部分启用：quarks / `Line2` 不进 retroPass，发光按 ≤1 |
 
 ## 5 P1 阈值校准建议
 
@@ -406,7 +424,7 @@ export class VFXDirector {
 | `gif11-reduced-flash-off-vs-on.gif` | 减闪模式对照（D2 或 D4） | §1.2 第 4 步 |
 | `gif12-hud-meters.gif` | HUD 读数特写：覆盖率、高亮屏占比、闪光 / 秒 | §3.4 |
 | `gif13-noon-readability.gif` | 同一组特效在 `bg=dark` 和 `bg=noon` 下左右对照（正午可读性） | V1 读图 |
-| `gif14-retro-ps1-toggle.gif` | 同一示范（D5 或 D8）在默认风格和 `retro=1`（S9）之间切换；冒烟项 S13 不过就不做 | S9 |
+| `gif14-retro-ps1-toggle.gif` | 同一示范（D5 或 D8）在默认风格和 `retro=1`（S9）之间切换；冒烟项 S13 不过就不做（2026-12-08 冒烟实测：S13 通过但有限制，可以做，限制见 §3.5） | S9 |
 | `lab-screenshot.png` | 实验室整页截图：示范列表、三档按钮、HUD 读数（门禁必需，静态图） | README |
 
 总量超过 20 MB 时先缩 gif10–gif14 的时长到 2.5 s。
@@ -442,6 +460,6 @@ export class VFXDirector {
 
 - 命中事件契约（`hit {point, power, index, role, dir, shake, hitStop, t}`）和「元素 × 招式」结构在 VFXDirector 里自写，见 `director-design.md` ② ⑪；片段引用附 MIT 署名。
 - `find-existing-catalog.md` 把它列为可用的现成库，注明「peer 依赖钉 three 0.186，用于 r187 需要实测」。
-- 冒烟 S6 照做，结论只用于 catalog 的兼容性注记，不阻塞 P2。
+- 冒烟 S6 照做，结论只用于 catalog 的兼容性注记，不阻塞 P2。（2026-12-08 冒烟实测：P2a 任务书把 S6 收窄为只核 npm peer 范围，结果 `three >=0.186.0 <0.187.0`，未安装、未运行，catalog 写「未实测，需实测」。）
 
 其余分歧（编码合并、顿帧期间特效时钟、「先找现成」放在 add、三档比例口径）已在 §0.2 和 §5 按证据定了默认做法；S9、N15 的单列由主会话 2026-12-08 裁定，见 §0.2。

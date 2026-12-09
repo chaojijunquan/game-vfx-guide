@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S7">
+<head>
+<meta charset="UTF-8" />
+<title>S7 readRenderTargetPixelsAsync 签名与可用性 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S7 r187 <code>renderer.readRenderTargetPixelsAsync</code>：签名、返回类型、行序、子区域、耗时；以及退路「2D canvas 拷贝」是否可用</h3>
+<p>目标 256&times;144 RGBA8；清屏色线性 (0.25, 0.5, 0.75)；上半屏一块纯红平面。判据：返回 Uint8Array、长度 = w&times;h&times;4、像素值与写入一致（容差 2）。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const renderer = await C.createRenderer( { width: 256, height: 144 } );
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+	const W = 256, H = 144;
+	const scene = new THREE.Scene();
+	const camera = new THREE.OrthographicCamera( - 1, 1, 1, - 1, 0.1, 10 );
+	camera.position.z = 5;
+	const red = new THREE.Mesh( new THREE.PlaneGeometry( 2, 1 ), new THREE.MeshBasicNodeMaterial( { color: 0xff0000 } ) );
+	red.position.y = 0.5;
+	scene.add( red );
+	renderer.setClearColor( new THREE.Color().setRGB( 0.25, 0.5, 0.75, THREE.LinearSRGBColorSpace ), 1 );
+
+	const rt = C.makeTarget( W, H );
+	renderer.setRenderTarget( rt );
+	renderer.render( scene, camera );
+
+	const full = await C.readTarget( renderer, rt );
+	const at = ( px, w, x, y ) => Array.from( px.slice( ( y * w + x ) * 4, ( y * w + x ) * 4 + 4 ) );
+	const row0 = at( full.px, W, 128, 0 ), rowLast = at( full.px, W, 128, H - 1 );
+	const isRed = ( p ) => p[ 0 ] > 250 && p[ 1 ] < 3 && p[ 2 ] < 3;
+	const isClear = ( p ) => Math.abs( p[ 0 ] - 64 ) <= 2 && Math.abs( p[ 1 ] - 128 ) <= 2 && Math.abs( p[ 2 ] - 191 ) <= 2;
+	const rowOrder = isRed( rowLast ) && isClear( row0 ) ? 'row 0 = bottom (GL convention)' : isRed( row0 ) && isClear( rowLast ) ? 'row 0 = top' : 'unknown';
+
+	const sub = await C.readTarget( renderer, rt, 16, 8, 64, 32 );
+	const odd = await C.readTarget( renderer, rt, 0, 0, 100, 50 );
+
+	const times = [];
+	for ( let i = 0; i < 10; i ++ ) {
+
+		renderer.render( scene, camera );
+		times.push( ( await C.readTarget( renderer, rt ) ).ms );
+
+	}
+
+	// 退路：画到 canvas 后立刻（同一个任务里）用 2D canvas drawImage 拷贝
+	renderer.setRenderTarget( null );
+	renderer.render( scene, camera );
+	const c2 = document.createElement( 'canvas' );
+	c2.width = W; c2.height = H;
+	const ctx = c2.getContext( '2d', { willReadFrequently: true } );
+	ctx.drawImage( renderer.domElement, 0, 0 );
+	const img = ctx.getImageData( 0, 0, W, H ).data;
+	const canvasTop = at( img, W, 128, 2 ), canvasBottom = at( img, W, 128, H - 3 );
+	const canvasCopyWorks = isRed( canvasTop ) && ( canvasBottom[ 3 ] > 0 && canvasBottom[ 2 ] > 100 );
+
+	const fullOk = full.type === 'Uint8Array' && full.length === full.expectedLength && rowOrder !== 'unknown';
+	const subOk = sub.length === sub.expectedLength;
+	const errors = C.capturedErrors();
+	const pass = errors.length === 0 && fullOk && subOk;
+	C.report( { backend, pass, details: {
+		signature: 'readRenderTargetPixelsAsync( renderTarget, x, y, width, height, textureIndex = 0, faceIndex = 0 ) -> Promise<TypedArray>',
+		full: { type: full.type, length: full.length, expectedLength: full.expectedLength, ms: full.ms, row0, rowLast, rowOrder },
+		sub: { region: [ 16, 8, 64, 32 ], type: sub.type, length: sub.length, expectedLength: sub.expectedLength, firstPixel: at( sub.px, 64, 0, 0 ) },
+		oddWidth: { region: [ 0, 0, 100, 50 ], length: odd.length, expectedLength: odd.expectedLength },
+		readMs10: times,
+		canvasCopyFallback: { works: canvasCopyWorks, top: canvasTop, bottom: canvasBottom, note: 'sRGB 画布，数值经过输出色彩空间换算' }
+	} } );
+
+} );
+</script>
+</body>
+</html>

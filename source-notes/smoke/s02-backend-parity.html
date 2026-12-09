@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S2">
+<head>
+<meta charset="UTF-8" />
+<title>S2 forceWebGL 回退画面一致 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S2 两种后端画面一致（S1 最小粒子场景，种子 7，固定步长 1/60，t = 1.2 s）</h3>
+<p>同一页里建两个渲染器：A = 默认（期望 WebGPU），B = forceWebGL（WebGL2），各自用同一种子建场景、各自读回 256&times;144 离屏目标，先按各自后端的读回行序统一成「第 0 行 = 顶部」，再逐像素比较（未对齐的差值也一并记录）。
+带 <code>?forceWebGL=1</code> 时 A 也强制 WebGL2，变成「WebGL2 对 WebGL2」的确定性对照（差值应为 0）。</p>
+<p>判据：两图每通道平均绝对差 &le; 6/255；VFX 高亮屏占比差 &le; 1 个百分点；两边 CPU 模拟状态完全相同。</p>
+<div id="view" style="display:flex;gap:8px"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as C from './smoke-common.js';
+import { buildQuarksScene } from './quarks-scene.js';
+
+C.run( async ( setBackend ) => {
+
+	const W = 256, H = 144, STEPS = 72;
+	const shoot = async ( renderer ) => {
+
+		const q = buildQuarksScene( { seed: 7 } );
+		for ( let i = 0; i < STEPS; i ++ ) q.step( 1 / 60 );
+		const rt = C.makeTarget( W, H );
+		renderer.setRenderTarget( rt );
+		renderer.render( q.scene, q.camera );
+		const raw = await C.readTarget( renderer, rt );
+		const rb = await C.readTopDown( renderer, rt );
+		renderer.setRenderTarget( null );
+		renderer.render( q.scene, q.camera );
+		return { raw: raw.px, px: rb.px, rowOrder: rb.rowOrder, stats: C.pixelStats( rb.px, W, H ), stateHash: q.stateHash(), particles: q.systems.billboard.particleNum + q.systems.trail.particleNum };
+
+	};
+
+	const A = await C.createRenderer( { width: 384, height: 216 } );
+	const B = await C.createRenderer( { width: 384, height: 216, options: { forceWebGL: true } } );
+	const nameA = C.backendName( A ), nameB = C.backendName( B );
+	setBackend( nameA + ' vs ' + nameB );
+
+	const a = await shoot( A );
+	const b = await shoot( B );
+	const diff = C.meanAbsDiff( a.px, b.px, W, H );
+	const diffWithoutRowAlign = C.meanAbsDiff( a.raw, b.raw, W, H );
+	const brightDiffPP = +( Math.abs( a.stats.brightRatio - b.stats.brightRatio ) * 100 ).toFixed( 4 );
+	const sameSim = a.stateHash === b.stateHash && a.particles === b.particles;
+
+	const errors = C.capturedErrors();
+	const pass = errors.length === 0 && sameSim && diff.meanAbsDiff <= 6 && brightDiffPP <= 1;
+	C.report( { backend: nameA + ' vs ' + nameB, pass, details: {
+		seed: 7, t: STEPS / 60, size: [ W, H ],
+		A: { backend: nameA, rowOrder: a.rowOrder, stats: a.stats, stateHash: a.stateHash, particles: a.particles },
+		B: { backend: nameB, rowOrder: b.rowOrder, stats: b.stats, stateHash: b.stateHash, particles: b.particles },
+		sameSimulation: sameSim,
+		diff, diffWithoutRowAlign, brightDiffPP,
+		thresholds: { meanAbsDiffMax: 6, brightDiffPPMax: 1 }
+	} } );
+
+} );
+</script>
+</body>
+</html>

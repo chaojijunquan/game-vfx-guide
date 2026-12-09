@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S1">
+<head>
+<meta charset="UTF-8" />
+<title>S1 three.quarks/webgpu 两种后端 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S1 three.quarks/webgpu 在 r187 上：1 个 billboard 系统 + 1 个 trail 系统</h3>
+<p>判据：控制台 0 error；batch.batches.length &ge; 2；读回区域非空像素 &gt; 0。加 <code>?forceWebGL=1</code> 走 WebGL2 后端。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as C from './smoke-common.js';
+import { buildQuarksScene } from './quarks-scene.js';
+
+C.run( async ( setBackend ) => {
+
+	const env = await C.envInfo();
+	const renderer = await C.createRenderer();
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+
+	const q = buildQuarksScene( { seed: 7 } );
+	for ( let i = 0; i < 60; i ++ ) q.step( 1 / 60 );
+
+	const rt = C.makeTarget( 256, 144 );
+	renderer.setRenderTarget( rt );
+	renderer.render( q.scene, q.camera );
+	const rb = await C.readTarget( renderer, rt );
+	const stats = C.pixelStats( rb.px, 256, 144 );
+	renderer.setRenderTarget( null );
+	renderer.render( q.scene, q.camera );
+
+	const errors = C.capturedErrors();
+	const batches = q.batch.batches.length;
+	const pass = errors.length === 0 && batches >= 2 && stats.nonEmptyPixels > 0;
+	C.report( { backend, pass, details: {
+		env,
+		batches,
+		batchTypes: q.batch.batches.map( ( b ) => b.constructor.name ),
+		particleNum: { billboard: q.systems.billboard.particleNum, trail: q.systems.trail.particleNum },
+		readback: { type: rb.type, length: rb.length, expectedLength: rb.expectedLength, ms: rb.ms },
+		stats,
+		drawCallsLastFrame: renderer.info.render.drawCalls
+	} } );
+
+	// 报告之后继续播放，只为截图肉眼确认画面。
+	renderer.setAnimationLoop( () => { q.step( 1 / 60 ); renderer.render( q.scene, q.camera ); } );
+
+} );
+</script>
+</body>
+</html>

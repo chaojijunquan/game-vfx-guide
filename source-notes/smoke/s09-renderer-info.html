@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S9">
+<head>
+<meta charset="UTF-8" />
+<title>S9 renderer.info 字段名与 GPU 时间戳 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S9 r187 <code>renderer.info</code> 的结构与 draw call 字段名；GPU 时间戳查询是否可用</h3>
+<p>场景放 20 个独立网格 + 1 个 3 系统的 quarks 批，渲染一帧后打印 <code>renderer.info</code>；渲染器带 <code>trackTimestamp: true</code>，再 <code>await renderer.resolveTimestampsAsync('render')</code>。
+判据：能拿到 draw call 计数且数值与场景对得上（&ge; 20）；时间戳可用与否如实记录。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { Fn, instancedArray, instanceIndex, float } from 'three/tsl';
+import * as C from './smoke-common.js';
+import { buildQuarksScene } from './quarks-scene.js';
+
+const shape = ( obj, depth = 0 ) => {
+
+	const o = {};
+	for ( const k of Object.keys( obj ) ) {
+
+		const v = obj[ k ];
+		if ( v && typeof v === 'object' && ! ( v instanceof WeakMap ) && depth < 1 ) o[ k ] = shape( v, depth + 1 );
+		else o[ k ] = v instanceof WeakMap ? 'WeakMap' : v;
+
+	}
+
+	return o;
+
+};
+
+C.run( async ( setBackend ) => {
+
+	const renderer = await C.createRenderer( { options: { trackTimestamp: true } } );
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+
+	const q = buildQuarksScene( { seed: 7 } );
+	for ( let i = 0; i < 20; i ++ ) {
+
+		const m = new THREE.Mesh( new THREE.BoxGeometry( 0.2, 0.2, 0.2 ), new THREE.MeshBasicNodeMaterial( { color: 0x335577 } ) );
+		m.position.set( ( i % 10 - 4.5 ) * 0.5, 2.6 + Math.floor( i / 10 ) * 0.4, 0 );
+		q.scene.add( m );
+
+	}
+
+	for ( let i = 0; i < 30; i ++ ) q.step( 1 / 60 );
+
+	const N = 256;
+	const buf = instancedArray( N, 'float' );
+	const comp = Fn( () => { buf.element( instanceIndex ).addAssign( float( 1 ) ); } )().compute( N );
+
+	renderer.info.reset();
+	await renderer.computeAsync( comp );
+	renderer.render( q.scene, q.camera );
+	const afterOneFrame = shape( renderer.info );
+
+	let timestamp = { trackTimestampOption: true, backendTrackTimestamp: renderer.backend.trackTimestamp };
+	try {
+
+		const renderNs = await renderer.resolveTimestampsAsync( 'render' );
+		const computeNs = await renderer.resolveTimestampsAsync( 'compute' );
+		timestamp = Object.assign( timestamp, { resolveRender: renderNs, resolveCompute: computeNs, infoRenderTimestamp: renderer.info.render.timestamp, infoComputeTimestamp: renderer.info.compute.timestamp } );
+
+	} catch ( e ) {
+
+		timestamp.error = String( e && e.message || e );
+
+	}
+
+	if ( backend === 'WebGPU' ) timestamp.deviceHasTimestampQuery = renderer.backend.device ? renderer.backend.device.features.has( 'timestamp-query' ) : null;
+	if ( backend === 'WebGL2' ) timestamp.disjointTimerExt = !! renderer.backend.disjoint;
+
+	// 连续几帧，看 drawCalls 是每帧清零还是累计
+	const perFrame = [];
+	for ( let i = 0; i < 3; i ++ ) {
+
+		renderer.render( q.scene, q.camera );
+		perFrame.push( { frame: renderer.info.frame, renderDrawCalls: renderer.info.render.drawCalls, renderFrameCalls: renderer.info.render.frameCalls, renderCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles } );
+
+	}
+
+	const errors = C.capturedErrors();
+	const pass = errors.length === 0 && typeof afterOneFrame.render.drawCalls === 'number' && afterOneFrame.render.drawCalls >= 20;
+	C.report( { backend, pass, details: { infoAfterOneFrame: afterOneFrame, perFrame, timestamp, quarksBatches: q.batch.batches.length } } );
+	renderer.setAnimationLoop( () => { q.step( 1 / 60 ); renderer.render( q.scene, q.camera ); } );
+
+} );
+</script>
+</body>
+</html>

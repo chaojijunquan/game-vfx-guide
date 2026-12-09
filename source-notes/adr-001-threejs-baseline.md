@@ -3,6 +3,7 @@
 - 状态：已采纳（P0 spike，2026-12-08；同日按「通天大仙」拍板把渲染主线从 WebGL2 改为 WebGPU + TSL）
 - 范围：`demo/vfx-lab.html`、`code/threejs/`、`skills/game-vfx-add/examples/threejs/`
 - 取证方式：只读查询（`npm view`、`gh api`、unpkg 读源码），没有登录、fork、star，也没有下载库文件进仓库
+- 2026-12-08 冒烟实测回写：P2 已把三个库 vendoring 进 `demo/vendor/`（清单与 sha 见 [`../demo/vendor/README.md`](../demo/vendor/README.md)），并在 Chrome 158 上跑完 S1–S13，结论回写到下文标「2026-12-08 冒烟实测」的句子，证据见 [`smoke-report.md`](smoke-report.md)
 - 源码引用一律钉在 three.js 的 `r187` 标签（commit `456a78fd22f4ce11d929fd62c8579b83be06008a`，`gh api repos/mrdoob/three.js/git/ref/tags/r187` 查得），行号按该标签的文件
 
 ## 决定摘要
@@ -59,7 +60,7 @@ $ npm view three time --json | grep -E '"0\.18[4-7]\.0"'
 
 约束：渲染前必须 `await renderer.init()`。`Renderer.js` 第 1823 行在未初始化时调用 `.render()` 会抛错 `Use "await renderer.init();" before rendering.`
 
-以上是读源码得出的结论，**真机回退（关掉 WebGPU 的浏览器里画面是否一致）待 P2 实测**。
+以上是读源码得出的结论。2026-12-08 冒烟实测（S1、S2）：Chrome 158 默认拿到 WebGPU 后端，`forceWebGL: true` 拿到 WebGL2 后端；S1 的 quarks 粒子场景（固定种子）在两种后端读回逐像素相同。注意两种后端 `readRenderTargetPixelsAsync` 的行序相反（WebGPU 第 0 行在顶部，WebGL2 在底部），比较前要先对齐。
 
 ### 2.2 选择理由
 
@@ -81,7 +82,7 @@ $ npm view three time --json | grep -E '"0\.18[4-7]\.0"'
 
 | 库 | 结论 | 出处 | 主线用法 / 替代方案 |
 |---|---|---|---|
-| three.quarks | **兼容** | `npm view three.quarks@0.18.0 exports` 有 `"./webgpu": { "import": "./dist/three.quarks.webgpu.esm.js" }`；README「WebGPU (three.js WebGPURenderer)」一节原文："It is built on TSL node materials, so it runs on the WebGPU backend **and** on WebGPURenderer's WebGL2 fallback"，功能对照表里 billboard / stretched / mesh / **trail**、软粒子在 WebGPU 版都打勾；`three.quarks.webgpu.esm.js` 的导入是 `three`、`three/webgpu`、`three/tsl`、`three.quarks` | 主线粒子与拖尾用 `three.quarks/webgpu` 的 `BatchedRenderer`。README 提醒：WebGPURenderer 在线性帧缓冲里混合，半透明叠加会比 WebGL 略亮，要 WebGL 一致的混合需用 `QuarksCompositor`（多两个全屏 pass）。r187 实跑待 P2 冒烟测试 |
+| three.quarks | **兼容** | `npm view three.quarks@0.18.0 exports` 有 `"./webgpu": { "import": "./dist/three.quarks.webgpu.esm.js" }`；README「WebGPU (three.js WebGPURenderer)」一节原文："It is built on TSL node materials, so it runs on the WebGPU backend **and** on WebGPURenderer's WebGL2 fallback"，功能对照表里 billboard / stretched / mesh / **trail**、软粒子在 WebGPU 版都打勾；`three.quarks.webgpu.esm.js` 的导入是 `three`、`three/webgpu`、`three/tsl`、`three.quarks` | 主线粒子与拖尾用 `three.quarks/webgpu` 的 `BatchedRenderer`。README 提醒：WebGPURenderer 在线性帧缓冲里混合，半透明叠加会比 WebGL 略亮，要 WebGL 一致的混合需用 `QuarksCompositor`（多两个全屏 pass）。2026-12-08 冒烟实测（S1、S4）：r187 两种后端都能跑 billboard 与 trail，importmap 下基础包与 webgpu 入口都能加载 |
 | pmndrs/postprocessing | **不兼容** | 6.39.6 README 用法是 `import { WebGLRenderer } from "three"`，`build/index.js` 依赖 `WebGLRenderTarget`；维护者 vanruesc 在 [#700](https://github.com/pmndrs/postprocessing/issues/700)（2025-04-18）回复 "Postprocessing will eventually support WebGPURenderer, but it's not the focus right now"，并在 [#643 评论](https://github.com/pmndrs/postprocessing/issues/643#issuecomment-2251483124) 说要等 WebGPURenderer 正式取代 WebGLRenderer 才迁移。v7 预发布版 `7.0.0-beta.16` 的 peer 是 `three >= 0.179.0 < 0.184.0`，也不覆盖 r187 | 改用 three.js 自带 TSL 后处理（见下） |
 | THREE.MeshLine | **不兼容**（读源码结论） | `three.meshline@2.0.0` 的 `src/THREE.MeshLine.js` 第 590 行 `class MeshLineMaterial extends ShaderMaterial`。r187 的 `src/renderers/webgpu/nodes/StandardNodeLibrary.js` 第 74–86 行只给标准材质（Phong / Standard / Physical / Toon / Basic / Lambert / Normal / Matcap / LineBasic / LineDashed / Points / Sprite / Shadow）登记了节点版；`src/renderers/common/nodes/NodeLibrary.js` 第 45–65 行 `fromMaterial()` 遇到没有登记的材质类型返回 `null`。所以 `ShaderMaterial` 子类不能被 WebGPURenderer 渲染。仓库搜索 "WebGPU" 无相关 issue | 拖尾 / 刀光用 three.quarks/webgpu 的 trail，或 TSL 自写 ribbon；粗线用 three.js 自带 `examples/jsm/lines/webgpu/Line2.js` + `src/materials/nodes/Line2NodeMaterial.js` |
 
@@ -91,8 +92,8 @@ $ npm view three time --json | grep -E '"0\.18[4-7]\.0"'
 - **bloom / 选择性 bloom**：`examples/jsm/tsl/display/BloomNode.js`。第 33–45 行的文档写明：选择性 bloom 用 MRT 输出 `emissive`，只让自发光的物体参与 bloom（`scenePass.setMRT( mrt( { output, emissive } ) )`）。官方示例 `webgpu_postprocessing_bloom_selective.html`、`webgpu_postprocessing_bloom_emissive.html`。
 - **色差**：`examples/jsm/tsl/display/ChromaticAberrationNode.js`、`RGBShiftNode.js`；官方示例 `webgpu_postprocessing_ca.html`。
 - **冲击波**：r187 的 `examples/jsm/tsl/display/` 目录里（共 49 个文件，`unpkg.com/three@0.187.0/examples/jsm/tsl/display/?meta` 列出）**没有冲击波节点**，用 TSL 自写屏幕空间径向 UV 扭曲。
-- **软粒子**：官方示例 `webgpu_particles_soft.html`；three.quarks/webgpu 也自动支持。
-- **GPU 粒子**：官方示例 `webgpu_compute_particles.html`（以及 `_rain`、`_snow`、`_fluid`）、`webgpu_instance_points.html`。compute 在 WebGL2 回退后端上能否跑、性能如何，**待 P2 实测**；实验室默认档位的粒子先走 three.quarks/webgpu，compute 粒子只放在高档位。
+- **软粒子**：官方示例 `webgpu_particles_soft.html`；three.quarks/webgpu 也自动支持。r187 的 `examples/jsm/tsl/utils/SoftParticles.js` 只按透视相机换算深度，正交相机下整片不可见；vendoring 时已按上游 `depthToViewZ` 的思路打补丁（2026-12-08 冒烟实测 S5，见 [`../demo/vendor/PATCHES.md`](../demo/vendor/PATCHES.md) P-001）。
+- **GPU 粒子**：官方示例 `webgpu_compute_particles.html`（以及 `_rain`、`_snow`、`_fluid`）、`webgpu_instance_points.html`。2026-12-08 冒烟实测（S3）：WebGL2 回退后端能跑 `instancedArray + compute + toAttribute`；compute 写普通 `StorageBufferAttribute` 再当顶点（T4）不行；atomic 不支持，而且是着色器报错进控制台、不抛异常，必须按 `renderer.backend.isWebGPUBackend` 预先关闭。回退后端的 compute 性能未测；实验室默认档位的粒子先走 three.quarks/webgpu，compute 粒子只放在高档位。
 - 以上示例文件名用 `gh api "repos/mrdoob/three.js/contents/examples?ref=r187"` 查得。
 
 ## 4. WebGL 生态对照（只进 references，不进主线代码）
@@ -110,7 +111,7 @@ $ npm view three time --json | grep -E '"0\.18[4-7]\.0"'
 
 ## 6. 实验室加载方式：vendoring + importmap
 
-方案（P2 落地，本步不下载）：
+方案（P0 时只定方案；2026-12-08 P2 已按此落地，实际拷贝的 32 个文件、sha 与补丁见 [`../demo/vendor/README.md`](../demo/vendor/README.md)、[`../demo/vendor/PATCHES.md`](../demo/vendor/PATCHES.md)）：
 
 - 目录：每个库一个文件夹，附该库原 LICENSE 文件（verify_repo 的第三方协议检查会逐个核对）。
 
@@ -140,7 +141,8 @@ $ npm view three time --json | grep -E '"0\.18[4-7]\.0"'
   </script>
   ```
 
-- 待 P2 冒烟测试：`three.quarks.esm.js`（WebGL 基础包）在 `"three"` 指向 `three.webgpu.js` 时能否正常加载（它 `import * as THREE from 'three'`）。
+- 2026-12-08 冒烟实测（S4）：`three.quarks.esm.js`（WebGL 基础包）在 `"three"` 指向 `three.webgpu.js` 时能正常加载；它从 `three` 具名导入的 52 个名字在 `three.webgpu.js` 里全部存在，两个入口都没有缺导出，不需要 shim。
+- 路径补充（2026-12-08 按 r187 包核对）：上面清单里的路径都存在；另外用到的 `SoftParticles.js` 在 `examples/jsm/tsl/utils/`，P18 的 `bayerDither` 在 `examples/jsm/tsl/math/Bayer.js`，都一并拷进了 vendor。
 - 不用 CDN：离线可跑、GitHub Pages 不依赖第三方 CDN 可用性、版本锁死不漂移。
 - `code/threejs/` 的参考实现只写裸模块名（`'three/webgpu'`、`'three/tsl'`、`'three.quarks/webgpu'`），由使用者自己的打包器或 importmap 解析，不硬编码 vendor 路径。
 
@@ -157,5 +159,6 @@ $ npm view three time --json | grep -E '"0\.18[4-7]\.0"'
 ## 后果与遗留
 
 - P2 冒烟测试清单：① three.quarks/webgpu 在 r187 上跑通，且两种后端下都能跑；② `forceWebGL` 回退画面；③ compute 粒子在 WebGL2 回退后端上的表现；④ importmap 下 three.quarks 基础包能否加载。
+  - 2026-12-08 冒烟实测，四项状态：① 已关闭，两种后端都能跑（S1）；② 已关闭，quarks 粒子场景两种后端逐像素相同（S2，只比了粒子场景，D1 做好后补测）；③ 部分关闭，基本 compute 能跑、T4 写法和 atomic 不能，性能未测（S3）；④ 已关闭，能加载（S4）。详见 [`smoke-report.md`](smoke-report.md)。
 - P4：无头 Chromium 下 WebGPU 是否可用，以及 `forceWebGL` 录制的一致性（第 5 节）。
-- 三个库的版本号以 P2 实际下载时的 `npm view` 为准；如有变动，更新本 ADR 并在 P2 回执里写明。
+- 三个库的版本号以 P2 实际下载时的 `npm view` 为准；如有变动，更新本 ADR 并在 P2 回执里写明。2026-12-08 下载时版本未变（three 0.187.0、three.quarks 0.18.0、quarks.core 0.18.0），tarball sha1 与 `npm view … dist.shasum` 一致。

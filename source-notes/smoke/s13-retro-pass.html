@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S13">
+<head>
+<meta charset="UTF-8" />
+<title>S13 RetroPassNode（S9 复古）可用性 · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S13 <code>retroPass</code> + P18（<code>bayerDither</code> &rarr; <code>posterize</code>）在 r187 两种后端上的表现</h3>
+<p>逐项：① 管线能否编译运行；② <code>emissiveNode</code>（节点材质）与 <code>emissive</code>（经典材质）在换材质渲染后是否保留；
+③ 顶点吸附：同一物体分别用 <code>retroPass</code> 与普通 <code>pass</code>（同样 0.25 分辨率）渲染，比较覆盖像素：0 = 没被吸附，少量差异 = 被吸附，差异超过覆盖面积 30% = 被画坏（下方缩略图左 retro、右普通）；对象依次是经典 MeshBasicMaterial 三角形、MeshBasicNodeMaterial 三角形、quarks billboard 批、Line2；
+④ MRT emissive + bloom 接在 retroPass 上能否运行，8 位目标下 emissive 2.6 被存成多少；⑤ <code>posterize</code> 在 three/tsl 的导出名。</p>
+<div id="view"></div>
+<div id="thumbs" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { pass, mrt, output, emissive, vec3, vec4, float, posterize } from 'three/tsl';
+import { retroPass } from 'three/addons/tsl/display/RetroPassNode.js';
+import { bayerDither } from 'three/addons/tsl/math/Bayer.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { Line2 } from 'three/addons/lines/webgpu/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { BatchedRenderer, ParticleSystem, ConstantValue, IntervalValue, ConstantColor, Vector4, SphereEmitter, RenderMode } from 'three.quarks/webgpu';
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const CW = 512, CH = 288, LW = 128, LH = 72;
+	const renderer = await C.createRenderer( { width: CW, height: CH } );
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+	const camera = new THREE.OrthographicCamera( - 16 / 9, 16 / 9, 1, - 1, 0.1, 20 );
+	camera.position.z = 5;
+	const rtLow = C.makeTarget( LW, LH );
+	const out = { posterizeExport: typeof posterize, bayerDitherExport: typeof bayerDither };
+	const quadOf = ( node ) => { const m = new THREE.NodeMaterial(); m.fragmentNode = node; return new THREE.QuadMesh( m ); };
+	const readNode = async ( node, rt = rtLow ) => {
+
+		const quad = quadOf( node );
+		renderer.setRenderTarget( rt );
+		quad.render( renderer );
+		const r = await C.readTarget( renderer, rt );
+		quad.material.dispose();
+		return r.px;
+
+	};
+
+	const order = await C.rowOrder( renderer );
+	const thumbs = document.getElementById( 'thumbs' );
+	const thumb = ( label, px ) => {
+
+		const img = order === 'bottom-first' ? C.flipRows( px, LW, LH ) : px;
+		const cv = document.createElement( 'canvas' );
+		cv.width = LW; cv.height = LH; cv.title = label;
+		cv.style.cssText = 'width:192px;image-rendering:pixelated;border:1px solid #333';
+		cv.getContext( '2d' ).putImageData( new ImageData( new Uint8ClampedArray( img.buffer.slice( 0, LW * LH * 4 ) ), LW, LH ), 0, 0 );
+		const fig = document.createElement( 'figure' );
+		fig.style.margin = '0';
+		fig.append( cv, Object.assign( document.createElement( 'figcaption' ), { textContent: label } ) );
+		thumbs.appendChild( fig );
+
+	};
+	const coverage = ( px ) => { const m = new Uint8Array( LW * LH ); for ( let i = 0; i < LW * LH; i ++ ) m[ i ] = Math.max( px[ i * 4 ], px[ i * 4 + 1 ], px[ i * 4 + 2 ] ) > 10 ? 1 : 0; return m; };
+	const coverDiff = ( a, b ) => { let d = 0, n = 0; for ( let i = 0; i < a.length; i ++ ) { if ( a[ i ] !== b[ i ] ) d ++; if ( a[ i ] || b[ i ] ) n ++; } return { differingPixels: d, coveredPixels: n }; };
+	const sceneOf = ( ...objs ) => { const s = new THREE.Scene(); s.background = new THREE.Color( 0x000000 ); s.add( ...objs ); return s; };
+	const plainLow = ( scene ) => { const p = pass( scene, camera ); p.setResolutionScale( 0.25 ); p.renderTarget.texture.minFilter = p.renderTarget.texture.magFilter = THREE.NearestFilter; return p; };
+	const triGeo = () => { const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( [ - 0.93, - 0.61, 0, 0.71, - 0.37, 0, 0.13, 0.67, 0 ], 3 ) ); return g; };
+
+	// ③ 顶点吸附
+	C.setPhase( 'snap' );
+	const subjects = {};
+	subjects.classicBasic = () => sceneOf( new THREE.Mesh( triGeo(), new THREE.MeshBasicMaterial( { color: 0xffffff } ) ) );
+	subjects.nodeBasic = () => sceneOf( new THREE.Mesh( triGeo(), new THREE.MeshBasicNodeMaterial( { color: 0xffffff } ) ) );
+	subjects.quarksBillboard = () => {
+
+		const batch = new BatchedRenderer();
+		const rng = C.mulberry32( 11 );
+		const ps = C.withRandom( rng, () => new ParticleSystem( {
+			duration: 1, looping: true, startLife: new ConstantValue( 5 ), startSpeed: new ConstantValue( 0 ), startSize: new IntervalValue( 0.15, 0.3 ),
+			startColor: new ConstantColor( new Vector4( 1, 1, 1, 1 ) ), emissionOverTime: new ConstantValue( 0 ),
+			emissionBursts: [ { time: 0, count: new ConstantValue( 12 ), cycle: 1, interval: 0.01, probability: 1 } ],
+			shape: new SphereEmitter( { radius: 0.8 } ), material: new THREE.MeshBasicMaterial( { color: 0xffffff } ), renderMode: RenderMode.BillBoard, worldSpace: true
+		} ) );
+		const s = sceneOf( batch, ps.emitter );
+		batch.addSystem( ps );
+		for ( let i = 0; i < 5; i ++ ) C.withRandom( rng, () => batch.update( 1 / 60 ) );
+		subjects._quarksParticles = ps.particleNum;
+		return s;
+
+	};
+	subjects.line2 = () => {
+
+		const g = new LineGeometry();
+		g.setPositions( [ - 1.3, - 0.7, 0, - 0.2, 0.55, 0, 0.6, - 0.45, 0, 1.4, 0.73, 0 ] );
+		const m = new THREE.Line2NodeMaterial( { color: 0xffffff, linewidth: 3 } );
+		const line = new Line2( g, m );
+		line.computeLineDistances();
+		return sceneOf( line );
+
+	};
+
+	const snap = {};
+	for ( const name of [ 'classicBasic', 'nodeBasic', 'quarksBillboard', 'line2' ] ) {
+
+		try {
+
+			const scene = subjects[ name ]();
+			const retroPx = await readNode( retroPass( scene, camera ) );
+			const plainPx = await readNode( plainLow( scene ) );
+			thumb( name + ' retro', retroPx );
+			thumb( name + ' plain', plainPx );
+			const d = coverDiff( coverage( retroPx ), coverage( plainPx ) );
+			// 差异为 0 = 没被吸附；差异占覆盖面积 > 30% = 形状都变了（被 retro 换材质画坏，看缩略图），不算吸附
+			const verdict = d.differingPixels === 0 ? 'not-snapped' : d.differingPixels / d.coveredPixels > 0.3 ? 'broken-under-retro' : 'snapped';
+			snap[ name ] = Object.assign( d, { verdict } );
+
+		} catch ( e ) {
+
+			snap[ name ] = { exception: String( e && e.message || e ) };
+
+		}
+
+	}
+
+	snap.quarksParticles = subjects._quarksParticles;
+	out.snap = snap;
+
+	// ② emissive 保留
+	C.setPhase( 'emissive' );
+	const em = {};
+	const redCount = ( px ) => { let n = 0; for ( let i = 0; i < LW * LH; i ++ ) if ( px[ i * 4 ] > 150 && px[ i * 4 + 1 ] < 40 ) n ++; return n; };
+	try {
+
+		const nodeMat = new THREE.MeshStandardNodeMaterial( { color: 0x000000 } );
+		nodeMat.emissiveNode = vec3( 1, 0, 0 );
+		const classicMat = new THREE.MeshStandardMaterial( { color: 0x000000, emissive: 0xff0000 } );
+		for ( const [ name, mat ] of [ [ 'emissiveNode_onNodeMaterial', nodeMat ], [ 'emissive_onClassicMaterial', classicMat ] ] ) {
+
+			const scene = sceneOf( new THREE.Mesh( new THREE.PlaneGeometry( 1.2, 1.2 ), mat ) );
+			const plain = redCount( await readNode( plainLow( scene ) ) );
+			const retro = redCount( await readNode( retroPass( scene, camera ) ) );
+			em[ name ] = { redPixelsPlain: plain, redPixelsRetro: retro, kept: plain > 0 && retro >= plain * 0.8 };
+
+		}
+
+	} catch ( e ) {
+
+		em.exception = String( e && e.message || e );
+
+	}
+
+	out.emissive = em;
+
+	// ① + ④ 完整 S9 管线：retroPass + MRT emissive + bloom + bayerDither + posterize
+	C.setPhase( 'pipeline' );
+	try {
+
+		const glowMat = new THREE.MeshStandardNodeMaterial( { color: 0x101010 } );
+		glowMat.emissiveNode = vec3( 2.6, 1.2, 0.3 );
+		const box = new THREE.Mesh( new THREE.BoxGeometry( 0.6, 0.6, 0.6 ), glowMat );
+		box.rotation.set( 0.5, 0.7, 0 );
+		const ground = new THREE.Mesh( new THREE.PlaneGeometry( 3, 1.2 ), new THREE.MeshStandardMaterial( { color: 0x445566 } ) );
+		ground.position.y = - 0.7;
+		const scene = sceneOf( box, ground, new THREE.AmbientLight( 0xffffff, 0.6 ), new THREE.DirectionalLight( 0xffffff, 2 ) );
+		const retro = retroPass( scene, camera );
+		retro.setMRT( mrt( { output, emissive } ) );
+		const emTex = retro.getTextureNode( 'emissive' );
+		let node = retro.getTextureNode( 'output' ).add( bloom( emTex, 0.6, 0.2, 0.6 ) );
+		node = bayerDither( node, 32 );
+		node = posterize( node, 32 );
+		const pipeline = new THREE.RenderPipeline( renderer );
+		pipeline.outputNode = node;
+		renderer.setRenderTarget( null );
+		pipeline.render();
+		const rtFull = C.makeTarget( 256, 144 );
+		const finalPx = await readNode( vec4( node.rgb, 1 ), rtFull );
+		// 读回目标本身是 RGBA8，先乘 0.25 再画，避免读回这一步把 > 1 的值截掉
+		const emPx = await readNode( vec4( emTex.rgb.mul( 0.25 ), 1 ) );
+		let emMax = 0;
+		for ( let i = 0; i < LW * LH; i ++ ) emMax = Math.max( emMax, emPx[ i * 4 ] );
+		const typeName = ( v ) => ( { [ THREE.UnsignedByteType ]: 'UnsignedByte', [ THREE.HalfFloatType ]: 'HalfFloat', [ THREE.FloatType ]: 'Float' } )[ v ] || v;
+		const storedR = +( emMax * 4 / 255 ).toFixed( 3 );
+		out.pipeline = { runs: true, finalStats: C.pixelStats( finalPx, 256, 144 ),
+			mrtTextureTypes: retro.renderTarget.textures.map( ( tx ) => tx.name + ':' + typeName( tx.type ) ),
+			emissiveStoredMaxR: storedR, emissiveRequestedR: 2.6, hdrClampedTo1: storedR <= 1.02 };
+		renderer.setAnimationLoop( () => { box.rotation.y += 0.01; pipeline.render(); } );
+
+	} catch ( e ) {
+
+		out.pipeline = { runs: false, exception: String( e && e.message || e ) };
+
+	}
+
+	C.setPhase( '' );
+	const errors = C.capturedErrors();
+	const pass_ = errors.length === 0 && out.pipeline.runs === true && out.posterizeExport === 'function' && out.pipeline.finalStats && out.pipeline.finalStats.nonEmptyPixels > 0;
+	C.report( { backend, pass: pass_, details: out } );
+
+} );
+</script>
+</body>
+</html>

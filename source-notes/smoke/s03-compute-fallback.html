@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S3">
+<head>
+<meta charset="UTF-8" />
+<title>S3 回退后端能否跑 TSL compute · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S3 TSL compute 在两种后端上的三个最小用例</h3>
+<p>① <code>instancedArray + compute(N) + positionNode = buf.toAttribute()</code>：读回存储缓冲，位置要变化，两帧画面要不同；
+② compute 写 <code>StorageBufferAttribute</code> 再当顶点属性（T4）：画面非空且三角形位置等于 compute 写入值；
+③ <code>atomicAdd</code> 累加：WebGL2 预期不支持，确认报错能被捕获（该阶段的报错单独记，不算页面失败）。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { Fn, instancedArray, instanceIndex, vec3, float, hash, uint, atomicAdd, storage, attribute } from 'three/tsl';
+import * as C from './smoke-common.js';
+
+C.run( async ( setBackend ) => {
+
+	const renderer = await C.createRenderer();
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+	const W = 256, H = 144;
+	const rt = C.makeTarget( W, H );
+	const camera = new THREE.PerspectiveCamera( 50, 16 / 9, 0.1, 100 );
+	camera.position.set( 0, 0, 6 );
+	const out = {};
+
+	// ① instancedArray + compute + toAttribute
+	C.setPhase( 'case1' );
+	try {
+
+		const N = 1024;
+		const pos = instancedArray( N, 'vec3' );
+		const vel = instancedArray( N, 'vec3' );
+		const init = Fn( () => {
+
+			pos.element( instanceIndex ).assign( vec3( hash( instanceIndex ).sub( 0.5 ).mul( 6 ), hash( instanceIndex.add( 101 ) ).sub( 0.5 ).mul( 3 ), 0 ) );
+			vel.element( instanceIndex ).assign( vec3( 0, hash( instanceIndex.add( 202 ) ).mul( 0.02 ).add( 0.01 ), 0 ) );
+
+		} )().compute( N );
+		const update = Fn( () => {
+
+			pos.element( instanceIndex ).addAssign( vel.element( instanceIndex ) );
+
+		} )().compute( N );
+
+		await renderer.computeAsync( init );
+		const before = new Float32Array( await renderer.getArrayBufferAsync( pos.value ) );
+		const scene = new THREE.Scene();
+		const mat = new THREE.SpriteNodeMaterial( { color: 0x66ccff } );
+		mat.positionNode = pos.toAttribute();
+		mat.scaleNode = float( 0.06 );
+		const sprite = new THREE.Sprite( mat );
+		sprite.count = N;
+		scene.add( sprite );
+		renderer.setRenderTarget( rt );
+		renderer.render( scene, camera );
+		const f1 = await C.readTarget( renderer, rt );
+		for ( let i = 0; i < 30; i ++ ) await renderer.computeAsync( update );
+		const after = new Float32Array( await renderer.getArrayBufferAsync( pos.value ) );
+		renderer.setRenderTarget( rt );
+		renderer.render( scene, camera );
+		const f2 = await C.readTarget( renderer, rt );
+		const stride = after.length / N;
+		let moved = 0, maxDy = 0;
+		for ( let i = 0; i < N; i ++ ) {
+
+			const dy = after[ i * stride + 1 ] - before[ i * stride + 1 ];
+			if ( Math.abs( dy ) > 1e-4 ) moved ++;
+			maxDy = Math.max( maxDy, dy );
+
+		}
+
+		const frameDiff = C.meanAbsDiff( f1.px, f2.px, W, H );
+		const s2 = C.pixelStats( f2.px, W, H );
+		out.case1 = { ok: moved > N * 0.9 && frameDiff.changedPixels > 0 && s2.nonEmptyPixels > 0, storageFloats: after.length, stride, moved, maxDy: +maxDy.toFixed( 4 ), expectedDy: '0.3..0.9', frameDiff, nonEmptyPixels: s2.nonEmptyPixels };
+		renderer.setRenderTarget( null );
+		renderer.render( scene, camera );
+
+	} catch ( e ) {
+
+		out.case1 = { ok: false, exception: String( e && e.message || e ) };
+
+	}
+
+	// ② compute 写 StorageBufferAttribute，再当顶点属性（T4 写法，照 r187 webgpu_compute_geometry 的 attribute('storagePosition')）
+	//    case2 = StorageBufferAttribute + select 取顶点；case2b = 同一缓冲类型但线性映射（排除 select）；
+	//    case2c = StorageInstancedBufferAttribute + select：只看读回（instanced 缓冲当顶点属性会按实例步进，画面为空是预期）
+	const runCase2 = async ( label, AttrClass, linear ) => {
+
+		C.setPhase( label );
+		try {
+
+			const geometry = new THREE.BufferGeometry();
+			geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( new Float32Array( 9 ), 3 ) );
+			const storageAttr = new AttrClass( 3, 3 );
+			geometry.setAttribute( 'storagePosition', storageAttr );
+			const sp = storage( storageAttr, 'vec3', 3 );
+			const write = Fn( () => {
+
+				const i = instanceIndex.toFloat();
+				// 期望三个顶点：(-1.5,-1,0) (1.5,-1,0) (0,1.2,0)；linear 版：(-1.5,-1,0) (0,-0.5,0) (1.5,0.5,0)（不共线）
+				const x = linear ? i.mul( 1.5 ).sub( 1.5 ) : i.equal( 0 ).select( float( - 1.5 ), i.equal( 1 ).select( float( 1.5 ), float( 0 ) ) );
+				const y = linear ? i.mul( i ).mul( 0.25 ).add( i.mul( 0.25 ) ).sub( 1 ) : i.equal( 2 ).select( float( 1.2 ), float( - 1 ) );
+				sp.element( instanceIndex ).assign( vec3( x, y, 0 ) );
+
+			} )().compute( 3 );
+			await renderer.computeAsync( write );
+			const readBack = Array.from( new Float32Array( await renderer.getArrayBufferAsync( storageAttr ) ) ).map( ( v ) => +v.toFixed( 3 ) );
+			const mat = new THREE.MeshBasicNodeMaterial( { color: 0xff8844, side: THREE.DoubleSide } );
+			mat.positionNode = attribute( 'storagePosition' );
+			const mesh = new THREE.Mesh( geometry, mat );
+			mesh.frustumCulled = false;
+			const scene = new THREE.Scene();
+			scene.add( mesh );
+			renderer.setRenderTarget( rt );
+			renderer.render( scene, camera );
+			const f = await C.readTarget( renderer, rt );
+			const s = C.pixelStats( f.px, W, H );
+			const expectV = linear ? [ [ - 1.5, - 1 ], [ 0, - 0.5 ], [ 1.5, 0.5 ] ] : [ [ - 1.5, - 1 ], [ 1.5, - 1 ], [ 0, 1.2 ] ];
+			const stride = readBack.length / 3;
+			const readBackCorrect = expectV.every( ( v, k ) => Math.abs( readBack[ k * stride ] - v[ 0 ] ) < 1e-3 && Math.abs( readBack[ k * stride + 1 ] - v[ 1 ] ) < 1e-3 );
+			return { ok: s.nonEmptyPixels > 100 && readBackCorrect, bufferClass: AttrClass.name, readBack, readBackCorrect, nonEmptyPixels: s.nonEmptyPixels };
+
+		} catch ( e ) {
+
+			return { ok: false, exception: String( e && e.message || e ) };
+
+		}
+
+	};
+
+	out.case2 = await runCase2( 'case2', THREE.StorageBufferAttribute, false );
+	out.case2b = await runCase2( 'case2b', THREE.StorageBufferAttribute, true );
+	out.case2c = await runCase2( 'case2c', THREE.StorageInstancedBufferAttribute, false );
+
+	// ③ atomic 累加
+	C.setPhase( 'case3-atomic' );
+	try {
+
+		const N = 256;
+		const counter = instancedArray( 1, 'uint' ).toAtomic();
+		const add = Fn( () => {
+
+			atomicAdd( counter.element( 0 ), uint( 1 ) );
+
+		} )().compute( N );
+		await renderer.computeAsync( add );
+		const v = new Uint32Array( await renderer.getArrayBufferAsync( counter.value ) )[ 0 ];
+		out.case3 = { value: v, expected: N, works: v === N };
+
+	} catch ( e ) {
+
+		out.case3 = { works: false, exceptionCaught: true, exception: String( e && e.message || e ).slice( 0, 300 ) };
+
+	}
+
+	// 给异步报错一点时间落进捕获列表
+	await new Promise( ( r ) => setTimeout( r, 500 ) );
+	C.setPhase( '' );
+	const case3Errors = window.__smoke.errors.filter( ( e ) => e.startsWith( '[case3-atomic]' ) );
+	out.case3.capturedErrors = case3Errors.length;
+	const unexpected = C.capturedErrors( { excludePhases: [ 'case3-atomic' ] } );
+	// 通过 = 没有用例 ③ 以外的报错，且 ① 成立；② ③ 只记录结果（任务书：② 记录，③ 预期不支持）
+	const pass = unexpected.length === 0 && out.case1.ok === true;
+	C.report( { backend, pass, details: out } );
+
+} );
+</script>
+</body>
+</html>

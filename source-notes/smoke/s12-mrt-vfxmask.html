@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-smoke-id="S12">
+<head>
+<meta charset="UTF-8" />
+<title>S12 MRT 按材质写不同值（vfxMask / objId）与 quarks 批接 MRT · 冒烟</title>
+<style>body { background: #111; color: #ddd; font: 13px/1.5 monospace; margin: 12px; } canvas { display: block; border: 1px solid #333; } pre { white-space: pre-wrap; }</style>
+<script src="smoke-guard.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "../../demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "../../demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "../../demo/vendor/three/examples/jsm/",
+    "three.quarks": "../../demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "../../demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "../../demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+</head>
+<body>
+<h3>S12 场景 pass 的 MRT：全局 <code>vfxMask = 0</code>、特效材质 <code>material.mrtNode</code> 写 1；另一路 <code>objId</code> 按物体写不同 uniform 值；quarks 批材质也挂 <code>mrtNode</code></h3>
+<p>左下方块 A：vfxMask 1、objId 0.25；右下方块 B：不挂 mrtNode（vfxMask 0）、objId 0.5；下方 S1 的两个 quarks 系统：批材质挂 vfxMask 1。
+用两个全屏四边形把 pass 的 output 与 vfxMask / objId 画到离屏目标读回。判据：A 列带内 vfxMask&asymp;255、B 列带内 vfxMask = 0、objId 两块分别&asymp;64 / 128。</p>
+<div id="view"></div>
+<pre id="result">running...</pre>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { pass, mrt, output, float, vec4, uniform } from 'three/tsl';
+import * as C from './smoke-common.js';
+import { buildQuarksScene } from './quarks-scene.js';
+
+C.run( async ( setBackend ) => {
+
+	const W = 256, H = 144;
+	const renderer = await C.createRenderer();
+	const backend = C.backendName( renderer );
+	setBackend( backend );
+
+	const q = buildQuarksScene( { seed: 7 } );
+	const matA = new THREE.MeshBasicNodeMaterial( { color: 0xffaa00 } );
+	matA.mrtNode = mrt( { vfxMask: float( 1 ), objId: uniform( 0.25 ) } );
+	const matB = new THREE.MeshBasicNodeMaterial( { color: 0x00aaff } );
+	matB.mrtNode = mrt( { objId: uniform( 0.5 ) } );
+	const A = new THREE.Mesh( new THREE.PlaneGeometry( 0.9, 0.9 ), matA );
+	A.position.set( - 4.0, - 0.9, 0 );
+	const B = new THREE.Mesh( new THREE.PlaneGeometry( 0.9, 0.9 ), matB );
+	B.position.set( 4.0, - 0.9, 0 );
+	q.scene.add( A, B );
+	for ( let i = 0; i < 60; i ++ ) q.step( 1 / 60 );
+
+	// quarks 批：批建好之后给每个批材质挂 mrtNode
+	const batchInfo = q.batch.batches.map( ( b ) => {
+
+		const m = b.material;
+		const info = { batch: b.constructor.name, material: m.constructor.name, hasFragmentNode: !! m.fragmentNode, hasOutputNode: !! m.outputNode };
+		m.mrtNode = mrt( { vfxMask: float( 1 ) } );
+		m.needsUpdate = true;
+		return info;
+
+	} );
+
+	const scenePass = pass( q.scene, q.camera );
+	scenePass.setMRT( mrt( { output, vfxMask: float( 0 ), objId: float( 0 ) } ) );
+	const quadOf = ( node ) => { const m = new THREE.NodeMaterial(); m.fragmentNode = node; return new THREE.QuadMesh( m ); };
+	const qOut = quadOf( vec4( scenePass.getTextureNode( 'output' ).rgb, 1 ) );
+	const maskTex = scenePass.getTextureNode( 'vfxMask' );
+	const idTex = scenePass.getTextureNode( 'objId' );
+	const qMask = quadOf( vec4( maskTex.r, idTex.r, 0, 1 ) );
+
+	const rt = C.makeTarget( W, H );
+	renderer.setRenderTarget( rt );
+	qOut.render( renderer );
+	const outPx = ( await C.readTarget( renderer, rt ) ).px;
+	renderer.setRenderTarget( rt );
+	qMask.render( renderer );
+	const maskPx = ( await C.readTarget( renderer, rt ) ).px;
+	renderer.setRenderTarget( null );
+	qMask.render( renderer );
+
+	// 列带统计（不依赖读回行序）
+	const colOf = ( x, y, z ) => { const v = new THREE.Vector3( x, y, z ).project( q.camera ); return ( v.x * 0.5 + 0.5 ) * W; };
+	const band = ( x0, x1, fn ) => {
+
+		const c0 = Math.max( 0, Math.floor( colOf( x0, - 0.9, 0 ) ) ), c1 = Math.min( W, Math.ceil( colOf( x1, - 0.9, 0 ) ) );
+		const r = { pixels: 0, maskOn: 0, maskOff: 0, idSum: 0, idN: 0 };
+		for ( let y = 0; y < H; y ++ ) for ( let x = c0; x < c1; x ++ ) fn( r, ( y * W + x ) * 4 );
+		return r;
+
+	};
+
+	// 只认方块的纯平涂色（A 线性 (255,102,0)，B (0,102,255)，容差 3），避开加法混合的粒子像素
+	const near = ( i, rgb ) => Math.abs( outPx[ i ] - rgb[ 0 ] ) <= 3 && Math.abs( outPx[ i + 1 ] - rgb[ 1 ] ) <= 3 && Math.abs( outPx[ i + 2 ] - rgb[ 2 ] ) <= 3;
+	const objBand = ( x0, x1, rgb ) => band( x0, x1, ( r, i ) => {
+
+		if ( ! near( i, rgb ) ) return;
+		r.pixels ++;
+		if ( maskPx[ i ] > 200 ) r.maskOn ++; else if ( maskPx[ i ] < 5 ) r.maskOff ++;
+		r.idSum += maskPx[ i + 1 ]; r.idN ++;
+
+	} );
+	const a = objBand( - 4.45, - 3.55, [ 255, 102, 0 ] ), b = objBand( 3.55, 4.45, [ 0, 102, 255 ] );
+	const parts = band( - 2.0, 2.0, ( r, i ) => {
+
+		const lit = Math.max( outPx[ i ], outPx[ i + 1 ], outPx[ i + 2 ] ) > 20;
+		if ( ! lit ) return;
+		r.pixels ++;
+		if ( maskPx[ i ] > 200 ) r.maskOn ++; else if ( maskPx[ i ] < 5 ) r.maskOff ++;
+
+	} );
+	const res = {
+		A: { litPixels: a.pixels, maskOn: a.maskOn, maskOff: a.maskOff, objIdMean: a.idN ? +( a.idSum / a.idN ).toFixed( 1 ) : null },
+		B: { litPixels: b.pixels, maskOn: b.maskOn, maskOff: b.maskOff, objIdMean: b.idN ? +( b.idSum / b.idN ).toFixed( 1 ) : null },
+		quarks: { litPixels: parts.pixels, maskOn: parts.maskOn, maskOff: parts.maskOff, batches: batchInfo }
+	};
+	res.perMaterialMaskWorks = a.pixels > 50 && a.maskOn / a.pixels > 0.95 && b.pixels > 50 && b.maskOff / b.pixels > 0.95;
+	res.perObjectIdWorks = res.A.objIdMean !== null && Math.abs( res.A.objIdMean - 64 ) <= 3 && Math.abs( res.B.objIdMean - 128 ) <= 3;
+	res.quarksMaskWorks = parts.pixels > 50 && parts.maskOn / parts.pixels > 0.8;
+
+	const errors = C.capturedErrors();
+	const ok = errors.length === 0 && res.perMaterialMaskWorks && res.perObjectIdWorks;
+	C.report( { backend, pass: ok, details: Object.assign( res, { note: 'pass 只看普通材质的 vfxMask / objId；quarks 批是否接得上单独记在 quarksMaskWorks' } ) } );
+
+} );
+</script>
+</body>
+</html>
