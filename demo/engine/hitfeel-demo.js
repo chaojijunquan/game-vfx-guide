@@ -11,9 +11,11 @@ const TAU = Math.PI * 2;
 
 export class HitFeelDemo {
 
-	constructor( { enabled = true, maxOffset = 0.07, maxRollDeg = 1.6, decay = 1.5, freqHz = 12 } = {} ) {
+	constructor( { enabled = true, shake = true, maxOffset = 0.07, maxRollDeg = 1.6, decay = 1.5, freqHz = 12 } = {} ) {
 
 		this.enabled = enabled;
+		this.shake = shake;
+		this.lockCamera = false;
 		this.maxOffset = maxOffset;
 		this.maxRoll = maxRollDeg * Math.PI / 180;
 		this.decay = decay;
@@ -43,7 +45,7 @@ export class HitFeelDemo {
 		this.hits ++;
 		this.lastHit = { t: +e.t.toFixed( 3 ), role: e.role, power: e.power, index: e.index, shake: +e.shake.toFixed( 3 ), hitStop: +e.hitStop.toFixed( 3 ), source: e.source };
 		if ( ! this.enabled ) return;
-		this.trauma = Math.min( 1, this.trauma + e.shake );
+		if ( this.shake ) this.trauma = Math.min( 1, this.trauma + e.shake );
 		this.stopLeft = Math.max( this.stopLeft, e.hitStop );
 
 	}
@@ -69,7 +71,7 @@ export class HitFeelDemo {
 
 		camera.position.copy( base.position );
 		camera.quaternion.copy( base.quaternion );
-		const s = this.enabled ? this.trauma * this.trauma : 0;
+		const s = this.enabled && this.shake && ! this.lockCamera ? this.trauma * this.trauma : 0;
 		if ( s > 1e-6 ) {
 
 			const t = this.time;

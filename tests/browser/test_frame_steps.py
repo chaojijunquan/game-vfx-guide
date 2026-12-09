@@ -5,7 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from contact_sheet import frame_steps, js_round, output_is_inside_repo, phase_counts
+from contact_sheet import (
+    assert_outside_repo, classify_capture, frame_phases, frame_steps, js_round,
+    output_is_inside_repo, phase_counts, strip_indices,
+)
+from _harness import EnvError
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +71,28 @@ class FrameStepsTest(unittest.TestCase):
     def test_out_dir_must_leave_the_repo(self):
         self.assertTrue(output_is_inside_repo(ROOT / "tests" / "browser"))
         self.assertFalse(output_is_inside_repo(Path(tempfile.gettempdir()) / "vfx-sheets" / "d1"))
+        with self.assertRaises(EnvError):
+            assert_outside_repo(ROOT / "tests" / "sheet.png")
+        outside = Path(tempfile.gettempdir()) / "vfx-sheets" / "d1" / "frames" / "00.png"
+        self.assertFalse(output_is_inside_repo(outside))
+        assert_outside_repo(outside)
+
+    def test_strip_indices_without_hit_are_eight(self):
+        phases = frame_phases(None, 20)
+        idx = strip_indices(phases)
+        self.assertEqual(len(idx), 8)
+        self.assertEqual(idx, sorted(set(idx)))
+        self.assertTrue(all(0 <= i < 20 for i in idx))
+        hit = ["telegraph"] * 2 + ["impact"] * 8 + ["body"] * 4 + ["tail"] * 4 + ["fade"] * 2
+        self.assertEqual(strip_indices(hit), [2, 3, 4, 5, 6, 7, 8, 9])
+
+    def test_classify_request_against_actual(self):
+        ok = {"demo": "D1", "cam": "action", "demoKnown": True, "camKnown": True}
+        self.assertEqual(classify_capture("D1", "action", ok), "ok")
+        self.assertEqual(classify_capture("D1", None, {**ok, "cam": None}), "ok")
+        self.assertEqual(classify_capture("D2", None, {**ok, "demo": "D1", "cam": None}), "mismatch")
+        self.assertEqual(classify_capture("D1", "nope", ok), "param")
+        self.assertEqual(classify_capture("ZZ", None, {"demo": "D1", "cam": None, "demoKnown": False, "camKnown": True}), "param")
 
 
 if __name__ == "__main__":

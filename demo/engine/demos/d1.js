@@ -18,7 +18,7 @@ export const D1 = {
 	cycle: 3.6, // 每 3.6 s 放一发（确定性：按模拟时间排程）
 	effectIds: { fireball: [ 'fireball' ], impact: [ 'impact', 'scorch', 'embers' ] },
 
-	setup( { director, stage, slots = null } ) {
+	setup( { director, stage, slots = null, once = false } ) {
 
 		director.register( projectileDef( { id: 'fireball', impact: 'impact' } ) );
 		director.register( impactDef() );
@@ -35,9 +35,18 @@ export const D1 = {
 				if ( d.time + 1e-9 >= next[ i ] ) {
 
 					cast( d, slots[ i ].origin, slots[ i ].target );
-					next[ i ] += D1.cycle;
+					next[ i ] = once ? Infinity : next[ i ] + D1.cycle;
 
 				}
+
+			}
+
+		} : ( once ? ( h, d ) => {
+
+			if ( d.time + 1e-9 >= nextAt ) {
+
+				d.spawn( 'fireball', { from: stage.casterHand, to: stage.targetPoint, power: 1, speed: 18, chargeTime: 0.7, shake: 0.5, hitStop: 0.05 } );
+				nextAt = Infinity;
 
 			}
 
@@ -50,7 +59,7 @@ export const D1 = {
 
 			}
 
-		};
+		} );
 
 		const hitTime = 0.7 + stage.casterHand.distanceTo( stage.targetPoint ) / 18;
 		return {

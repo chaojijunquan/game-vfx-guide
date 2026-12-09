@@ -21,6 +21,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _harness import EnvError  # noqa: E402
 from _metrics import expand_bbox, frame_metrics  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,9 @@ FILES = {
     "crowd.png": (1280, 180),
     "baseline.png": (FRAME_W, FRAME_H),
 }
+
+CAMS = ("action", "wuxia", "far", "iso", "fps", "shoulder", "side", "top")
+_GPU_MARKERS = ("webgpu", "webgl", "adapter", "gpu")
 
 
 def js_round(x: float) -> int:
@@ -134,12 +138,52 @@ def frame_phases(th, n: int = 20) -> list[str]:
     return out
 
 
+def strip_indices(phases: list[str]) -> list[int]:
+    """冲击条用的帧下标。有命中窗时用那 8 帧；没有命中时间时从均匀序列里另取 8 帧。"""
+    impact = [i for i, name in enumerate(phases) if name == "impact"]
+    if impact:
+        return impact
+    n = len(phases)
+    if n <= 0:
+        return []
+    if n <= 8:
+        return list(range(n))
+    out: list[int] = []
+    prev = -1
+    for i in range(8):
+        s = js_round(i * (n - 1) / 7)
+        if s <= prev:
+            s = prev + 1
+        if s >= n:
+            s = n - 1
+        out.append(s)
+        prev = s
+    return out
+
+
+def classify_capture(requested_demo: str, requested_cam: str | None, actual: dict) -> str:
+    """ok：请求与页面一致。param：未知示范或机位（退出码 2）。mismatch：回退后不一致（退出码 1）。"""
+    if requested_cam is not None and requested_cam not in CAMS:
+        return "param"
+    if not actual.get("demoKnown", False) or not actual.get("camKnown", False):
+        return "param"
+    if actual.get("demo") != requested_demo or actual.get("cam") != requested_cam:
+        return "mismatch"
+    return "ok"
+
+
 def output_is_inside_repo(path: Path) -> bool:
+    """resolve() 会跟着符号链接走到最终路径。"""
     try:
         path.resolve().relative_to(ROOT.resolve())
         return True
     except ValueError:
         return False
+
+
+def assert_outside_repo(path: Path) -> None:
+    if output_is_inside_repo(path):
+        raise EnvError(f"产物落在仓库内，拒绝写入：{path}")
 
 
 def _q(x: float) -> float:
@@ -153,7 +197,9 @@ def _png_bytes(im: Image.Image) -> bytes:
 
 
 def _save(im: Image.Image, path: Path) -> None:
+    assert_outside_repo(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    assert_outside_repo(path)
     path.write_bytes(_png_bytes(im))
 
 
@@ -207,7 +253,7 @@ def _union(metrics: list[dict]) -> tuple[int, int, int, int]:
 
 
 def _qs(fx: str, seed: int, bg: str, cam: str | None, extra: str = "") -> str:
-    parts = [f"fx={fx}", f"seed={seed}", f"bg={bg}", "tier=high", "hud=0", "meter=off", "paused=1"]
+    parts = [f"fx={fx}", f"seed={seed}", f"bg={bg}", "tier=high", "hud=0", "meter=off", "paused=1", "once=1", "evidence=1"]
     if cam:
         parts.append(f"cam={cam}")
     if extra:
@@ -243,13 +289,13 @@ def _open(page, base: str, qs: str, console) -> dict:
     )
     status = page.evaluate("() => document.getElementById('status')?.textContent || ''")
     if "初始化失败" in status:
+        if _gpu_environment(status):
+            raise EnvError(status)
         raise SheetError(status)
     page.wait_for_timeout(200)
-    bad = [c for c in console.snapshot() if c.get("type") in ("error", "pageerror", "http")]
-    if bad:
-        raise SheetError(json.dumps(bad, ensure_ascii=False)[:500])
+    _page_errors(console)
     origin = page.evaluate(
-        "() => ({ frame: __lab.director.steps, t: __lab.director.time, hitTime: __vfx.hitTime, endTime: __vfx.endTime })"
+        "() => ({ frame: __lab.director.steps, t: __lab.director.time, hitTime: __vfx.hitTime, endTime: __vfx.endTime, actual: __vfx.actual() })"
     )
     if origin["frame"] != 0:
         raise SheetError(f"paused load is not at frame 0: {origin}")
@@ -268,8 +314,29 @@ def _force_canvas(page) -> None:
     }""")
 
 
+def _gpu_environment(text: str) -> bool:
+    low = text.lower()
+    return any(k in low for k in _GPU_MARKERS)
+
+
+def _page_errors(console) -> None:
+    bad = [c for c in console.snapshot() if c.get("type") in ("error", "pageerror", "http")]
+    if bad:
+        raise SheetError(json.dumps(bad, ensure_ascii=False)[:500])
+
+
+def _require_actual(origin: dict, fx: str, cam: str | None) -> None:
+    actual = origin.get("actual") or {}
+    kind = classify_capture(fx, cam, actual)
+    if kind == "param":
+        raise EnvError(f"bad param: requested demo={fx} cam={cam} actual={actual}")
+    if kind == "mismatch":
+        raise SheetError(f"requested demo={fx} cam={cam} but page applied {actual}")
+
+
 def _shoot(page) -> Image.Image:
     _force_canvas(page)
+    page.evaluate("async () => { await window.__vfx.lockCamera(); }")
     page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
     raw = page.locator("#view canvas").screenshot(type="png")
     im = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -310,8 +377,9 @@ def _public_metrics(m: dict) -> dict:
     )}
 
 
-def _capture_frames(page, base, qs, console) -> tuple[dict, Image.Image, list[Image.Image], list[int], list[str]]:
+def _capture_frames(page, base, qs, console, fx: str, cam: str | None) -> tuple[dict, Image.Image, list[Image.Image], list[int], list[str]]:
     origin = _open(page, base, qs, console)
+    _require_actual(origin, fx, cam)
     baseline = _shoot(page)
     th, te = origin["hitTime"], origin["endTime"]
     steps = frame_steps(th, te, 20)
@@ -323,17 +391,18 @@ def _capture_frames(page, base, qs, console) -> tuple[dict, Image.Image, list[Im
     for step in steps:
         current = _step_to(page, step, current)
         frames.append(_shoot(page))
-    bad = [c for c in console.snapshot() if c.get("type") in ("error", "pageerror", "http")]
-    if bad:
-        raise SheetError(json.dumps(bad, ensure_ascii=False)[:500])
+    _page_errors(console)
     return origin, baseline, frames, steps, phases
 
 
 def _write_group(page, base, console, dest: Path, fx: str, seed: int, bg: str, cam: str | None) -> dict:
-    origin, baseline, frames, steps, phases = _capture_frames(page, base, _qs(fx, seed, bg, cam), console)
+    assert_outside_repo(dest)
+    origin, baseline, frames, steps, phases = _capture_frames(page, base, _qs(fx, seed, bg, cam), console, fx, cam)
     metrics = _metrics_of(frames, baseline)
     box = expand_bbox(*_union(metrics), FRAME_W, FRAME_H)
-    impact = [i for i, name in enumerate(phases) if name == "impact"] or list(range(20))
+    impact = strip_indices(phases)
+    if len(impact) != 8:
+        raise SheetError(f"impact strip wants 8 frames, got {len(impact)}")
     peak_i = max(impact, key=lambda i: (metrics[i]["bright_ratio"], -i))
     peak_step = steps[peak_i]
 
@@ -348,24 +417,29 @@ def _write_group(page, base, console, dest: Path, fx: str, seed: int, bg: str, c
     _save(_row([frames[i] for i in impact]), dest / "strip.png")
 
     for preset, filename in (("side", "side.png"), ("top", "top.png")):
-        _open(page, base, _qs(fx, seed, bg, preset), console)
+        opened = _open(page, base, _qs(fx, seed, bg, preset), console)
+        _require_actual(opened, fx, preset)
         _step_to(page, peak_step, 0)
         _save(_shoot(page), dest / filename)
+        _page_errors(console)
 
     crowd_steps = _crowd_steps(peak_step)
-    _open(page, base, _qs(fx, seed, bg, cam, "crowd=3"), console)
+    opened = _open(page, base, _qs(fx, seed, bg, cam, "crowd=3"), console)
+    _require_actual(opened, fx, cam)
     current = 0
     crowd_frames = []
     for step in crowd_steps:
         current = _step_to(page, step, current)
         crowd_frames.append(_shoot(page))
+    _page_errors(console)
     _save(_row(crowd_frames), dest / "crowd.png")
 
+    actual = origin["actual"]
     manifest = {
-        "demo": fx,
+        "demo": actual["demo"],
         "seed": seed,
         "bg": bg,
-        "cam": cam,
+        "cam": actual["cam"],
         "tier": "high",
         "hitTime": origin["hitTime"],
         "endTime": origin["endTime"],
@@ -386,7 +460,9 @@ def _write_group(page, base, console, dest: Path, fx: str, seed: int, bg: str, c
             for i in range(20)
         ],
     }
-    (dest / "manifest.json").write_text(
+    manifest_path = dest / "manifest.json"
+    assert_outside_repo(manifest_path)
+    manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
     return manifest
@@ -425,7 +501,7 @@ def _check_group(dest: Path) -> list[str]:
 
 
 def _sheet_bytes(page, base, console, fx, seed, bg, cam) -> bytes:
-    _origin, _baseline, frames, steps, _phases = _capture_frames(page, base, _qs(fx, seed, bg, cam), console)
+    _origin, _baseline, frames, steps, _phases = _capture_frames(page, base, _qs(fx, seed, bg, cam), console, fx, cam)
     return _png_bytes(_label_sheet(frames, steps))
 
 
@@ -450,8 +526,7 @@ def run(args) -> dict:
     else:
         groups = [(args.seed, args.bg, args.cam)]
     out = Path(args.out) if args.out else _default_out(demo)
-    if output_is_inside_repo(out):
-        raise EnvError(f"输出目录在仓库内，拒绝写入：{out}")
+    assert_outside_repo(out)
     out.mkdir(parents=True, exist_ok=True)
     written = []
     with browser_session(args.channel, False) as (browser, base, info):

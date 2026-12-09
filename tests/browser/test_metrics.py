@@ -74,6 +74,13 @@ class MetricsTest(unittest.TestCase):
         self.assertTrue(M.is_bright(242, 235, 225))
         self.assertFalse(M.is_bright(0, 0, 0))
 
+        just_under = _solid(2, 2, (242, 242, 242))
+        just_over = _solid(2, 2, (243, 243, 243))
+        black2 = _solid(2, 2, (0, 0, 0))
+        self.assertEqual(M.frame_metrics(just_under, black2, black2)["near_white_ratio"], 0)
+        self.assertEqual(M.frame_metrics(just_over, black2, black2)["near_white_ratio"], 1)
+        self.assertEqual(M.frame_metrics(_solid(2, 2, (242, 243, 243)), black2, black2)["near_white_ratio"], 0)
+
         base = _solid(2, 2, (0, 0, 0))
         d24 = base.copy()
         d24.load()[0, 0] = (24, 0, 0)
@@ -94,6 +101,43 @@ class MetricsTest(unittest.TestCase):
         m = M.frame_metrics(cur, prev, prev)
         self.assertAlmostEqual(m["blocks_brighter_ratio"], 0.25, places=6)
         self.assertAlmostEqual(m["delta_rel_lum"], 0.25, places=5)
+
+    def test_is_bright_branches(self):
+        def parts(r, g, b):
+            y = M._R601[r] + M._G601[g] + M._B601[b]
+            if y > 255:
+                y = 255
+            mx = max(r, g, b)
+            mn = min(r, g, b)
+            luma = y >= M.BRIGHT_LUMA
+            value = mx >= M.BRIGHT_VALUE_MIN
+            sat = mx >= M.BRIGHT_SAT_VALUE_MIN and (mx - mn) * 20 > mx * M.SAT_NUM
+            return luma, value, sat
+
+        self.assertEqual(parts(200, 200, 200), (True, False, False))
+        self.assertTrue(M.is_bright(200, 200, 200))
+        self.assertEqual(parts(84, 84, 240), (False, True, False))
+        self.assertTrue(M.is_bright(84, 84, 240))
+        self.assertEqual(parts(200, 0, 0), (False, False, True))
+        self.assertTrue(M.is_bright(200, 0, 0))
+        self.assertEqual(parts(190, 190, 190), (False, False, False))
+        self.assertFalse(M.is_bright(190, 190, 190))
+
+    def test_expand_bbox(self):
+        self.assertEqual(M.expand_bbox(0, 0, -1, -1, 960, 540), (0, 0, 960, 540))
+        self.assertEqual(M.expand_bbox(0, 0, 959, 539, 960, 540), (0, 0, 960, 540))
+        x, y, w, h = M.expand_bbox(100, 100, 100, 100, 960, 540)
+        self.assertGreaterEqual(w, 240)
+        self.assertGreaterEqual(h, 135)
+        self.assertLessEqual(x, 100)
+        self.assertLessEqual(y, 100)
+        self.assertGreaterEqual(x + w, 101)
+        self.assertGreaterEqual(y + h, 101)
+        self.assertGreaterEqual(x, 0)
+        self.assertGreaterEqual(y, 0)
+        self.assertLessEqual(x + w, 960)
+        self.assertLessEqual(y + h, 540)
+        self.assertEqual(w * 9, h * 16)
 
 
 if __name__ == "__main__":

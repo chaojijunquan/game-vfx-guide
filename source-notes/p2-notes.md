@@ -103,7 +103,7 @@
 - 次级运动：K01 系统选项 `turbulence`（湍流，已固定 seed 并在出场时复位）、`drag`（阻尼）、`spin`（自转）；C12 另有 `fireBillowBurst`（爆炸火团）。
 - 序列帧：K01 选项 `tiles: [列, 行]`、`blendTiles`、`startTile`（数或 `[min, max]`）、`frameOverLife: [起始帧, 结束帧]`，原样转发给 quarks 的 `uTileCount` / `vTileCount` / `blendTiles` / `startTileIndex` / `FrameOverLife`。
 - 读数：`director.footprint(id)` 按实例结构实读 `{ emitters, meshes, batches, drawCalls }`（预算 JSON 的 `emitters` / `draw_calls` 用它）。
-- 示范清单：`demo/engine/demos/index.js`，D2–D8 已占位（禁用）。新示范导出 `{ id, name, covers, style, recipes, cycle, effectIds, setup({ director, stage, slots }) → { hook, reset, hitTime, endTime } }`。`slots` 是 `{ origin, target, delay }` 数组时按各自延迟循环施放。D1 另有可选 `spawnAt({ origin, target })`，立刻放一发；延迟由 slots 管，不进引擎。
+- 示范清单：`demo/engine/demos/index.js`，D2–D8 已占位（禁用）。新示范导出 `{ id, name, covers, style, recipes, cycle, effectIds, setup({ director, stage, slots, once }) → { hook, reset, hitTime, endTime } }`。`slots` 是 `{ origin, target, delay }` 数组时按各自延迟循环施放。`once` 为真时每个槽只放一轮。D1 另有可选 `spawnAt({ origin, target })`，立刻放一发；延迟由 slots 管，不进引擎。
 - 实验室 URL（在原有开关之外）：
 
   | 参数 | 作用 |
@@ -113,9 +113,11 @@
   | `melee` | `1` 时把攻击者与目标沿连线拉到相距 2.5 m，手与目标点保持原来的世界偏移 |
   | `crowd` | 同屏 n 份当前示范，横向错开 2.5 m，触发依次晚 0.2 s。其中一个目标脚下有半径 3 m、不透明度 0.5 的红色预警圈（普通网格） |
   | `paused` | `1` 时预热后停在 t = 0，不自动播放 |
+  | `once` | `1` 时当前示范只放一轮。接触表用来避开 3.6 s 后的第二发 |
+  | `evidence` | `1` 时关掉震屏、保留顿帧，取证相机钉在基准姿态 |
 
-- `window.__vfx`：`camInfo()` → `{ preset, fov, distance, pitchDeg, position, target }`；`pause()` / `resume()`；`step(n = 1)` 走 n 个 1/60 步、渲一帧并等 GPU，返回 `{ frame, t }`；只读 `hitTime` / `endTime`。原有 `window.__lab`（含 `seek`）不动。
-- 接触表：`python tests/browser/contact_sheet.py --demo d1 [--seed 1] [--bg dark|scene|noon] [--cam action] [--out 目录] [--matrix] [--self-check]`。`--matrix` 是 seed {1, 2} × 背景 {dark, scene}，机位缺省 `action`。默认写到系统临时目录 `vfx-sheets/<demo>/<时间戳>/`。`--out` 落在仓库内则退出码 2。每组产物：`sheet.png`（5×4，格 320×180，左上角 `#步号 毫秒`）、`detail.png`（同一裁切框放大）、`peak.png` 与 `peak_128.png`、`strip.png`（冲击窗 8 帧）、`side.png`、`top.png`、`crowd.png`（峰值步附近 4 帧：前 1、峰值、后 2）、`baseline.png`、`manifest.json`，以及 `frames/00.png`–`19.png`。
+- `window.__vfx`：`camInfo()` → `{ preset, fov, distance, pitchDeg, position, target }`；`actual()` → 页面实际生效的 `{ demo, cam, demoKnown, camKnown }`；`pause()` / `resume()`；`step(n = 1)` 走 n 个 1/60 步、渲一帧并等 GPU，返回 `{ frame, t }`；`lockCamera()` 把相机钉回基准姿态并重渲（顿帧保留）；只读 `hitTime` / `endTime`。原有 `window.__lab`（含 `seek`）不动。
+- 接触表：`python tests/browser/contact_sheet.py --demo d1 [--seed 1] [--bg dark|scene|noon] [--cam action] [--out 目录] [--matrix] [--self-check]`。`--matrix` 是 seed {1, 2} × 背景 {dark, scene}，机位缺省 `action`。页面带 `once=1` 与 `evidence=1`，终点仍是这一发的消散结束（`endTime`），不进入下一轮。默认写到系统临时目录 `vfx-sheets/<demo>/<时间戳>/`。每个产物在写入前用 `resolve()` 核对最终路径（含链接）在仓库外，否则退出码 2。`manifest.json` 写页面读回的实际示范和机位；请求与实际不一致退出码 1，未知示范或机位退出码 2。每组产物：`sheet.png`（5×4，格 320×180，左上角 `#步号 毫秒`）、`detail.png`（同一裁切框放大）、`peak.png` 与 `peak_128.png`、`strip.png`（冲击窗 8 帧；没有命中时间时从均匀序列另取 8 帧）、`side.png`、`top.png`、`crowd.png`（峰值步附近 4 帧：前 1、峰值、后 2）、`baseline.png`、`manifest.json`，以及 `frames/00.png`–`19.png`。
 
 ### 4.2 配方作者：怎么写才算支持缩放与跟随
 
@@ -170,7 +172,7 @@
   - C02 投射物只给 `follow`、不给 `from` 时，`start` 抛 TypeError。
   - 预热门禁是在 GPU 缓存已热的浏览器里测的，真冷启动退步时可能抓不到。
   - §6 示例用的 `THREE.Clock` 有弃用警告。
-- 近白读数（三通道 ≥ 242）和特效像素差（任一通道 > 24）暂放在取证脚本 `tests/browser/_metrics.py`，本步只出读数、不设红线。之后并入 `vfx_probe.py` 和 `meters.js`。阈值注释「暂定，首批特效出图后校准」。
+- 近白读数（三通道都 ≥ 243；242 不算）和特效像素差（任一通道 > 24）暂放在取证脚本 `tests/browser/_metrics.py`，本步只出读数、不设红线。之后并入 `vfx_probe.py` 和 `meters.js`。阈值注释「暂定，首批特效出图后校准」。
 
 ## 6 在自己的游戏里接入（最小示例）
 

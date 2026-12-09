@@ -4,7 +4,7 @@
 // URL 开关（设计书 §3.5）：
 //   forceWebGL=1（别名 backend=webgl）· fx=D1…D8 · t=<秒> · seed=<整数> · tier=low|med|high|auto · reduced=flash,motion
 //   hitfeel=off · bg=dark|noon|scene · cam=action|wuxia|far|iso|fps|shoulder|side|top · melee=1 · crowd=<n>
-//   meter=off|on|full|overdraw · hud=0 · paused=1
+//   once=1 · evidence=1 · meter=off|on|full|overdraw · hud=0 · paused=1
 // 确定性：固定 1/60 步长；?t= 时重置种子后按固定步重放到 t（不看墙钟）；tier=auto 且给了 t 时锁定 high（调速器看墙钟，会破坏复现）。
 import * as THREE from 'three/webgpu';
 import { VFXDirector } from '../../code/threejs/director.js';
@@ -38,6 +38,8 @@ const P = {
 	cam: pick( 'cam', [ 'action', 'wuxia', 'far', 'iso', 'fps', 'shoulder', 'side', 'top' ], null ),
 	melee: qs.get( 'melee' ) === '1',
 	crowd: qs.has( 'crowd' ) ? Math.max( 0, parseInt( qs.get( 'crowd' ), 10 ) || 0 ) : 0,
+	once: qs.get( 'once' ) === '1',
+	evidence: qs.get( 'evidence' ) === '1',
 	meter: pick( 'meter', [ 'off', 'on', 'full', 'overdraw' ], 'on' ),
 	hud: qs.get( 'hud' ) !== '0',
 	paused: qs.get( 'paused' ) === '1'
@@ -153,8 +155,8 @@ async function main() {
 	const director = new VFXDirector( renderer, scene, camera, { tier: startTier, seed: P.seed, reducedFlash: P.reducedFlash, reducedMotion: P.reducedMotion } );
 	const slots = P.crowd >= 2 ? crowdSlots( stage, P.crowd ) : null;
 	if ( slots ) scene.add( warnRing( slots[ Math.floor( ( slots.length - 1 ) / 2 ) ].ground ) );
-	const demo = demoUsed.setup( { director, stage, slots } );
-	const hitfeel = new HitFeelDemo( { enabled: P.hitfeel } );
+	const demo = demoUsed.setup( { director, stage, slots, once: P.once } );
+	const hitfeel = new HitFeelDemo( { enabled: P.hitfeel, shake: P.hitfeel && ! P.evidence } );
 	director.on( 'hit', ( e ) => hitfeel.onHit( e ) );
 	director.onStep( demo.hook );
 	director.onStep( ( h ) => {
@@ -615,9 +617,29 @@ async function main() {
 
 	}
 
+	async function lockCamera() {
+
+		// 取证相机钉在基准姿态上。顿帧仍由 hitfeel 写给 Director，这里只停震屏。
+		hitfeel.lockCamera = true;
+		hitfeel.apply( camera, stage.cameraBase );
+		director.beforeRender();
+		const drawn = pipe.render();
+		if ( drawn && typeof drawn.then === 'function' ) await drawn;
+		if ( typeof director._waitGpu === 'function' ) await director._waitGpu();
+		return { frame: director.steps, t: director.time };
+
+	}
+
 	// ---- 自动化接口（只读为主；不弹 alert / confirm / prompt）----
 	window.__vfx = {
 		camInfo: () => cameraInfo( stage ),
+		actual: () => ( {
+			demo: demoUsed.id,
+			cam: stage.camPreset,
+			demoKnown: !! demoDef,
+			camKnown: ! qs.has( 'cam' ) || P.cam !== null
+		} ),
+		lockCamera,
 		pause() {
 
 			state.paused = true;

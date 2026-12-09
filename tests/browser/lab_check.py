@@ -178,7 +178,7 @@ JS_CAM_DOT = """() => {
   const fx = -e[8], fy = -e[9], fz = -e[10];
   const dx = info.target[0] - info.position[0], dy = info.target[1] - info.position[1], dz = info.target[2] - info.position[2];
   const len = Math.hypot(dx, dy, dz) || 1;
-  return { info, dot: (fx * dx + fy * dy + fz * dz) / len };
+  return { info, dot: (fx * dx + fy * dy + fz * dz) / len, right: [e[0], e[1], e[2]] };
 }"""
 
 _CAM_ORDER = ("action", "wuxia", "far", "iso", "fps", "shoulder", "side", "top")
@@ -190,7 +190,8 @@ def _expected_cams() -> dict:
     fdx, fdz = tx - ax, tz - az
     fl = math.hypot(fdx, fdz)
     fx, fz = fdx / fl, fdz / fl
-    rx, rz = fz, -fx
+    # 右 = 前 × 上 = (-fz, fx)。(fz, -fx) 是左，和镜像机位分不开。
+    rx, rz = -fz, fx
 
     def dist_pitch(px, py, pz, lx, ly, lz):
         dx, dy, dz = lx - px, ly - py, lz - pz
@@ -287,8 +288,10 @@ def run(args) -> dict:
             lab.open(DET_QS + fq(primary) + "&r=2")
             b = lab.capture("detB")
             c = lab.compare("detA", "detB")
-            ok = a["hash"] == b["hash"] and c.get("maxAbsDiff") == 0
-            results.append(check("3-determinism", ok, method, backend=a["backend"], hashA=a["hash"], hashB=b["hash"], compare=c))
+            golden = a.get("backend") != "WebGPU" or (a["hash"] == "6af8da4d" and abs(float(a["brightPct"]) - 1.6547) < 5e-5)
+            ok = a["hash"] == b["hash"] and c.get("maxAbsDiff") == 0 and golden
+            results.append(check("3-determinism", ok, method, backend=a["backend"], hashA=a["hash"], hashB=b["hash"],
+                                 brightPct=a.get("brightPct"), goldenHash="6af8da4d", goldenBrightPct=1.6547, compare=c))
         if primary:
             guarded("3-determinism", det)
 
@@ -360,12 +363,31 @@ def run(args) -> dict:
                     dist_ok = abs(info["distance"] - exp["distance"]) <= 0.01 * exp["distance"]
                     pitch_ok = abs(info["pitchDeg"] - exp["pitch"]) <= max(0.05, 0.01 * abs(exp["pitch"]))
                     fov_ok = abs(info["fov"] - exp["fov"]) <= 0.01
+                    px, pz = info["position"][0], info["position"][2]
+                    lx, lz = info["target"][0], info["target"][2]
+                    ax, az = -4.3, 0.2
+                    fdx, fdz = 8.6, -0.2
+                    flen = math.hypot(fdx, fdz)
+                    fx, fz = fdx / flen, fdz / flen
+                    rx, rz = -fz, fx
+                    lat_look = (px - lx) * rx + (pz - lz) * rz
+                    lat_atk = (px - ax) * rx + (pz - az) * rz
+                    behind = (px - ax) * fx + (pz - az) * fz
+                    if name == "shoulder":
+                        side_ok = abs(lat_atk - 0.5) <= 0.05 and behind < -1.0
+                    elif name in ("fps", "top"):
+                        cr = got["right"]
+                        side_ok = cr[0] * rx + cr[2] * rz > 0.5
+                    else:
+                        side_ok = lat_look > 0
                     errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
-                    ok = dist_ok and pitch_ok and fov_ok and info.get("preset") == name and got["dot"] >= 0.999 and not errs
+                    ok = dist_ok and pitch_ok and fov_ok and side_ok and info.get("preset") == name and got["dot"] >= 0.999 and not errs
                     results.append(check(
                         f"8-cam-{name}", ok, method, expected=exp,
                         distance=info["distance"], pitchDeg=info["pitchDeg"], fov=info["fov"],
-                        preset=info.get("preset"), dot=round(got["dot"], 6), console=errs,
+                        preset=info.get("preset"), dot=round(got["dot"], 6),
+                        lateral=round(lat_atk if name == "shoulder" else lat_look, 4),
+                        behind=round(behind, 4), sideOk=side_ok, console=errs,
                     ))
                 guarded(f"8-cam-{name}", one_cam)
 
@@ -376,27 +398,85 @@ def run(args) -> dict:
 
                 def grab():
                     lab.open(qs)
+                    frame0 = page.evaluate("() => __lab.director.steps")
+                    still = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB").tobytes()
                     page.evaluate("async () => await __vfx.step(120)")
+                    frame1 = page.evaluate("() => __lab.director.steps")
                     im = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
                     errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
-                    return im.size, im.tobytes(), errs
+                    return frame0, still, frame1, im.tobytes(), im.size, errs
 
                 a, b = grab(), grab()
-                ok = a[0] == b[0] and a[1] == b[1] and not a[2] and not b[2]
-                results.append(check("8-step-determinism", ok, method, size=list(a[0]), console=a[2] + b[2]))
+                moved = a[0] == 0 and a[2] == 120 and a[1] != a[3]
+                ok = moved and a[3] == b[3] and a[4] == b[4] and not a[5] and not b[5]
+                results.append(check("8-step-determinism", ok, method, frame0=a[0], frame1=a[2], moved=moved, size=list(a[4]), console=a[5] + b[5]))
             guarded("8-step-determinism", step_det)
 
             def crowd():
                 lab.open("fx=D1&crowd=3&paused=1&hud=0&meter=off&tier=high&seed=1" + fq(primary))
-                info = page.evaluate("""async () => {
-                  const n = Math.round(__vfx.hitTime * 60);
-                  const r = await __vfx.step(n);
-                  return { n: n, frame: r.frame, t: r.t, active: __lab.stats().activeInstances, hitTime: __vfx.hitTime };
+                info = page.evaluate("""() => {
+                  const hitStep = Math.round(__vfx.hitTime * 60);
+                  const d = __lab.director;
+                  const balls = () => {
+                    const out = [];
+                    for (const inst of d._all) {
+                      if (!inst.slot || inst.def.id !== 'fireball' || inst.phase !== 'flight') continue;
+                      out.push([Math.round(inst.from.x * 1000) / 1000, Math.round(inst.from.z * 1000) / 1000]);
+                    }
+                    return out;
+                  };
+                  let found = null;
+                  while (d.steps + 1 < hitStep) {
+                    d.step();
+                    const list = balls();
+                    const keys = new Set(list.map((p) => p[0] + ',' + p[1]));
+                    if (list.length >= 3 && keys.size >= 3) { found = list; break; }
+                  }
+                  const ring = d.scene.getObjectByName('warn-ring');
+                  const outer = ring && ring.geometry && ring.geometry.parameters ? ring.geometry.parameters.outerRadius : null;
+                  return {
+                    frame: d.steps, hitStep, balls: found,
+                    ring: !!(ring && ring.visible && ring.material && ring.material.opacity === 0.5 && outer === 3)
+                  };
                 }""")
                 errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
-                ok = info["active"] >= 3 and info["frame"] == info["n"] and not errs
+                balls = info.get("balls") or []
+                ok = (isinstance(balls, list) and len(balls) >= 3 and info["frame"] < info["hitStep"]
+                      and info["ring"] and not errs)
                 results.append(check("8-crowd", ok, method, console=errs, **info))
             guarded("8-crowd", crowd)
+
+            def shake_crop():
+                import io
+                from PIL import Image
+                from _metrics import expand_bbox, frame_metrics
+                base_qs = "fx=D1&seed=1&paused=1&hud=0&meter=off&tier=high" + fq(primary)
+
+                def crop(extra, lock):
+                    lab.open(base_qs + extra)
+                    baseline = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
+                    info = page.evaluate("""async (lock) => {
+                      const n = Math.round(__vfx.hitTime * 60) + 5;
+                      await __vfx.step(n);
+                      if (lock) await __vfx.lockCamera();
+                      return n;
+                    }""", lock)
+                    frame = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
+                    m = frame_metrics(frame, baseline, baseline)
+                    b = m["bbox"] if m["bbox"] else (-1, 0, -1, 0)
+                    raw = (b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1) if b[2] >= b[0] else (0, 0, frame.size[0], frame.size[1])
+                    box = expand_bbox(b[0], b[1], b[2], b[3], frame.size[0], frame.size[1])
+                    errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
+                    return raw, box, info, errs
+
+                shaken = crop("", True)
+                still = crop("&evidence=1", False)
+                delta = max(max(abs(a - b) for a, b in zip(shaken[0], still[0])), max(abs(a - b) for a, b in zip(shaken[1], still[1])))
+                errs = shaken[3] + still[3]
+                ok = delta <= 4 and not errs
+                results.append(check("8-shake-crop", ok, method, delta=delta, rawOn=list(shaken[0]), rawOff=list(still[0]),
+                                      shakeOn=list(shaken[1]), shakeOff=list(still[1]), step=shaken[2], console=errs))
+            guarded("8-shake-crop", shake_crop)
 
         # D1 接触表（不是检查项，只导出图给人看）
         if primary and not args.no_sheet:

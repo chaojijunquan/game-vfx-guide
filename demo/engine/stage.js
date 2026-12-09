@@ -263,7 +263,8 @@ export function applyCamera( stage, preset ) {
 	_fwd.subVectors( stage.targetPos, stage.attackerPos );
 	_fwd.y = 0;
 	if ( _fwd.lengthSq() < 1e-8 ) _fwd.set( 1, 0, 0 ); else _fwd.normalize();
-	_right.crossVectors( _up, _fwd );
+	// 右手系：右 = 前 × 上。上 × 前是左，越肩会落到攻击者左后方。
+	_right.crossVectors( _fwd, _up );
 	if ( _right.lengthSq() < 1e-8 ) _right.set( 1, 0, 0 ); else _right.normalize();
 
 	const orbit = ( dist, pitchDeg, fov, yawDeg ) => {
