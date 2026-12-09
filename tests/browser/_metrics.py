@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 # 与 meters.js PROBE_CONSTANTS / vfx_probe.py PROBE_DEFAULTS 同名同值。
 BRIGHT_LUMA = 200
@@ -270,3 +270,89 @@ def expand_bbox(minx: int, miny: int, maxx: int, maxy: int, w: int, h: int) -> t
     if y0 + bh_i > h:
         y0 = h - bh_i
     return x0, y0, bw_i, bh_i
+
+
+
+def union_bbox(boxes) -> tuple[int, int, int, int] | None:
+    """含边界的 (minx, miny, maxx, maxy) 列表求并集；None 跳过，全空返回 None。"""
+    minx, miny, maxx, maxy = 10 ** 9, 10 ** 9, -1, -1
+    for b in boxes:
+        if not b:
+            continue
+        minx = min(minx, b[0])
+        miny = min(miny, b[1])
+        maxx = max(maxx, b[2])
+        maxy = max(maxy, b[3])
+    return None if maxx < 0 else (minx, miny, maxx, maxy)
+
+
+def body_crop(metrics: list[dict], w: int, h: int) -> tuple[int, int, int, int]:
+    """取证裁框：这些帧的特效本体框（body_bbox）求并集，外扩 20%（expand_bbox）。没有本体时返回整帧。
+
+    contact_sheet.py 的 detail.png（全部 20 帧）和 lab_check.py 的钉相机反证（单帧）共用这一个算法。
+    """
+    u = union_bbox(m.get("body_bbox") for m in metrics)
+    if u is None:
+        return 0, 0, w, h
+    return expand_bbox(u[0], u[1], u[2], u[3], w, h)
+
+
+def effect_pixel_count(current: Image.Image, baseline: Image.Image) -> int:
+    """特效像素数（任一通道和基准差 > EFFECT_CHANNEL_DELTA），与 frame_metrics 的 effect 同一判据，用 PIL 算得快。"""
+    a = current.convert("RGB")
+    b = baseline.convert("RGB")
+    if a.size != b.size:
+        raise ValueError(f"尺寸不一致: {a.size} vs {b.size}")
+    r, g, bl = ImageChops.difference(a, b).split()
+    mx = ImageChops.lighter(ImageChops.lighter(r, g), bl)
+    hist = mx.histogram()
+    return sum(hist[EFFECT_CHANNEL_DELTA + 1:])
+
+
+# 背景块匹配：灰度方差低于这个值的块当作无纹理（天空、纯色墙），各个位移同分，测不出位移，不参与。
+# 实测 bg=scene 越肩机位：天空块方差 0，地面块 14–16。
+TEXTURE_MIN_VAR = 4.0
+
+
+def patch_variance(im: Image.Image, x: int, y: int, size: int = 36) -> float:
+    px = im.crop((x, y, x + size, y + size)).convert("L").tobytes()
+    n = len(px)
+    if not n:
+        return 0.0
+    mean = sum(px) / n
+    return sum((p - mean) ** 2 for p in px) / n
+
+
+def patch_shift(a: Image.Image, b: Image.Image, x: int, y: int, size: int = 36, radius: int = 8) -> int | None:
+    """a 里 (x, y) 起 size 见方的块在 b 里 ±radius 内的最佳匹配位移（切比雪夫距离）。
+
+    无纹理块（方差 < TEXTURE_MIN_VAR）或贴边放不下搜索窗时返回 None：测不出，不冒充 0 或 radius。
+    同分时取位移最小的那个（不再取搜索顺序里的第一个 (-radius, -radius)）。
+    """
+    w, h = a.size
+    if x < radius or y < radius or x + size + radius > w or y + size + radius > h:
+        return None
+    if patch_variance(a, x, y, size) < TEXTURE_MIN_VAR:
+        return None
+    src = a.crop((x, y, x + size, y + size)).tobytes()
+    best_at = 0
+    best = None
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            samp = b.crop((x + dx, y + dy, x + dx + size, y + dy + size)).tobytes()
+            sad = 0
+            for p, q in zip(src, samp):
+                sad += abs(p - q)
+            dist = max(abs(dx), abs(dy))
+            if best is None or sad < best or (sad == best and dist < best_at):
+                best = sad
+                best_at = dist
+    return best_at
+
+
+def bg_shift(a: Image.Image, b: Image.Image) -> int | None:
+    """四角背景块里有纹理的那些块的最大位移；一个能测的块都没有时返回 None。"""
+    w, h = b.size
+    spots = ((20, 20), (w - 64, 20), (20, h - 64), (w - 64, h - 64))
+    shifts = [s for s in (patch_shift(a, b, x, y) for x, y in spots) if s is not None]
+    return max(shifts) if shifts else None

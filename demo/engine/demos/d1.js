@@ -82,22 +82,8 @@ export const D1 = {
 			// 本次飞行的命中时刻（秒，相对本轮开始），预算 JSON 的 start_ms 用
 			hitTime,
 			// 不用 hitTime+2.6：顿帧把 ambient 时钟放到 0.05，理论时长会早于焦痕真正消失。
+			// 取证终点由 lab.js 的 __vfx.measureEnd()（dissipation.js，所有示范共用）按活跃数归零量出。
 			endTime: null,
-			measureDissipation() {
-
-				const limit = director.steps + 60 * 30;
-				let saw = false;
-				while ( director.steps < limit ) {
-
-					director.step();
-					const n = director.kernel.activeCount;
-					if ( n > 0 ) saw = true;
-					if ( saw && n === 0 ) return { time: director.time, steps: director.steps, casts, active: 0, timeout: false };
-
-				}
-				return { time: director.time, steps: director.steps, casts, active: director.kernel.activeCount, timeout: true };
-
-			},
 			casts() {
 
 				return casts;

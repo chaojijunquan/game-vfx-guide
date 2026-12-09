@@ -16,6 +16,7 @@ import { RingGeometry, MeshStandardNodeMaterial, DoubleSide } from 'three/webgpu
 import { Hud } from './hud.js';
 import { HitFeelDemo } from './hitfeel-demo.js';
 import { DEMOS } from './demos/index.js';
+import { measureDissipation } from './dissipation.js';
 
 const W = 960, H = 540;
 const PIXEL_RATIO_CAP = { high: 2, med: 1.5, low: 1 }; // §3.3
@@ -663,10 +664,13 @@ async function main() {
 
 		},
 		step: ( n = 1 ) => stepFrames( n ),
-		measureEnd: () => ( typeof demo.measureDissipation === 'function' ? demo.measureDissipation() : null ),
+		// 所有示范同一个量法：活跃数先升后归零的那一步，上限 3 个循环周期（dissipation.js）。会推进导演，量完要重新加载。
+		measureEnd: () => measureDissipation( director, { cycle: demoUsed.cycle, casts: typeof demo.casts === 'function' ? demo.casts : null } ),
 		casts: () => ( typeof demo.casts === 'function' ? demo.casts() : null ),
+		cycle: demoUsed.cycle,
 		hitTime: demo.hitTime ?? null,
-		endTime: Object.prototype.hasOwnProperty.call( demo, 'endTime' ) ? demo.endTime : demoUsed.cycle
+		// 只是示范自报的参考值；不再回退到循环周期（会截掉余韵）。取证终点以 measureEnd() 为准。
+		endTime: demo.endTime ?? null
 	};
 	window.__lab = {
 		ready: true,

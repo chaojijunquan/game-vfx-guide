@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 
 from contact_sheet import (
-    assert_outside_repo, classify_capture, frame_phases, frame_steps, is_gpu_environment,
-    js_round, output_is_inside_repo, peak_index, phase_counts, strip_indices,
+    SheetError, assert_outside_repo, check_end_after_frames, classify_capture, dissipation_end, frame_phases, frame_steps,
+    is_gpu_environment, js_round, output_is_inside_repo, peak_index, phase_counts, probe_environment_error,
+    residual_problem, strip_indices,
 )
 from _harness import EnvError
 
@@ -110,6 +111,69 @@ class FrameStepsTest(unittest.TestCase):
         self.assertTrue(is_gpu_environment("THREE.WebGPUBackend: Unable to create WebGPU adapter."))
         self.assertTrue(is_gpu_environment("Failed to create WebGL context"))
         self.assertFalse(is_gpu_environment("WebGL shader compile failed: gpu program link error"))
+
+    def test_gpu_shader_failure_is_code_error(self):
+        # 着色器、程序建不起来是代码错误（退出码 1），哪怕报文里有 create / webgl / context。
+        for text in (
+            "THREE.WebGLBackend: Failed to create WebGL shader",
+            "Unable to create WebGL program",
+            "Failed to create WebGL shader in this context",
+            "WebGL context lost",
+        ):
+            self.assertFalse(is_gpu_environment(text), text)
+        for text in (
+            "Failed to create WebGL context",
+            "Could not create a WebGL2 context",
+            "Error creating WebGL context.",
+            "THREE.WebGPUBackend: Unable to create WebGPU adapter.",
+        ):
+            self.assertTrue(is_gpu_environment(text), text)
+
+    def test_webgl1_is_not_a_usable_backend(self):
+        # 实验室的回退后端是 WebGL2。只有 WebGL1 时等于没有后端：环境问题（退出码 2）。
+        self.assertIsNotNone(probe_environment_error({"webgpu": False, "webgl2": False, "webgl1": True}))
+        self.assertIsNotNone(probe_environment_error({"webgpu": False, "webgl2": False, "webgl1": False}))
+        self.assertIsNone(probe_environment_error({"webgpu": False, "webgl2": True, "webgl1": True}))
+        self.assertIsNone(probe_environment_error({"webgpu": True, "webgl2": False, "webgl1": False}))
+
+    def test_uniform_plan_may_end_on_the_end_step(self):
+        # 没有命中时间的示范：均匀取帧的最后一帧就是终点步，这是合法的，之后照常核对残留。
+        end_step = 227
+        steps = frame_steps(None, end_step / 60, 20)
+        self.assertEqual(steps[-1], end_step)
+        check_end_after_frames(steps, end_step)
+        # 有命中时间：末帧是终点前一步
+        hit_steps = frame_steps(1.18, end_step / 60, 20)
+        self.assertEqual(hit_steps[-1], end_step - 1)
+        check_end_after_frames(hit_steps, end_step)
+        # 末帧晚于终点（取到了消散之后）才是错
+        with self.assertRaises(SheetError):
+            check_end_after_frames(steps[:-1] + [end_step + 1], end_step)
+
+    def test_dissipation_end_has_no_cycle_fallback(self):
+        # 量不到终点就报错，不再回退到循环周期。
+        with self.assertRaises(SheetError):
+            dissipation_end(None)
+        with self.assertRaises(SheetError):
+            dissipation_end({"time": 10.8, "steps": 648, "casts": None, "active": 1, "timeout": True})
+        with self.assertRaises(SheetError):
+            dissipation_end({"time": 3.78, "steps": 227, "casts": 2, "active": 0, "timeout": False})
+        self.assertEqual(dissipation_end({"time": 3.78, "steps": 227, "casts": 1, "active": 0, "timeout": False}), (3.78, 227))
+        # 示范不报发数时（casts 为空）照样按归零步，发数由终点后的整轮检查兜底。
+        self.assertEqual(dissipation_end({"time": 2.0, "steps": 120, "casts": None, "active": 0, "timeout": False}), (2.0, 120))
+
+    def test_residual_after_end(self):
+        clean = {"at": 0, "after": 0, "casts": 1, "maxActive": 0, "castsAfter": 1, "effectPixels": [0, 0]}
+        self.assertIsNone(residual_problem(clean))
+        # 终点后一个循环内又有特效：下一发或残留
+        self.assertIsNotNone(residual_problem({**clean, "maxActive": 2}))
+        # 示范报的发数在终点后变了：下一发
+        self.assertIsNotNone(residual_problem({**clean, "castsAfter": 2}))
+        # 终点步或一个循环后画面还有特效像素
+        self.assertIsNotNone(residual_problem({**clean, "effectPixels": [0, 15]}))
+        self.assertIsNotNone(residual_problem({**clean, "effectPixels": []}))
+        # 不报发数的示范：只看活跃数和像素
+        self.assertIsNone(residual_problem({**clean, "casts": None, "castsAfter": None}))
 
 
 if __name__ == "__main__":

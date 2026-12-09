@@ -212,6 +212,18 @@ def _expected_cams() -> dict:
     }
 
 
+def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    """钉相机反证用的裁框：(本体框 x, y, w, h, 外扩后的裁框)。
+
+    用接触表实际用的特效本体框（body_bbox，_metrics.body_crop），不用「任何差异」框（bbox，被照亮的地面会让它满屏）。
+    没有本体时两者都是整帧。
+    """
+    from _metrics import body_crop
+    b = m.get("body_bbox")
+    raw = (b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1) if b else (0, 0, w, h)
+    return raw, body_crop([m], w, h)
+
+
 def run(args) -> dict:
     """浏览器、服务器起不来时 browser_session 抛 EnvError（退出码 2）；之后的任何异常都记成失败项（退出码 1）。"""
     shots = Path(args.shots) if args.shots else Path(tempfile.gettempdir()) / "vfx-lab-shots"
@@ -456,31 +468,8 @@ def run(args) -> dict:
             def shake_crop():
                 import io
                 from PIL import Image
-                from _metrics import expand_bbox, frame_metrics
+                from _metrics import bg_shift, frame_metrics
                 base_qs = "fx=D1&seed=1&paused=1&hud=0&meter=off&tier=high&bg=scene&cam=shoulder" + fq(primary)
-
-                def patch_shift(a, b, x, y, size=36, radius=8):
-                    w, h = a.size
-                    if x < radius or y < radius or x + size + radius > w or y + size + radius > h:
-                        return 0
-                    src = a.crop((x, y, x + size, y + size)).tobytes()
-                    best_at = (0, 0)
-                    best = None
-                    for dy in range(-radius, radius + 1):
-                        for dx in range(-radius, radius + 1):
-                            samp = b.crop((x + dx, y + dy, x + dx + size, y + dy + size)).tobytes()
-                            sad = 0
-                            for p, q in zip(src, samp):
-                                sad += abs(p - q)
-                            if best is None or sad < best:
-                                best = sad
-                                best_at = (dx, dy)
-                    return max(abs(best_at[0]), abs(best_at[1]))
-
-                def bg_shift(a, b):
-                    w, h = b.size
-                    spots = ((20, 20), (w - 64, 20), (20, h - 64), (w - 64, h - 64))
-                    return max(patch_shift(a, b, x, y) for x, y in spots)
 
                 def edges(p, q):
                     return max(max(abs(a - b) for a, b in zip(p, q)), 0)
@@ -513,25 +502,28 @@ def run(args) -> dict:
                     }""", {"step": found["bestStep"], "lock": lock})
                     frame = Image.open(io.BytesIO(page.locator("#view canvas").screenshot())).convert("RGB")
                     m = frame_metrics(frame, baseline, baseline)
-                    b = m["bbox"] if m["bbox"] else (-1, 0, -1, 0)
-                    raw = (b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1) if b[2] >= b[0] else (0, 0, frame.size[0], frame.size[1])
-                    box = expand_bbox(b[0], b[1], b[2], b[3], frame.size[0], frame.size[1])
+                    raw, box = shake_boxes(m, frame.size[0], frame.size[1])
                     errs = [c for c in lab.console if c["type"] in ("error", "pageerror", "http")]
                     return raw, box, info, errs, bg_shift(baseline, frame)
 
                 free = crop("", False)
                 locked = crop("", True)
                 still = crop("&evidence=1", False)
+                # 框一律是接触表实际用的本体框（shake_boxes）。
                 delta = max(edges(locked[0], still[0]), edges(locked[1], still[1]))
                 free_delta = max(edges(free[0], still[0]), edges(free[1], still[1]))
                 errs = free[3] + locked[3] + still[3]
-                # 不钉相机时，裁框要明显变大，或背景块的位移要大于钉住之后。两边一样大的块匹配不算。
-                seen = free_delta > 4 or free[4] > locked[4]
-                ok = delta <= 4 and seen and found["best"] > 0.004 and not errs
+                # 背景位移只在有纹理的块上测（无纹理块各位移同分，测不出），一个能测的块都没有记 None，判失败。
+                # 静止画面（evidence=1 不震屏）和钉住相机后，背景位移都必须为 0。
+                shifts_ok = still[4] == 0 and locked[4] == 0
+                # 不钉相机时，本体裁框要明显变大，或背景块的位移要大于钉住之后。
+                seen = free_delta > 4 or (free[4] is not None and locked[4] is not None and free[4] > locked[4])
+                ok = delta <= 4 and seen and shifts_ok and found["best"] > 0.004 and not errs
                 results.append(check("8-shake-crop", ok, method, delta=delta, freeDelta=free_delta, seen=seen,
                                       camOff=round(found["best"], 5), step=found["bestStep"],
                                       rawLock=list(locked[0]), rawStill=list(still[0]), rawFree=list(free[0]),
-                                      shiftFree=free[4], shiftLock=locked[4], console=errs))
+                                      boxLock=list(locked[1]), boxStill=list(still[1]), boxFree=list(free[1]),
+                                      shiftFree=free[4], shiftLock=locked[4], shiftStill=still[4], console=errs))
             guarded("8-shake-crop", shake_crop)
 
         # D1 接触表（不是检查项，只导出图给人看）

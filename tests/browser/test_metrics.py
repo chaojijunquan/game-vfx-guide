@@ -173,5 +173,47 @@ class MetricsTest(unittest.TestCase):
         self.assertLessEqual(box[3], 19)
 
 
+    def test_static_frame_has_zero_shift(self):
+        # 纯色块（天空）各个位移同分，不能取第一个就报 8 像素：排除无纹理块。
+        sky = _solid(80, 80, (86, 99, 122))
+        self.assertIsNone(M.patch_shift(sky, sky, 20, 20))
+        # 上半天空、下半有纹理的静止画面：位移为 0。
+        im = _checker(200, 140, top_solid=70)
+        self.assertEqual(M.bg_shift(im, im.copy()), 0)
+        # 全是纯色：没有可测的块，返回 None，不冒充 0。
+        self.assertIsNone(M.bg_shift(sky, sky))
+
+    def test_textured_patch_finds_the_shift(self):
+        im = _checker(200, 140, top_solid=0)
+        moved = Image.new("RGB", im.size, (0, 0, 0))
+        moved.paste(im, (3, 0))
+        self.assertEqual(M.patch_shift(im, moved, 60, 60), 3)
+
+    def test_effect_pixel_count_matches_frame_metrics(self):
+        base = _solid(10, 10, (10, 20, 30))
+        cur = base.copy()
+        px = cur.load()
+        px[1, 1] = (10 + 25, 20, 30)   # 差 25：算
+        px[2, 2] = (10, 20 + 24, 30)   # 差 24：不算
+        px[3, 3] = (200, 200, 200)
+        m = M.frame_metrics(cur, base, base)
+        self.assertEqual(M.effect_pixel_count(cur, base), 2)
+        self.assertEqual(M.effect_pixel_count(cur, base), round(m["effect_ratio"] * 100))
+        self.assertEqual(M.effect_pixel_count(base, base), 0)
+
+
+def _checker(w, h, top_solid=0):
+    """确定性的灰度纹理（伪随机格子），上面 top_solid 行是纯色。"""
+    im = Image.new("RGB", (w, h), (90, 90, 80))
+    px = im.load()
+    seed = 12345
+    for y in range(top_solid, h):
+        for x in range(w):
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+            v = 70 + (seed >> 16) % 50
+            px[x, y] = (v, v, v - 8)
+    return im
+
+
 if __name__ == "__main__":
     unittest.main()
