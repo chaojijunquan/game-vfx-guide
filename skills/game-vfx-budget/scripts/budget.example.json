@@ -1,0 +1,47 @@
+{
+  "platform": "pc",
+  "tier": "med",
+  "effects": [
+    {
+      "id": "fireball_cast",
+      "particles": 420,
+      "emitters": 4,
+      "overdraw_layers": 3,
+      "draw_calls": 9,
+      "post_passes": 1,
+      "texture_kb": 1536,
+      "duration_ms": 900,
+      "flash_times_ms": [0, 650],
+      "start_ms": 0,
+      "bright_coverage_pct": 7.5,
+      "fullscreen_flash": false,
+      "has_low_tier_fallback": true
+    },
+    {
+      "id": "fireball_impact",
+      "particles": 680,
+      "emitters": 5,
+      "overdraw_layers": 4,
+      "draw_calls": 12,
+      "post_passes": 2,
+      "texture_kb": 3584,
+      "duration_ms": 700,
+      "flash_times_ms": [0],
+      "start_ms": 900,
+      "bright_coverage_pct": 9.0,
+      "fullscreen_flash": false,
+      "has_low_tier_fallback": false
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 3,
+    "global_particles": 1450,
+    "gpu_frame_ms": 14.2,
+    "frame_draw_calls": 860,
+    "bright_coverage_pct": 9.5
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  }
+}

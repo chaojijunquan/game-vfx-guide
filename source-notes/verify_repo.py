@@ -10,6 +10,8 @@ verify_repo.py —— game-vfx-guide 仓库上线前自动化门禁自检：
      —— 骨架阶段（P0–P3）可加 --allow-missing-assets，资产缺失时输出 SKIP 而不是 FAIL；
         P4 图文完成后去掉该开关，恢复强制检查
   6. 第三方协议：demo/vendor/ 下每个第三方库目录都必须带 LICENSE 文件；目录不存在时 SKIP
+  7. 脚本自测：skills/*/scripts/*.py 逐个跑 `--help`（失败或超时即 FAIL），帮助输出里列出 `--self-test`
+     的再跑 `--self-test`，任何一个退出码非 0（或超时）就 FAIL；用 -B 运行，不在仓里留 __pycache__
 
 注意：本仓恰好是 three.js 特效仓，不设「禁止 three.js / .glb」检查（与 game-dev-guide 相反）。
 
@@ -20,7 +22,9 @@ verify_repo.py —— game-vfx-guide 仓库上线前自动化门禁自检：
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -225,6 +229,49 @@ def check_vendor_licenses() -> None:
             errors.append(f"[VENDOR] Third-party library {rel(p)}/ has no LICENSE file")
 
 
+SELF_TEST_TIMEOUT_S = 300
+
+
+def _run_script(script: Path, *args: str) -> subprocess.CompletedProcess:
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    return subprocess.run([sys.executable, "-B", str(script), *args], cwd=str(ROOT),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=SELF_TEST_TIMEOUT_S, env=env)
+
+
+def _tail(proc: subprocess.CompletedProcess) -> str:
+    lines = proc.stdout.strip().splitlines() or proc.stderr.strip().splitlines() or ["(no output)"]
+    return lines[-1][:200]
+
+
+def check_script_self_tests() -> None:
+    """逐个跑 skills/*/scripts/*.py --help：失败即 FAIL；帮助里列出 --self-test 的再跑自测，非 0 即 FAIL。
+    不靠匹配源码字面量（单引号、拼接等写法都不会被漏掉）。"""
+    scripts = sorted((ROOT / "skills").glob("*/scripts/*.py"))
+    ran = answered = 0
+    for script in scripts:
+        try:
+            helped = _run_script(script, "--help")
+        except subprocess.TimeoutExpired:
+            errors.append(f"[SELFTEST] {rel(script)} --help timed out after {SELF_TEST_TIMEOUT_S}s")
+            continue
+        if helped.returncode != 0:
+            errors.append(f"[SELFTEST] {rel(script)} --help exit {helped.returncode}: {_tail(helped)}")
+            continue
+        answered += 1
+        if "--self-test" not in helped.stdout:
+            continue
+        ran += 1
+        try:
+            proc = _run_script(script, "--self-test")
+        except subprocess.TimeoutExpired:
+            errors.append(f"[SELFTEST] {rel(script)} --self-test timed out after {SELF_TEST_TIMEOUT_S}s")
+            continue
+        if proc.returncode != 0:
+            errors.append(f"[SELFTEST] {rel(script)} --self-test exit {proc.returncode}: {_tail(proc)}")
+    notes.append(f"[INFO] [SELFTEST] {answered}/{len(scripts)} script(s) answered --help; ran --self-test for {ran}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="game-vfx-guide repository gate")
     ap.add_argument(
@@ -245,6 +292,7 @@ def main() -> int:
     check_markdown_links()
     check_images(args.allow_missing_assets)
     check_vendor_licenses()
+    check_script_self_tests()
 
     for n in notes:
         print(n)
@@ -257,7 +305,7 @@ def main() -> int:
     print(
         f"[PASS] All repository gates passed in {mode}: 0 BOM, LF scripts, "
         f"{len(SKILLS)} self-contained skills <= {SKILL_MAX_LINES} lines, byte-synced code, "
-        f"0 broken links, vendor licenses ok."
+        f"0 broken links, vendor licenses ok, script self-tests green."
     )
     return 0
 

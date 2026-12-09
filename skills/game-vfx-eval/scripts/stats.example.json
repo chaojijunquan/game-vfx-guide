@@ -1,0 +1,13 @@
+{
+  "source": "浏览器探针每帧导出样例：renderer.info.render.calls / triangles、帧耗时、在场粒子数",
+  "frames": [
+    {"t_ms": 0.0, "draw_calls": 112, "triangles": 48210, "frame_ms": 9.8, "particles": 120},
+    {"t_ms": 16.7, "draw_calls": 118, "triangles": 49020, "frame_ms": 10.4, "particles": 260},
+    {"t_ms": 33.3, "draw_calls": 131, "triangles": 51870, "frame_ms": 12.9, "particles": 540},
+    {"t_ms": 50.0, "draw_calls": 136, "triangles": 52400, "frame_ms": 14.6, "particles": 610},
+    {"t_ms": 66.7, "draw_calls": 129, "triangles": 51100, "frame_ms": 13.1, "particles": 480},
+    {"t_ms": 83.3, "draw_calls": 121, "triangles": 49900, "frame_ms": 11.2, "particles": 330},
+    {"t_ms": 100.0, "draw_calls": 115, "triangles": 48800, "frame_ms": 10.1, "particles": 190},
+    {"t_ms": 116.7, "draw_calls": 112, "triangles": 48210, "frame_ms": 9.7, "particles": 120}
+  ]
+}
