@@ -4,10 +4,14 @@
 //   register(def) · preload(id, count) · warmup(renderOnce) · spawn(id, params) → VFXHandle · tick(dt)
 //   setTier(tier) · setSafety({ reducedFlash, reducedMotion }) · stats() · dispose()
 // 另有：advance(steps)（按固定步重放，?t= 跳转用）· reset(seed) · on(type, cb) · onStep(fn) · setHitStop(bool) · beforeRender()
-//       usePipeline(pipe)（接法 c 打开 MRT）· footprint(id)（实例结构实读：发射器、网格、批）
+//       usePipeline(pipe)（接法 c 打开 MRT）· footprint(id)（实例结构实读：发射器、网格、批）· layerManifest(id)（层清单 + 检查）
+//       requestFlash / requestPulse / requestDim（闪光、整屏提亮、场景压暗都经守卫）· dimValue() · light() → LightHandle · releaseLight(h)
+// 实例（VFXInstance）：addSystem(ps, { layer, baseRate, baseBurst, sortEvery, spacing, bursts, onDeath, onFloor, rateCurve }) · addMesh ·
+//       addDistortion / showDistortion · fire(entry) · child(name, params)（def.children）· emitSweep(entry, { points, count, duration }) · breakTrail
 //
 // 关键约定：
-//   - 固定步长 1/60；tick(dt) 里 dt 夹到 <= 0.05 s、欠账上限 0.25 s；只有这一层累加器（调用方不要再套一层）。
+//   - 固定步长 1/60；tick(dt) 里 dt 夹到 <= maxDt（缺省 0.05 s，低帧率游戏可调大）、欠账上限 maxDebt 0.25 s；只有这一层累加器
+//     （调用方不要再套一层）。tier 'auto' 的调速器按两次 tick 之间的墙钟差采样（opts.clock），不吃模拟 dt。
 //   - 随机流：每次 spawn 的实例种子 = deriveSeed(系统种子, 预设 id, 出生序号)；实例的 start / update 和它自己的粒子系统更新
 //     都在这条流里跑（three.quarks 内部的 Math.random 也被换成它），所以一个实例的随机结果不受旁边别的特效影响
 //     （全局粒子上限触顶时除外，见 rng.js）。onStep 钩子在 Director 自己的流里跑。同 seed、同后端、同 dt 序列 → 同结果。
@@ -21,23 +25,29 @@
 //   - 接法：默认特效材质不挂 MRT，游戏直接 renderer.render 或用自己的后处理都能完整显示；用 post.js 的 buildPipeline 时
 //     调 usePipeline(pipe)，才给特效材质挂 vfxMrtNode（emissive / vfxMask），见 post.js 文件头「三种接法」。
 //   - 软粒子深度：所有软粒子批共用一张 DepthTexture（quarks 的 depthTexture 通道），由一个不可见的「深度载体」网格
-//     （renderOrder -1000，最先画的透明物体）每次渲染拷贝一次；不再让每个批各自 viewportDepthTexture ——
+//     （renderOrder -1000，最先画的透明物体）只在主相机那次渲染、每帧最多拷贝一次（额外视图不拷）；不再让每个批各自 viewportDepthTexture ——
 //     那样每个批每帧拷一次全屏深度，而且每换一个渲染目标就多克隆一张贴图、永不释放（审查 P0-2）。
 //     载体同时是 WebGL2 的「替死」物体（冒烟 S5：WebGL2 每帧第一个读深度拷贝的物体会读错）。
-//   - setTier 不重建 quarks 批、不换 profile：只改发射乘子；med / low 关软粒子 = 载体隐藏（不拷深度）+ 批材质的
-//     softNearFade 设成极小值（淡出系数恒为 1）。切档不重编译着色器、不分配贴图。
+//   - setTier 不重建 quarks 批、不换 profile：只改发射乘子；med / low 关软粒子 = 不拷深度（载体一直可见，它还记录主视图的
+//     渲染目标）+ 批材质的 softNearFade 设成极小值（淡出系数恒为 1）。切档不重编译着色器、不分配贴图。
+//     主视图渲染目标一变（游戏换接法、重建管线）就重建全部批材质：旧材质缓存了上一个目标的状态（a → b 时 bloom 减半）。
 //   - 尺度：worldScale（Director 级，游戏单位换算）× spawn 的 scale（单次等比缩放）= 实例的 scale。粒子系统由基类处理
 //     （发射器缩放、起始速度、ApplyForce、TurbulenceField），网格尺寸、偏移、光源距离与强度由配方乘 this.scale（p2-notes §6）。
 //   - 回退后端（WebGL2）：按 renderer.backend.isWebGPUBackend 预先关掉 atomic 与 T4 类 compute（冒烟 S3：atomic 静默失败）。
 //   - 光源固定数量（光池），不在运行时增删灯（增删会触发着色器重编译）。
-import { Group, Mesh, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector3, Color, DepthTexture } from 'three/webgpu';
+import { Group, Mesh, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, TIER_MULT, PRIORITY } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt } from './director-core.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
 import { TierGovernor } from './governor.js';
 import { vfxMrtNode, markVfxMaterial, applyVfxMrt } from './post.js';
+import { shadeColorNode } from './particle-shade.js';
+import { distortionGain, DISTORTION_REDUCED_GAIN } from './distortion.js';
+import { shadeOf } from './recipes/K01-quarks.js';
+import { sortBackToFront } from './shade-core.js';
+import { normalizeLayers, lintLayers, LINT_LIMITS } from './layer-lint.js';
 
 export { PRIORITY, TIER_MULT };
 
@@ -48,12 +58,42 @@ export { PRIORITY, TIER_MULT };
 export const QUARKS_TARGETS = Object.freeze( [ 'desktop', 'mobile' ] );
 const SOFT_OFF_NEAR = - 1e6; // 关软粒子时的 softNearFade：淡出系数 saturate((场景深度 - near - 粒子深度) / 淡出距离) 恒为 1
 
-/** 软粒子共用深度：不管画到哪个渲染目标，都拷进同一张 DepthTexture（父类按渲染目标各克隆一张、永不释放）。 */
+/**
+ * 软粒子共用深度：不管画到哪个渲染目标，都拷进同一张 DepthTexture（父类按渲染目标各克隆一张、永不释放）。
+ * 只给主视图（Director 的相机）拷：游戏同一帧再渲一个视图（小地图、反射，别的相机、别的尺寸）时不拷、不改尺寸 ——
+ * 否则这张贴图每帧按两个尺寸各重建一次，WebGPU 开抗锯齿时采样数还会和管线布局对不上（P2b 复核 P1）。
+ * 顺带记下主视图画到哪个渲染目标：换了目标（例如运行中从接法 a 换到 b）时让 Director 重建 quarks 批材质（p2-notes §5「先 a 后 b」）。
+ * 软粒子关掉时（med / low）照样走这里（记视图），只是不拷。
+ */
 class SharedViewportDepthNode extends ViewportDepthTextureNode {
 
 	getTextureForReference() {
 
 		return this.defaultFramebuffer;
+
+	}
+
+	updateBefore( frame ) {
+
+		const d = this.vfxDirector;
+		if ( ! d || frame.camera !== d.camera ) return;
+		// 只认主渲染目标（复核 3）：Director 显式记下的主目标（setMainTarget，或 usePipeline 时取 post.js 管线的场景 pass 目标）；
+		// 没有显式主目标时取「每帧第一次用主相机渲染」的那个目标。同相机渲到别的目标（反射、拾取、缩略图）不拷、不记。
+		const rt = frame.renderer.getRenderTarget();
+		const explicit = d._userMainTarget || d._pipeMainTarget;
+		const first = frame.frameId !== d._viewFrame;
+		if ( explicit ? rt !== explicit : ( ! first && rt !== d._frameMainRT ) ) return;
+		if ( first ) {
+
+			// 每帧只记一次主视图画到哪个目标（three 画到屏幕时内部也走一张帧缓冲目标，所以按目标本身区分）
+			d._viewFrame = frame.frameId;
+			d._frameMainRT = rt;
+			d._noteMainView( rt ? rt.texture.id : - 1 );
+
+		}
+
+		if ( ! d._softOn ) return;
+		return super.updateBefore( frame );
 
 	}
 
@@ -69,6 +109,9 @@ export const DIRECTOR_DEFAULTS = Object.freeze( {
 	reducedFlash: false,
 	reducedMotion: false,
 	lights: 2,
+	// 调速器（tier: 'auto'）用的墙钟（毫秒）：缺省 performance.now()。tick(dt) 的 dt 是游戏的模拟时间（可能是 2 倍速、慢动作），
+	// 调速器要的是真实帧耗时，所以按两次 tick 之间的墙钟差采样（审查 P2）；测试可以换成假时钟
+	clock: null,
 	// 全局粒子上限，取设计书 §5.1 的放宽建议（PC 10000 / 7500 / 5000）
 	globalParticles: { high: 10000, med: 7500, low: 5000 },
 	ambientHitStopScale: 0.05,
@@ -85,6 +128,98 @@ export const DIRECTOR_DEFAULTS = Object.freeze( {
  * 每次 spawn 发一个新句柄（带代号 gen）。实例回池再被复用后，旧句柄的 active 变成 false，
  * 旧句柄上的 kill() / stop() / setTransform() 不会碰到新特效（审查 P1-4）。
  */
+const defaultClock = () => ( typeof performance !== 'undefined' ? performance.now() : Date.now() );
+
+/**
+ * director.light() 的返回值：借到的那一盏灯 + 代号。peak（峰值强度）可以每步改；灯被别人抢走后（active = false）写入不再生效。
+ */
+export class LightHandle {
+
+	constructor( slot, token ) {
+
+		this.slot = slot;
+		this.token = token;
+
+	}
+
+	get active() {
+
+		return this.slot.busy && this.slot.token === this.token;
+
+	}
+
+	get peak() {
+
+		return this.active ? this.slot.peak : 0;
+
+	}
+
+	set peak( v ) {
+
+		if ( this.active ) this.slot.peak = v;
+
+	}
+
+	/** 底层 PointLight（只读用；灯被抢走后它属于新主）。 */
+	get light() {
+
+		return this.slot.light;
+
+	}
+
+}
+
+/**
+ * onDeath / onFloor 的缺省值（暂定，首批特效后校准）：cap = 一次出场最多触发 8 次（N1 命中子上限 60 颗的量级下，
+ * 每次 4 颗的尘团 8 次 = 32 颗，留出一半给主体）；puffCount = 每次在落点放 4 颗。
+ */
+export const EVENT_DEFAULTS = Object.freeze( { cap: 8, puffCount: 4 } );
+
+/** 落地标记随粒子出生清掉：quarks 复用粒子对象，不清的话同页 reset / 再放时复用到的粒子不再触发 onFloor（返修 3）。 */
+class LandFlagReset {
+
+	constructor() {
+
+		this.type = 'VfxLandFlagReset';
+
+	}
+
+	initialize( particle ) {
+
+		particle.vfxLanded = false;
+
+	}
+
+	update() {}
+
+	frameUpdate() {}
+
+	reset() {}
+
+	clone() {
+
+		return new LandFlagReset();
+
+	}
+
+	toJSON() {
+
+		return { type: this.type };
+
+	}
+
+}
+
+/** addSystem 的 onDeath / onFloor 规格：补默认值并校验。 */
+function eventSpec( o, what ) {
+
+	const spec = { child: o.child ?? null, puff: o.puff ?? null, puffCount: o.puffCount ?? EVENT_DEFAULTS.puffCount, chance: o.chance ?? 1, cap: o.cap ?? EVENT_DEFAULTS.cap, kill: !! o.kill, floorY: o.floorY ?? null };
+	if ( ! spec.child && ! spec.puff ) throw new Error( `addSystem ${ what }：要给 child（子特效名）或 puff（另一个 entry）` );
+	if ( ! ( spec.chance >= 0 && spec.chance <= 1 ) ) throw new Error( `addSystem ${ what }：chance 要在 0..1` );
+	return spec;
+
+}
+
 export class VFXHandle {
 
 	constructor( instance, gen = 0 ) {
@@ -234,6 +369,7 @@ export class VFXInstance {
 		director.root.add( this.group );
 		this.systems = [];
 		this.meshes = [];
+		this.distortions = [];
 		this.rng = new VfxRng( 1 );
 		this.handle = null; // spawn 时发新句柄
 		this._gen = 0;
@@ -253,17 +389,43 @@ export class VFXInstance {
 	 * 登记一个 quarks 系统。layer：'core' | 'sparks' | 'ambient'（顿帧分层）。
 	 * baseRate：high 档每秒发射数（emissionOverTime 必须是 ConstantValue，Director 每步写入 baseRate × phase × 档位乘子）。
 	 * baseBurst：high 档一次爆发的颗数（emissionBursts[0].count 必须是 ConstantValue；调用 fire(entry) 触发）。
+	 * sortEvery：每几步把在场粒子按到相机距离从远到近排一次（预乘混合的烟；0 = 不排，只对 worldSpace 系统有意义）。
+	 * spacing：按移动距离发射（拖尾、轨迹）—— 发射器每移动 spacing 米（× 实例 scale）补一颗，沿本步路径等距插值、
+	 *   按在路径上的先后倒推年龄（越早经过的点越老），随机数走实例流；不动不发。高速时也不留缝（30 m/s、spacing 0.15 → 最大缝 <= 0.1575）。
+	 *   档位与全局上限：间距 ÷ 发射乘子（low 档间距放大到 1 / 0.3 倍）。和 baseRate 可同用（各发各的）。只支持 worldSpace 系统。
+	 * bursts：不等距爆点表 [[t, count], …]（E6）：fire(entry) 后从 0 计时，每到一个 t 在发射器处放 count × 发射乘子颗。
+	 * rateCurve：发射率曲线（E11），keyframes(...) 或 (t) => 倍数，t = 实例出场后按该层时间走的秒数；乘在 baseRate × phase 上。
+	 * onDeath / onFloor：粒子死亡 / 落到地面（y <= floorY，floorY 缺省取 spawn 参数 floorY ?? 0）时：
+	 *   { child: '子特效名'（def.children 里的名字）, puff: 另一个 entry（在落点放 puffCount 颗）, puffCount = 4, chance = 1, cap = 8, kill = false（onFloor：落地即死） }
+	 *   （缺省值见 EVENT_DEFAULTS）；落地判定与落点一律用世界坐标（局部空间系统按发射器的世界矩阵换算）。
+	 *   chance 用实例随机流（可重放），cap 是这个实例一次出场里最多触发几次。
 	 */
-	addSystem( ps, { layer = 'ambient', baseRate = 0, baseBurst = 0 } = {} ) {
+	addSystem( ps, { layer = 'ambient', baseRate = 0, baseBurst = 0, sortEvery = 0, spacing = 0, bursts = null, onDeath = null, onFloor = null, rateCurve = null } = {} ) {
 
+		if ( rateCurve && typeof rateCurve.at !== 'function' && typeof rateCurve !== 'function' ) throw new Error( 'addSystem：rateCurve 要是 keyframes(...) 或 (t) => 倍数' );
+
+		if ( spacing > 0 && ! ps.worldSpace ) throw new Error( 'addSystem：spacing（按距离发射）只支持 worldSpace 系统' );
 		const entry = {
-			ps, layer, baseRate, baseBurst,
+			ps, layer, baseRate, baseBurst, sortEvery, spacing, lastPos: null, emitScale: 1,
+			table: bursts ? new BurstTable( bursts ) : null, // 不等距爆点表 [[t, count], …]：fire(entry) 时从 0 开始按表放
+			onDeath: onDeath ? eventSpec( onDeath, 'onDeath' ) : null,
+			onFloor: onFloor ? eventSpec( onFloor, 'onFloor' ) : null,
+			events: { floor: 0, death: 0 }, eventQueue: [], // 本次出场已触发的落地 / 死亡事件数（各自对 cap 计）
+			rateCurve, curveT: 0, // 发射率曲线（E11）：rate = baseRate × phase × rateCurve(出场后秒数) × 档位乘子
+			sweep: null, // emitSweep 排的沿路径依次出生
 			rate: baseRate > 0 ? ps.emissionOverTime : null,
 			burst: baseBurst > 0 && ps.emissionBursts.length ? ps.emissionBursts[ 0 ].count : null,
 			phase: 0, burstScale: 1, pendingRestart: false
 		};
 		if ( entry.rate ) entry.rate.value = 0;
 		if ( entry.burst ) entry.burst.value = 0;
+		if ( entry.onDeath ) ps.addEventListener( 'particleDied', ( ev ) => {
+
+			const q = this.director._worldPos( ps, ev.particle.position );
+			this.director._queueEvent( entry, 'death', q.x, q.y, q.z );
+
+		} );
+		if ( entry.onFloor ) ps.addBehavior( new LandFlagReset() );
 		ps.emitter.visible = false;
 		ps.pause();
 		this.group.add( ps.emitter );
@@ -273,11 +435,35 @@ export class VFXInstance {
 
 	}
 
+	/**
+	 * 登记一个扰动网格（材质用 distortion.js 的 shockwaveMaterial / heatHazeMaterial）。只在接法 c 且管线开了 distortion、
+	 * 当前档不是 low 时画；配方用 showDistortion(mesh, on) 开关，不要直接改 visible（Director 每帧按条件覆盖）。
+	 */
+	addDistortion( mesh ) {
+
+		if ( ! mesh.material.userData.vfxDistortion ) throw new Error( 'addDistortion：材质要用 distortion.js 的工厂（shockwaveMaterial / heatHazeMaterial）' );
+		applyVfxMrt( mesh.material, this.director._mrt, this.director.renderer );
+		mesh.visible = false;
+		mesh.frustumCulled = false;
+		mesh.userData.vfxWant = false;
+		mesh.renderOrder = 10;
+		this.group.add( mesh );
+		this.distortions.push( mesh );
+		return mesh;
+
+	}
+
+	showDistortion( mesh, on ) {
+
+		mesh.userData.vfxWant = !! on;
+
+	}
+
 	/** 登记一个网格（核心、光晕、地面环……）；weight 是写进 emissive MRT 的倍率（0 = 不进 bloom）。 */
 	addMesh( mesh, weight = 1 ) {
 
 		markVfxMaterial( mesh.material, weight );
-		applyVfxMrt( mesh.material, this.director._mrt );
+		applyVfxMrt( mesh.material, this.director._mrt, this.director.renderer );
 		mesh.visible = false;
 		mesh.frustumCulled = false;
 		this.group.add( mesh );
@@ -286,11 +472,30 @@ export class VFXInstance {
 
 	}
 
-	/** 下一步重启该系统：清掉在场粒子并按当前档位乘子发出 baseBurst × burstScale 颗。 */
+	/** 按距离发射的系统断开拖尾（瞬移、换目标时调用）：下一步从发射器当前位置重新起算，不补中间这段。 */
+	breakTrail( entry ) {
+
+		entry.lastPos = null;
+
+	}
+
+	/** 下一步重启该系统：清掉在场粒子并按当前档位乘子发出 baseBurst × burstScale 颗；有 bursts 表时从头开始按表放。 */
 	fire( entry, burstScale = 1 ) {
 
 		entry.burstScale = burstScale;
 		entry.pendingRestart = true;
+		if ( entry.table ) entry.table.start();
+
+	}
+
+	/**
+	 * 生成子特效（E6）：名字在 def.children 里声明（{ scorch: 'scorch', embers: 'embers' }），spawn 参数可覆盖：
+	 * params.children[name] 或 params[name]（null = 不生成）。返回句柄；不生成时返回 null。
+	 */
+	child( name, params = {} ) {
+
+		const id = resolveChild( this.def.children, this.params, name );
+		return id ? this.director.spawn( id, params ) : null;
 
 	}
 
@@ -353,12 +558,22 @@ export class VFXInstance {
 
 	}
 
-	/** 跟随目标的当前位置写进 out（Object3D / (out) => void 回调 / { getPosition(out) }）。 */
+	/**
+	 * 跟随目标的当前位置写进 out（Object3D / (out) => void 回调 / { getPosition(out) }）。
+	 * Object3D 已经不在场景里（被 removeFromParent()，或挂在一棵已摘下的子树上）时不改 out、停止跟随：
+	 * 特效停在最后位置，不会跳到目标的局部坐标上（P2b 复核）。
+	 */
 	_followPos( out ) {
 
 		const f = this.follow;
-		if ( f.isObject3D ) f.getWorldPosition( out );
-		else if ( typeof f === 'function' ) f( out );
+		if ( f.isObject3D ) {
+
+			let root = f;
+			while ( root.parent ) root = root.parent;
+			if ( root.isScene ) f.getWorldPosition( out );
+			else this.follow = null;
+
+		} else if ( typeof f === 'function' ) f( out );
 		else if ( f && typeof f.getPosition === 'function' ) f.getPosition( out );
 		return out;
 
@@ -393,12 +608,24 @@ export class VFXInstance {
 			e.ps.emitter.visible = true;
 			e.phase = 0;
 			e.pendingRestart = false;
+			e.lastPos = null;
+			e.events.floor = e.events.death = 0;
+			e.eventQueue.length = 0;
+			e.curveT = 0;
+			e.sweep = null;
+			if ( e.table ) e.table.stop();
 			if ( e.rate ) e.rate.value = 0;
 			if ( e.burst ) e.burst.value = 0;
 
 		}
 
 		for ( const m of this.meshes ) m.visible = false;
+		for ( const m of this.distortions ) {
+
+			m.visible = false;
+			m.userData.vfxWant = false;
+
+		}
 
 	}
 
@@ -424,10 +651,24 @@ export class VFXInstance {
 		for ( let i = 0; i < this.systems.length; i ++ ) {
 
 			const e = this.systems[ i ];
-			if ( e.rate ) e.rate.value = e.baseRate * e.phase * scale;
+			e.emitScale = scale;
+			const k = e.rateCurve ? Math.max( 0, typeof e.rateCurve === 'function' ? e.rateCurve( e.curveT ) : e.rateCurve.at( e.curveT ) ) : 1;
+			if ( e.rate ) e.rate.value = e.baseRate * e.phase * k * scale;
 			if ( e.burst && e.pendingRestart ) e.burst.value = Math.round( e.baseBurst * e.burstScale * scale );
 
 		}
+
+	}
+
+	/**
+	 * 沿路径依次出生（E11）：count 颗（× 档位发射乘子）在 duration 秒内按序号出生，第 i 颗在折线 points（[[x, y, z], …]，世界坐标）
+	 * 按弧长的 i / (n − 1) 处。只支持 worldSpace 系统。再调一次会替换没放完的那一串。
+	 */
+	emitSweep( entry, { points, count, duration = 0 } ) {
+
+		if ( ! entry.ps.worldSpace ) throw new Error( 'emitSweep 只支持 worldSpace 系统' );
+		if ( ! Array.isArray( points ) || points.length < 1 ) throw new Error( 'emitSweep 需要 points：[[x, y, z], …]' );
+		entry.sweep = { points, count, duration, t: 0, n: - 1, pos: new Vector3(), tmp: [ 0, 0, 0 ] };
 
 	}
 
@@ -447,6 +688,7 @@ export class VFXInstance {
 		}
 
 		for ( const m of this.meshes ) m.visible = true;
+		for ( const m of this.distortions ) m.userData.vfxWant = true; // 有扰动通道时一起编译（beforeRender 决定画不画）
 		this.onWarm();
 
 	}
@@ -460,10 +702,18 @@ export class VFXInstance {
 
 	}
 
+	/** 停止发射：持续发射、爆点表、沿路径出生、按距离发射都停（返修 6），在场粒子自然消散。 */
 	stop() {
 
 		this.stopping = true;
-		for ( const e of this.systems ) e.phase = 0;
+		for ( const e of this.systems ) {
+
+			e.phase = 0;
+			if ( e.table ) e.table.stop();
+			e.sweep = null;
+			e.lastPos = null;
+
+		}
 
 	}
 
@@ -482,7 +732,7 @@ export class VFXInstance {
 
 		}
 
-		for ( const m of this.meshes ) {
+		for ( const m of this.meshes.concat( this.distortions ) ) {
 
 			m.geometry.dispose();
 			m.material.dispose();
@@ -541,6 +791,22 @@ export class VFXDirector {
 		this.reducedMotion = !! this.o.reducedMotion;
 		this.flashLimiter = new FlashLimiter();
 		this.pulseGuard = new PulseGuard();
+		this.dimGuard = new DimGuard(); // E9 场景压暗：和整屏提亮同在 Director 这一处调度
+		this._dimRamp = new DimRamp(); // 压暗显示值的唯一调度：每次 beforeRender 按时钟限速追 dimGuard 的目标（复核 1、2）
+		this._stepMode = false; // advance() 驱动（步进、取证、?t= 重放）时压暗限速按模拟时间走，tick() 驱动时按墙钟
+		// 压暗限速用的单调时间线（毫秒）：传了 opts.clock 按它走；步进时每步加 fixedStep；否则按墙钟。来源切换那一刻不计时间，
+		// 所以停表、换来源都不会把一段空白算成「走过的时间」。管线的 DimRamp 也用这条时间线（来源不变，不会卡住）
+		this._dimMs = 0;
+		this._dimSrc = null;
+		this._dimSrcLast = null;
+		this._dimClockFn = () => [ this._dimMs, 'director' ];
+		this._userMainTarget = null;
+		this._pipeMainTarget = null;
+		this._frameMainRT = null;
+		this._wp = new Vector3();
+		this._invMat = new Matrix4();
+		this._dbSize = new Vector2();
+		this._pipe = null;
 		this.fixedStep = this.o.fixedStep;
 		this.time = 0;
 		this.steps = 0;
@@ -559,6 +825,7 @@ export class VFXDirector {
 		this._coldCreates = 0;
 		this._hitEvent = { point: new Vector3(), power: 1, index: 0, role: 'final', dir: new Vector3( 1, 0, 0 ), shake: 0, hitStop: 0, t: 0, source: '' };
 		this._mrt = false; // usePipeline(pipe) 才打开（接法 c）
+		this._distortion = false; // 管线带扰动通道（buildPipeline distortion: true）时才画扰动网格
 		this._softOn = tier === 'high' && this.batch.profile.softParticles;
 		this._cur = null;
 		this._ret = true;
@@ -587,20 +854,31 @@ export class VFXDirector {
 		};
 
 		this._lights = [];
+		this._lightSlots = new LightSlots( this.o.lights ); // 灯位代号：抢灯后原主的 releaseLight 不会关掉新主的灯（E12）
 		for ( let i = 0; i < this.o.lights; i ++ ) {
 
 			const light = new PointLight( 0xffffff, 0, 8, 2 );
 			light.name = 'VFXDirector.light' + i;
 			this.root.add( light );
-			this._lights.push( { light, busy: false, age: 0, peak: 0, rise: 0.03, decay: 0.3, follow: null } );
+			this._lights.push( { light, index: i, busy: false, age: 0, peak: 0, rise: 0.03, decay: 0.3, follow: null } );
 
 		}
+
+		this._wallPrev = null;
 
 		// 软粒子共用深度：一张 DepthTexture + 一个深度载体（不可见、最先画的透明物体；它的材质读共用深度节点，
 		// 节点每次渲染把当前深度拷进这张贴图一次）。软粒子批走 quarks 的 depthTexture 通道读这张贴图（_syncBatches）。
 		this._depthTex = new DepthTexture();
 		this._depthTex.name = 'VFXDirector.softDepth';
+		this._viewSig = null; // 主视图画到的渲染目标（贴图 id；深度载体每帧记一次，见 SharedViewportDepthNode）
+		this._viewFrame = - 1;
+		this._camPos = new Vector3();
+		this._dpNow = new Vector3();
+		this._dpP = new Vector3();
+		this._dpMat = new Matrix4();
+		this._viewChanged = false;
 		const depthNode = new SharedViewportDepthNode( screenUV, null, this._depthTex );
+		depthNode.vfxDirector = this;
 		const cm = new MeshBasicNodeMaterial( { transparent: true, depthWrite: false } );
 		cm.colorNode = vec3( 0 );
 		cm.opacityNode = nodeObject( depthNode ).x.mul( 0 );
@@ -608,7 +886,7 @@ export class VFXDirector {
 		this._depthCarrier.name = 'VFXDirector.softDepthCarrier';
 		this._depthCarrier.renderOrder = - 1000;
 		this._depthCarrier.frustumCulled = false;
-		this._depthCarrier.visible = this._softOn;
+		// 一直可见：软粒子关掉时节点不拷深度（med / low 每帧 0 次拷贝），但仍要记录主视图画到哪（screen / target）
 		scene.add( this._depthCarrier );
 
 	}
@@ -654,6 +932,14 @@ export class VFXDirector {
 	 * 让 MRT / 软粒子等变体都编译）→ 回池。之后请 reset(seed) 再开始播放。
 	 */
 	async warmup( renderOnce, onProgress ) {
+
+		// 子特效声明（def.children）在预热时一次查清：注册顺序随意，但预热前都要注册好
+		for ( const def of this.defs.values() ) {
+
+			const miss = missingChildren( def.children, ( c ) => this.defs.has( c ) );
+			if ( miss.length ) throw new Error( `${ def.id } 的子特效没注册：${ miss.map( ( m ) => m.name + ' → ' + m.id ).join( '、' ) }` );
+
+		}
 
 		for ( const def of this.defs.values() ) this.preload( def.id, Math.max( 1, def.preload | 0 ) );
 		const warmRng = new VfxRng( hashSeed( this.seed, 'warmup' ) );
@@ -732,6 +1018,13 @@ export class VFXDirector {
 
 		const def = this.defs.get( id );
 		if ( ! def ) throw new Error( '未注册的特效：' + id );
+		if ( def.children || params.children ) {
+
+			const miss = missingChildren( def.children, ( c ) => this.defs.has( c ), params );
+			if ( miss.length ) throw new Error( `${ id } 的子特效没注册：${ miss.map( ( m ) => m.name + ' → ' + m.id ).join( '、' ) }` );
+
+		}
+
 		const r = this.kernel.acquire( id, this.time );
 		for ( const s of r.evicted ) if ( s.instance ) this._recycle( s.instance, 'evicted' );
 		if ( ! r.slot ) return REJECTED[ r.reason ];
@@ -766,9 +1059,35 @@ export class VFXDirector {
 
 		}
 
+		inst.params = params;
 		this._startArgs = [ inst, params ];
-		withVfxRng( inst.rng, this._startBound );
+		try {
+
+			withVfxRng( inst.rng, this._startBound );
+
+		} catch ( e ) {
+
+			// 配方 start 报错（参数不全等）：还回槽位、不占出生序号（后面的实例随机序列不变），再把错抛给调用方
+			this._startArgs = null;
+			this._spawnIndex.set( id, idx );
+			this._recycle( inst, 'error' );
+			throw e;
+
+		}
+
 		this._startArgs = null;
+		// 按距离发射的系统从出生位置起算（实例第一次 update 就可能已经移动了一段）
+		for ( const e of inst.systems ) {
+
+			if ( e.spacing > 0 ) {
+
+				e.ps.emitter.updateWorldMatrix( true, false );
+				e.lastPos = ( e.lastPos || new Vector3() ).setFromMatrixPosition( e.ps.emitter.matrixWorld );
+
+			}
+
+		}
+
 		this._emit( 'spawn', inst.handle );
 		return inst.handle;
 
@@ -789,9 +1108,13 @@ export class VFXDirector {
 	/** 每帧调用一次：内部按 1/60 固定步推进（dt 夹到 maxDt、欠账上限 maxDebt）。返回本帧走了几步。 */
 	tick( dt ) {
 
+		this._stepMode = false;
 		if ( this.auto && this.governor ) {
 
-			const change = this.governor.sample( dt * 1000 );
+			const now = ( this.o.clock || defaultClock )();
+			const frameMs = this._wallPrev === null ? dt * 1000 : now - this._wallPrev;
+			this._wallPrev = now;
+			const change = this.governor.sample( frameMs );
 			if ( change ) this.setTier( change.to, change );
 
 		}
@@ -813,6 +1136,7 @@ export class VFXDirector {
 	/** 不看墙钟、按固定步走 steps 步（?t= 跳转、确定性重放用）。 */
 	advance( steps ) {
 
+		this._stepMode = true;
 		for ( let i = 0; i < steps; i ++ ) this.step();
 
 	}
@@ -853,6 +1177,7 @@ export class VFXDirector {
 
 		this._updateLights( h );
 		this.root.updateMatrixWorld( true );
+		this.camera.getWorldPosition( this._camPos ); // 烟排序用（sortEvery）
 
 		let total = 0;
 		for ( const s of this.kernel.active() ) total += s.instance.liveParticles();
@@ -876,6 +1201,15 @@ export class VFXDirector {
 		if ( live > this._peakParticles ) this._peakParticles = live;
 		this.time += h;
 		this.steps ++;
+		if ( this._stepMode && ! this.o.clock ) {
+
+			// 步进 / 取证：压暗时间线按模拟时间走，每步都推一次显示值（和 beforeRender 调几次无关，同 seed 同曲线）
+			this._dimSrc = 'sim';
+			this._dimSrcLast = null;
+			this._dimMs += h * 1000;
+			this._stepDimRamp();
+
+		}
 
 	}
 
@@ -894,8 +1228,166 @@ export class VFXDirector {
 			}
 
 			e.ps.update( ldt[ e.layer ] );
+			if ( e.table ) {
+
+				const n = e.table.advance( ldt[ e.layer ] );
+				if ( n > 0 && e.emitScale > 0 ) this._spawnAt( e, Math.round( n * e.emitScale ), null );
+
+			}
+
+			if ( e.rateCurve ) e.curveT += ldt[ e.layer ];
+			if ( e.sweep ) this._stepSweep( e, ldt[ e.layer ] );
+			if ( e.onFloor ) this._checkFloor( inst, e );
+			if ( e.eventQueue.length ) this._flushEvents( inst, e );
+			if ( e.spacing > 0 && ! inst.stopping ) this._emitByDistance( inst, e, ldt[ e.layer ] );
+			if ( e.sortEvery > 0 && e.ps.particleNum > 1 && this.steps % e.sortEvery === 0 ) sortBackToFront( e.ps.particles, e.ps.particleNum, this._camPos );
 
 		}
+
+	}
+
+	/** 在 entry 的发射器处（pos 给了就在 pos）放 n 颗（实例随机流里调用）。 */
+	/**
+	 * 在 entry 的发射器处放 n 颗；pos（世界坐标）给了就放在 pos（实例随机流里调用）。
+	 * 世界空间系统：出生矩阵的平移换成 pos。局部空间系统不吃出生矩阵（quarks 只在世界空间时乘它），
+	 * 所以把 pos 换算到发射器局部坐标，加到这次新出生的粒子上（复核 5）。
+	 */
+	_spawnAt( e, n, pos ) {
+
+		if ( n <= 0 ) return;
+		const ps = e.ps;
+		if ( ! ps.worldSpace ) ps.emitter.updateMatrixWorld( true );
+		const m = this._dpMat.copy( ps.emitter.matrixWorld );
+		if ( pos && ps.worldSpace ) m.setPosition( pos );
+		ps.normalMatrix.getNormalMatrix( ps.emitter.matrixWorld );
+		const before = ps.particleNum;
+		ps.spawn( n, ps.emissionState, m );
+		if ( pos && ! ps.worldSpace ) {
+
+			const local = this._wp.copy( pos ).applyMatrix4( this._invMat.copy( ps.emitter.matrixWorld ).invert() );
+			for ( let i = before; i < ps.particleNum; i ++ ) ps.particles[ i ].position.add( local );
+
+		}
+
+	}
+
+	/** emitSweep 的逐步出生：本步时间段 [t, t + dt) 里到点的序号逐颗放在折线上（第一步含 t = 0 的那颗）。 */
+	_stepSweep( e, dt ) {
+
+		const sw = e.sweep;
+		if ( sw.n < 0 ) sw.n = Math.max( 0, Math.round( sw.count * e.emitScale ) ); // 档位乘子在开始那一步定下
+		const n = sw.n;
+		const [ from, to ] = sweepDue( n, sw.duration, sw.t, sw.t + dt );
+		for ( let i = from; i < to; i ++ ) {
+
+			polylineAt( sw.points, n > 1 ? i / ( n - 1 ) : 0, sw.tmp );
+			this._spawnAt( e, 1, sw.pos.set( sw.tmp[ 0 ], sw.tmp[ 1 ], sw.tmp[ 2 ] ) );
+
+		}
+
+		sw.t += dt;
+		if ( to >= n ) e.sweep = null;
+
+	}
+
+	/** onFloor：本步新落到地面以下的粒子排进事件队列（chance 用实例流）；kill 时让它下一步死掉。 */
+	_checkFloor( inst, e ) {
+
+		const spec = e.onFloor, ps = e.ps;
+		const floorY = ( spec.floorY ?? ( inst.params && inst.params.floorY ) ?? 0 );
+		if ( ! ps.worldSpace ) ps.emitter.updateMatrixWorld( true );
+		for ( let i = 0; i < ps.particleNum; i ++ ) {
+
+			const pt = ps.particles[ i ];
+			if ( pt.vfxLanded || pt.died ) continue;
+			const q = this._worldPos( ps, pt.position );
+			if ( q.y > floorY ) continue;
+			pt.vfxLanded = true;
+			if ( spec.kill ) pt.age = pt.life;
+			this._queueEvent( e, 'floor', q.x, floorY, q.z );
+
+		}
+
+	}
+
+	/** 粒子位置 → 世界坐标（世界空间系统原样返回；局部空间系统乘发射器的世界矩阵）。返回共用的临时向量。 */
+	_worldPos( ps, p ) {
+
+		const q = this._wp.copy( p );
+		return ps.worldSpace ? q : q.applyMatrix4( ps.emitter.matrixWorld );
+
+	}
+
+	_queueEvent( e, kind, x, y, z ) {
+
+		const spec = kind === 'floor' ? e.onFloor : e.onDeath;
+		if ( e.events[ kind ] >= spec.cap ) return;
+		if ( spec.chance < 1 && Math.random() >= spec.chance ) return;
+		e.events[ kind ] ++;
+		e.eventQueue.push( x, y, z, kind === 'floor' ? 1 : 0 );
+
+	}
+
+	/** 处理事件队列：子特效（def.children）或在落点放 puff。在实例随机流里跑（子特效的 start 进它自己的流）。 */
+	_flushEvents( inst, e ) {
+
+		const q = e.eventQueue;
+		const p = this._dpP;
+		for ( let i = 0; i < q.length; i += 4 ) {
+
+			const spec = q[ i + 3 ] ? e.onFloor : e.onDeath;
+			p.set( q[ i ], q[ i + 1 ], q[ i + 2 ] );
+			if ( spec.puff ) this._spawnAt( spec.puff, Math.max( 1, Math.round( spec.puffCount * spec.puff.emitScale ) ), p );
+			if ( spec.child ) inst.child( spec.child, { position: p.clone(), floorY: inst.params && inst.params.floorY, scale: inst.spawnScale } );
+
+		}
+
+		q.length = 0;
+
+	}
+
+	/**
+	 * 按移动距离补发（addSystem 的 spacing）：在 ps.update 之后调用，新粒子按路径先后倒推年龄并沿速度前移，
+	 * 所以和本步之前发出的粒子首尾相接。顿帧冻结（dt = 0）时只记位置、不发。
+	 */
+	_emitByDistance( inst, e, dt ) {
+
+		const ps = e.ps;
+		const now = this._dpNow.setFromMatrixPosition( ps.emitter.matrixWorld );
+		if ( ! e.lastPos ) {
+
+			e.lastPos = ( e.lastPos || new Vector3() ).copy( now );
+			return;
+
+		}
+
+		const spacing = e.spacing * inst.scale / Math.max( 1e-3, e.emitScale );
+		const d = now.distanceTo( e.lastPos );
+		const n = e.emitScale > 0 && dt > 0 ? distanceSpawnCount( d, spacing ) : 0;
+		if ( n > 0 ) {
+
+			const m = this._dpMat.copy( ps.emitter.matrixWorld );
+			ps.normalMatrix.getNormalMatrix( ps.emitter.matrixWorld );
+			for ( let k = 1; k <= n; k ++ ) {
+
+				const f = k / n;
+				const age = ( 1 - f ) * dt;
+				this._dpP.lerpVectors( e.lastPos, now, f );
+				m.setPosition( this._dpP );
+				ps.spawn( 1, ps.emissionState, m );
+				const pt = ps.particles[ ps.particleNum - 1 ];
+				if ( age > 0 ) {
+
+					pt.position.addScaledVector( pt.velocity, age * ( pt.speedModifier ?? 1 ) );
+					pt.age = age;
+
+				}
+
+			}
+
+		}
+
+		e.lastPos.copy( now );
 
 	}
 
@@ -903,6 +1395,18 @@ export class VFXDirector {
 	beforeRender() {
 
 		this._syncBatches();
+		// 扰动网格：只在管线有 distortion 通道、档位不是 low 时画；倍率按减动设置
+		const allowDist = this._distortion && this.tier !== 'low';
+		distortionGain.value = allowDist ? ( this.reducedMotion ? DISTORTION_REDUCED_GAIN : 1 ) : 0;
+		this._updateDim();
+		for ( let k = 0; k < this._all.length; k ++ ) {
+
+			// 全部池内实例（预热时实例不在活跃表里；不活跃的实例整组隐藏，这里设了也不画）
+			const ds = this._all[ k ].distortions;
+			for ( let i = 0; i < ds.length; i ++ ) ds[ i ].visible = allowDist && ds[ i ].userData.vfxWant;
+
+		}
+
 		const c = this._depthCarrier;
 		if ( c ) {
 
@@ -921,10 +1425,37 @@ export class VFXDirector {
 	 */
 	usePipeline( pipe ) {
 
+		const next = pipe || null;
+		if ( next !== this._pipe ) {
+
+			// 换管线：旧管线目标归 0、换回墙钟（游戏若还在渲它，它自己按限速回亮）；新管线接着显示当前压暗量（只在它还没渲过时生效）
+			const old = this._pipe;
+			if ( old && old.setSceneDim ) {
+
+				old.setSceneDim( 0 );
+				old.useDimClock( null );
+
+			}
+
+			if ( next && next.setSceneDim ) {
+
+				next.useDimClock( this._dimClockFn );
+				next.adoptSceneDim( this._dimRamp.value );
+				next.setSceneDim( this._dimRamp.value );
+
+			}
+
+			this._pipe = next;
+
+		}
+
+		this._pipeMainTarget = next && next.scenePass && next.scenePass.renderTarget ? next.scenePass.renderTarget : null;
+		this._distortion = !! ( pipe && pipe.distortion );
 		const on = !! ( pipe && pipe.mrt );
 		if ( on === this._mrt ) return this;
 		this._mrt = on;
-		for ( const inst of this._all ) for ( const m of inst.meshes ) applyVfxMrt( m.material, on );
+		for ( const inst of this._all ) for ( const m of inst.meshes ) applyVfxMrt( m.material, on, this.renderer );
+		for ( const inst of this._all ) for ( const m of inst.distortions ) applyVfxMrt( m.material, on, this.renderer );
 		this._syncBatches();
 		return this;
 
@@ -936,10 +1467,28 @@ export class VFXDirector {
 
 	}
 
+	/** 深度载体在主视图渲染时调用：记下画到屏幕还是渲染目标，两者切换时下一次同步重建批材质。 */
+	_noteMainView( sig ) {
+
+		if ( this._viewSig !== null && sig !== this._viewSig ) this._viewChanged = true;
+		this._viewSig = sig;
+
+	}
+
 	_syncBatchesBody() {
 
 		const batches = this.batch.batches;
 		const ws = this.o.worldScale;
+		if ( this._viewChanged ) {
+
+			// 主视图换了渲染目标（例如运行中从接法 a 换到 b）：重建 quarks 批材质。
+			// 实测（p2-notes §5）：软粒子批材质先在接法 a 画过、再进接法 b 的 pass 时，材质参数、深度贴图内容 / 格式 / 采样数、
+			// 绘制顺序都一样，画面却和直接用接法 b 不同（暖色像素 1576 vs 1962）；needsUpdate 不管用，换一个新材质就对。
+			this._viewChanged = false;
+			for ( let i = 0; i < batches.length; i ++ ) if ( typeof batches[ i ].rebuildMaterial === 'function' ) batches[ i ].rebuildMaterial();
+
+		}
+
 		const softKey = this._softOn ? ws : - 1;
 		for ( let i = 0; i < batches.length; i ++ ) {
 
@@ -948,7 +1497,18 @@ export class VFXDirector {
 			if ( typeof b.applyDepthTexture === 'function' && 'depthTexture_' in b && b.depthTexture_ !== this._depthTex ) b.applyDepthTexture( this._depthTex );
 			const m = b.material;
 			if ( ! m ) continue;
-			applyVfxMrt( m, this._mrt );
+			// 自定义着色（K01 shade）：quarks 每次重建材质都是新对象，这里按规格键重挂 colorNode
+			const shade = shadeOf( b.settings.material );
+			if ( shade && m.isParticleSpriteNodeMaterial && m.userData.vfxShadeKey !== shade.key ) {
+
+				m.colorNode = shadeColorNode( shade, { map: m.map || null, soft: !! m.softParticles, depthTexture: m.depthTexture || null, fastColorDecode: !! this.batch.profile.fastColorDecode,
+					premultiplied: m.blending === CustomBlending && m.blendSrc === OneFactor } );
+				m.userData.vfxShadeKey = shade.key;
+				m.needsUpdate = true;
+
+			}
+
+			applyVfxMrt( m, this._mrt, this.renderer );
 			if ( m.isParticleSpriteNodeMaterial && m.softParticles && m.userData.vfxSoftKey !== softKey ) {
 
 				m.userData.vfxSoftKey = softKey;
@@ -1003,6 +1563,64 @@ export class VFXDirector {
 	}
 
 	/**
+	 * 场景压暗请求（E9，G6 L18）：amount 夹到 DIM_MAX = 0.35；attack / release 不足 0.4 s 时拉长到 0.4 s（每 100 ms 最多变 0.0875，
+	 * 整屏全白也不到 WCAG 的 0.1 跳变，不算闪光）；hold 秒（Infinity = 常驻到 reset）。多个请求同时在场取最大值。返回放行的压暗量。
+	 * 接法 c（usePipeline）由管线只压暗非特效像素；接法 a / b 读 dimValue() 自己压暗场景。
+	 */
+	requestDim( amount, opts = {} ) {
+
+		return this.dimGuard.request( this.time, amount, opts );
+
+	}
+
+	/**
+	 * 当前压暗量 0..0.35（显示值）：目标按模拟时间走（顿帧冻结时不变）；显示值只经 DimRamp 按时钟限速追目标（beforeRender 时推进，
+	 * 步进时每步推进），100 ms 最多变 0.0875。时钟：传了 opts.clock 用它；advance() 驱动（步进、取证）时用模拟时间（同 seed 结果一样）；
+	 * 否则用墙钟（游戏 2 倍速、慢动作时真实 100 ms 内的变化仍不超限）。reset、dispose、换管线都只改目标，不改显示值。
+	 */
+	dimValue() {
+
+		return this._dimRamp.value;
+
+	}
+
+	_feedDimClock( src, now ) {
+
+		if ( src === this._dimSrc && this._dimSrcLast !== null ) this._dimMs += Math.max( 0, now - this._dimSrcLast );
+		this._dimSrc = src;
+		this._dimSrcLast = now;
+
+	}
+
+	_stepDimRamp() {
+
+		this._dimRamp.setTarget( this.dimGuard.value( this.time ) );
+		this._dimRamp.step( this._dimMs, 'director' );
+
+	}
+
+	_updateDim() {
+
+		if ( this.o.clock ) this._feedDimClock( 'clock', this.o.clock() );
+		else if ( ! this._stepMode ) this._feedDimClock( 'wall', defaultClock() );
+		this._stepDimRamp(); // 步进时时间线只在 step() 里走，这里 dt = 0，只把值推给管线
+		// 管线自己也有一个 DimRamp（同一条时间线），目标是这里的显示值：它不会比 Director 快，Director 走了以后它自己回到 0
+		if ( this._pipe && this._pipe.setSceneDim ) this._pipe.setSceneDim( this._dimRamp.value );
+
+	}
+
+	/**
+	 * 指定主渲染目标（复核 3）：软粒子共用深度只在渲染这个目标时拷（null = 取消；没指定时用 usePipeline 的场景 pass 目标，
+	 * 再没有就取每帧第一次用主相机渲染的那个目标）。游戏先用主相机渲别的视图、再渲主视图时要调它。
+	 */
+	setMainTarget( rt ) {
+
+		this._userMainTarget = rt || null;
+		return this;
+
+	}
+
+	/**
 	 * 从光池借一盏灯。两种时间曲线：
 	 *   - 默认：钟形（rise 线性升、之后按 decay 指数衰减；decay = Infinity 常亮，由配方 releaseLight）
 	 *   - env：envelope.js 的分层包络 { delay, attack, hold, release, attackEase, releaseEase }，有限时长、到点自动归还
@@ -1010,16 +1628,10 @@ export class VFXDirector {
 	 */
 	light( { position, color = 0xffaa55, intensity = 20, rise = 0.03, decay = 0.3, distance = 8, follow = null, env = null } ) {
 
-		let slot = null;
-		for ( const l of this._lights ) if ( ! l.busy ) {
-
-			slot = l;
-			break;
-
-		}
-
-		if ( ! slot ) for ( const l of this._lights ) if ( ! slot || l.age > slot.age ) slot = l;
-		if ( ! slot ) return null;
+		const token = this._lightSlots.acquire(); // 先空闲的，全忙时抢最老的
+		if ( ! token ) return null;
+		const slot = this._lights[ token.index ];
+		slot.token = token;
 		slot.busy = true;
 		slot.age = 0;
 		slot.peak = intensity;
@@ -1032,13 +1644,17 @@ export class VFXDirector {
 		slot.light.distance = distance;
 		if ( position ) slot.light.position.copy( position );
 		slot.light.intensity = 0;
-		return slot;
+		return new LightHandle( slot, token );
 
 	}
 
-	releaseLight( slot ) {
+	/** 归还灯（句柄或内部灯位）。句柄的代号和灯位当前代号不符（灯已被别人抢走）时什么也不做。 */
+	releaseLight( h ) {
 
-		if ( ! slot ) return;
+		if ( ! h ) return;
+		const slot = h instanceof LightHandle ? h.slot : h;
+		const token = h instanceof LightHandle ? h.token : slot.token;
+		if ( ! this._lightSlots.release( token ) ) return;
 		slot.busy = false;
 		slot.follow = null;
 		slot.light.intensity = 0;
@@ -1051,6 +1667,7 @@ export class VFXDirector {
 
 			if ( ! l.busy ) continue;
 			l.age += h;
+			this._lightSlots.slots[ l.index ].age = l.age;
 			if ( l.follow ) l.light.position.copy( l.follow );
 			if ( l.env ) {
 
@@ -1088,7 +1705,6 @@ export class VFXDirector {
 		this.kernel.setTier( tier );
 		// 不换 quarks profile、不重建批：只开关软粒子（载体隐藏 = 不拷深度；批材质淡出系数恒为 1）
 		this._softOn = tier === 'high' && this.batch.profile.softParticles;
-		this._depthCarrier.visible = this._softOn;
 		this._syncBatches();
 		for ( const inst of this._all ) inst.onTier( tier );
 		this._emit( 'tier', { tier, auto: this.auto, change } );
@@ -1124,6 +1740,7 @@ export class VFXDirector {
 		this._peakParticles = 0;
 		this.flashLimiter.reset();
 		this.pulseGuard.reset();
+		this.dimGuard.reset(); // 只清目标；显示值由 DimRamp 按限速回到 0（复核 1：reset 不能一帧回亮；时间线单调，不随 reset 归零）
 		for ( const l of this._lights ) this.releaseLight( l );
 		withNativeRandom( this._batchBound );
 		this._emit( 'reset', this.seed );
@@ -1193,6 +1810,24 @@ export class VFXDirector {
 	}
 
 	/** 某预设一个实例的结构实读（预算 JSON 用）：发射器数、网格数、所在 quarks 批数、draw call = 网格 + 批。 */
+	/**
+	 * 层清单（E8）：{ id, layers（def.layerList 补默认值并冻结）, children（def.children）, lint（lintLayers 结果） }；没注册返回 null。
+	 * def.layerLint：{ grounded, dark, fragment }。fragment = 只作为子特效出现的碎片（焦痕、余烬），只查逐层规则（烟尘不加法、HDR 瞬时），
+	 * 不查层数、起始档、暗层 —— 这些按整个特效（父预设）算。
+	 */
+	layerManifest( id ) {
+
+		const def = this.defs.get( id );
+		if ( ! def ) return null;
+		const layers = normalizeLayers( def.layerList );
+		const o = def.layerLint || {};
+		const opts = o.fragment
+			? { grounded: false, dark: false, limits: Object.assign( {}, LINT_LIMITS, { minLayers: 0, minStartTiers: 0 } ) }
+			: { grounded: !! o.grounded, dark: o.dark ?? true };
+		return { id, layers, children: Object.assign( {}, def.children ), lint: lintLayers( layers, opts ) };
+
+	}
+
 	footprint( id ) {
 
 		const inst = this._all.find( ( i ) => i.def.id === id );
@@ -1216,6 +1851,15 @@ export class VFXDirector {
 	dispose() {
 
 		this.reset();
+		// 管线还归游戏：压暗目标归 0、换回墙钟，它自己按限速回亮（不卡在暗、不一帧跳亮）
+		if ( this._pipe && this._pipe.setSceneDim ) {
+
+			this._pipe.setSceneDim( 0 );
+			this._pipe.useDimClock( null );
+
+		}
+
+		this._pipe = null;
 		for ( const inst of this._all ) inst.dispose();
 		this._all.length = 0;
 		this.batch.dispose();

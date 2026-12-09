@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import contextlib
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -71,12 +73,49 @@ def browser_session(channel: str = "chrome", headed: bool = False):
                 browser = pw.chromium.launch(**launch)
             except Exception as e:  # 浏览器起不来属于环境问题
                 raise EnvError(f"浏览器起不来：{type(e).__name__}: {str(e)[:200]}") from e
+            remember_launch(browser, launch)
             try:
                 yield browser, f"http://127.0.0.1:{port}", info
             finally:
                 browser.close()
     finally:
         info["stopped"] = stop_server(server)
+
+
+_LAUNCH: dict[int, dict] = {}
+
+
+def remember_launch(browser, launch: dict) -> None:
+    """记下 browser 的启动参数（channel / args / headless），fresh_profile 用同样的参数起一个全新用户目录的浏览器。"""
+    _LAUNCH[id(browser)] = dict(launch)
+
+
+def persistent_launch_options(browser, viewport: dict) -> dict:
+    opts = dict(_LAUNCH.get(id(browser), {"headless": True, "args": CHROME_ARGS}))
+    opts["viewport"] = viewport
+    return opts
+
+
+@contextlib.contextmanager
+def fresh_user_data_dir():
+    """每次给一个新的空用户目录，用完删掉（Chrome 的 GPU / 着色器缓存都在用户目录里）。"""
+    d = tempfile.mkdtemp(prefix="vfx-fresh-profile-")
+    try:
+        yield d
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def fresh_profile(browser, viewport: dict):
+    """yield 一个全新用户目录的浏览器上下文（launch_persistent_context，参数同 browser）。
+    预热门禁用：同一浏览器进程里前面的页面编译过的着色器会留在进程缓存里，第二次测「预热后首播」会偏乐观（P2C-ENG-1 E0）。"""
+    with fresh_user_data_dir() as d:
+        ctx = browser.browser_type.launch_persistent_context(d, **persistent_launch_options(browser, viewport))
+        try:
+            yield ctx
+        finally:
+            ctx.close()
 
 
 class ConsoleLog:

@@ -10,7 +10,10 @@
     none —— 游戏直接 renderer.render(scene, camera)，没有任何后处理
     own  —— 游戏有自己的后处理（pass + bloom），不带本引擎的 MRT
     vfx  —— 用本引擎 post.js 的管线（选择性 bloom + vfxMask），并 director.usePipeline(pipe)
-  其余开关：forceWebGL=1 · tier=low|med|high · worldScale=<数> · autofire=1（就绪后立刻放一发，测首播卡顿）
+  其余开关：forceWebGL=1 · tier=low|med|high · worldScale=<数> · autofire=1（就绪后立刻放一发，测首播卡顿）· distortion=1（接法 c 开扰动通道）
+  运行中：G.setPost(mode) 切接法（先 a 后 b 的 bloom 复现）；G.setExtraView(true | 'same' | 'samesize' | 'half') 每帧在主视图之前先渲一次：
+  true = 另一台相机渲 256×256（小地图）；'same' = 主相机渲 256×256；'samesize' = 主相机渲到和画布同尺寸的副目标；'half' = 主相机渲 400×225（半分辨率主视图）；
+  G.setBackdrop(true) 在扰动面片后面放一块按屏幕 x 编码颜色的背板（量扰动位移用）
   tests/browser/engine_check.py 通过 window.__g 驱动它；页面不弹任何对话框。
 -->
 <script type="importmap">
@@ -38,10 +41,152 @@ import { buildPipeline } from '/code/threejs/post.js';
 import { projectileDef } from '/code/threejs/recipes/C02-projectile.js';
 import { impactDef, embersDef } from '/code/threejs/recipes/C01-impact.js';
 import { scorchDef } from '/code/threejs/recipes/M15-ground-scorch.js';
+import { VFXInstance } from '/code/threejs/director.js';
+import { shockwaveMaterial, distortionGain } from '/code/threejs/distortion.js';
+import { rateSystem, additiveMaterial } from '/code/threejs/recipes/K01-quarks.js';
+import { screenUV, screenSize, vec3, float } from 'three/tsl';
+
+// 扰动网格测试预设（E3）：接法 a / b、以及不带 distortion 的接法 c 都不应画它
+class TestDistort extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		// 3 块叠在一起的冲击波面片（params.stack 决定画几块）
+		this.waves = [ 0, 1, 2 ].map( () => shockwaveMaterial() );
+		this.meshes3 = this.waves.map( ( w ) => this.addDistortion( new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ), w.material ) ) );
+		this.wave = this.waves[ 0 ];
+		this.mesh = this.meshes3[ 0 ];
+
+	}
+
+	start( p = {} ) {
+
+		this.t = 0;
+		const n = p.stack ?? 1, size = p.size ?? 1;
+		this.meshes3.forEach( ( m, i ) => {
+
+			m.position.set( 0, 1, 0.01 * i );
+			m.scale.setScalar( size );
+			this.waves[ i ].uniforms.amp.value = p.amp ?? 0.05;
+			this.waves[ i ].uniforms.progress.value = 0.5;
+			this.showDistortion( m, i < n );
+
+		} );
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		return this.t < 1;
+
+	}
+
+}
+
+// 局部空间系统（worldSpace: false）掉落、落地起尘；发射器放在 params.position（测落地判定与派发用世界坐标）
+class TestFloor extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		this.dust = this.addSystem( rateSystem( { life: 3, speed: 0, radius: 0, startSize: 0.05, material: additiveMaterial( null ) } ), { layer: 'core' } );
+		this.fall = this.addSystem( rateSystem( { life: 3, speed: 0, radius: 0, startSize: 0.05, worldSpace: false, force: [ 0, - 1, 0, 9.8 ], material: additiveMaterial( null ) } ), {
+			layer: 'core', bursts: [ [ 0, 4 ] ], onFloor: { puff: this.dust, puffCount: 1, cap: 8, kill: true }
+		} );
+
+	}
+
+	start( p ) {
+
+		this.fall.ps.emitter.position.copy( p.position );
+		this.fire( this.fall );
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		return this.t < 2.5;
+
+	}
+
+}
+
+// 落地起尘的尘粒系统是局部空间的、发射器在别处而且在动：尘粒要出现在落地点（世界坐标），不是尘粒发射器那里
+class TestFloorLocal extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		this.dustL = this.addSystem( rateSystem( { life: 3, speed: 0, radius: 0, startSize: 0.05, worldSpace: false, material: additiveMaterial( null ) } ), { layer: 'core' } );
+		this.fall = this.addSystem( rateSystem( { life: 3, speed: 0, radius: 0, startSize: 0.05, force: [ 0, - 1, 0, 9.8 ], material: additiveMaterial( null ) } ), {
+			layer: 'core', bursts: [ [ 0, 4 ] ], onFloor: { puff: this.dustL, puffCount: 1, cap: 8, kill: true }
+		} );
+
+	}
+
+	start( p ) {
+
+		this.fall.ps.emitter.position.copy( p.position );
+		this.dustL.ps.emitter.position.set( 2, 0.5, 1 );
+		this.fire( this.fall );
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		this.dustL.ps.emitter.position.set( 2 + this.t, 0.5, 1 ); // 尘粒发射器以 1 m/s 移动
+		return this.t < 2.5;
+
+	}
+
+}
+
+// stop() 之后：爆点表、沿路径出生、按距离发射都不再补发
+class TestEmit extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		const mk = () => rateSystem( { life: 5, speed: 0, radius: 0, startSize: 0.05, material: additiveMaterial( null ) } );
+		this.table = this.addSystem( mk(), { layer: 'core', bursts: [ [ 0, 5 ], [ 0.5, 5 ], [ 1, 5 ] ] } );
+		this.sweep = this.addSystem( mk(), { layer: 'core' } );
+		this.trail = this.addSystem( mk(), { layer: 'core', spacing: 0.1 } );
+
+	}
+
+	start() {
+
+		this.fire( this.table );
+		this.emitSweep( this.sweep, { points: [ [ - 2, 1, 0 ], [ 2, 1, 0 ] ], count: 40, duration: 1 } );
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		this.trail.ps.emitter.position.set( - 2 + 4 * this.t, 2, 0 ); // 4 m/s 移动
+		return this.t < 3;
+
+	}
+
+	counts() {
+
+		return { table: this.table.ps.particleNum, sweep: this.sweep.ps.particleNum, trail: this.trail.ps.particleNum };
+
+	}
+
+}
 
 const qs = new URLSearchParams( location.search );
 const forceWebGL = qs.get( 'forceWebGL' ) === '1';
-const postMode = qs.get( 'post' ) || 'none';
+let postMode = qs.get( 'post' ) || 'none';
 let tier = qs.get( 'tier' ) || 'high';
 const worldScale = Number( qs.get( 'worldScale' ) || 1 );
 const errors = [];
@@ -76,7 +221,7 @@ const hits = [];
 
 function makePipe() {
 
-	if ( postMode === 'vfx' ) return buildPipeline( renderer, scene, camera, { bloom: tier === 'low' ? false : { threshold: 0.7, resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: true } );
+	if ( postMode === 'vfx' ) return buildPipeline( renderer, scene, camera, { bloom: tier === 'low' ? false : { threshold: 0.7, resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: true, distortion: qs.get( 'distortion' ) === '1' } );
 	if ( postMode === 'own' ) {
 
 		// 游戏自己的后处理链：不知道本引擎的 MRT 输出
@@ -115,6 +260,10 @@ async function init( seed = 1 ) {
 	director.register( impactDef() );
 	director.register( scorchDef() );
 	director.register( embersDef() );
+	director.register( { id: 'test.distort', maxPool: 1, preload: 1, budget: { maxParticles: 0 }, factory: ( d, def ) => new TestDistort( d, def ) } );
+	director.register( { id: 'test.floor', maxPool: 1, preload: 1, budget: { maxParticles: 20 }, factory: ( d, def ) => new TestFloor( d, def ) } );
+	director.register( { id: 'test.emit', maxPool: 1, preload: 1, budget: { maxParticles: 200 }, factory: ( d, def ) => new TestEmit( d, def ) } );
+	director.register( { id: 'test.floor.local', maxPool: 1, preload: 1, budget: { maxParticles: 20 }, factory: ( d, def ) => new TestFloorLocal( d, def ) } );
 	director.on( 'hit', ( e ) => hits.push( { t: e.t, role: e.role, power: e.power, shake: e.shake, hitStop: e.hitStop, source: e.source, dir: e.dir.toArray() } ) );
 	attachPipe();
 	const t0 = performance.now();
@@ -142,6 +291,23 @@ function disposeAll() {
 
 let paused = false, last = performance.now();
 G.frameLog = null;
+// 游戏的第二个视图（小地图 / 反射渲到贴图）：另一台相机、另一个尺寸的渲染目标，和主视图同一帧
+let extraView = false;
+const extraRT = new THREE.RenderTarget( 256, 256, { samples: 0 } );
+const sideRT = new THREE.RenderTarget( 800, 450, { samples: 0 } ); // 和画布同尺寸的副目标
+const halfRT = new THREE.RenderTarget( 400, 225, { samples: 0 } ); // 半分辨率主视图
+const miniCam = new THREE.PerspectiveCamera( 60, 1, 0.1, 200 );
+miniCam.position.set( 0, 18, 0.01 );
+miniCam.lookAt( 0, 0, 0 );
+function renderExtra() {
+
+	const prev = renderer.getRenderTarget();
+	renderer.setRenderTarget( extraView === 'samesize' ? sideRT : extraView === 'half' ? halfRT : extraRT );
+	renderer.render( scene, extraView === true ? miniCam : camera );
+	renderer.setRenderTarget( prev );
+
+}
+
 renderer.setAnimationLoop( () => {
 
 	const now = performance.now();
@@ -153,6 +319,7 @@ renderer.setAnimationLoop( () => {
 		// 预热期间（live = false）照样走游戏选定的管线渲染，只是不推进特效
 		if ( live && ! paused ) director.tick( dt );
 		director.beforeRender();
+		if ( extraView ) renderExtra();
 		pipe.render();
 
 	} else renderer.render( scene, camera );
@@ -202,6 +369,40 @@ G.rebuildPipeline = () => {
 	attachPipe();
 
 };
+
+/** 运行中切接法（none / own / vfx）：游戏换了渲染方式，Director 不重建 */
+G.setPost = ( mode ) => {
+
+	postMode = mode;
+	pipe.dispose();
+	attachPipe();
+
+};
+
+G.setExtraView = ( on ) => {
+
+	extraView = [ 'same', 'samesize', 'half' ].includes( on ) ? on : !! on;
+	// 半分辨率主视图和场景 pass 用同样的采样数（主视图本来就该一致；软粒子的深度绑定按主视图的采样数编译）
+	if ( on === 'half' && halfRT.samples !== renderer.samples ) halfRT.samples = renderer.samples;
+
+};
+
+// 背板：颜色 r 按屏幕 x 每 64 像素一个锯齿（0.05..0.6），g、b 固定；扰动把采样点挪多少像素，r 就对应挪多少（量位移用）
+const backdrop = new THREE.Mesh( new THREE.PlaneGeometry( 16, 9 ), new THREE.MeshBasicNodeMaterial() );
+backdrop.material.colorNode = vec3( float( 0.05 ).add( screenUV.x.mul( screenSize.x ).div( 64 ).fract().mul( 0.55 ) ), 0.25, 0.25 );
+backdrop.position.set( 0, 1, - 0.3 );
+backdrop.visible = false;
+scene.add( backdrop );
+G.setBackdrop = ( on ) => {
+
+	backdrop.visible = !! on;
+
+};
+
+G.extraRT = extraRT;
+G.sideRT = sideRT;
+G.halfRT = halfRT;
+G.distortionGain = () => distortionGain.value;
 
 /** 跳到放出第一发后的模拟时刻 t（暂停），等几帧让画面刷新 */
 G.goto = async ( t, p = {} ) => {

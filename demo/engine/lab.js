@@ -118,18 +118,25 @@ function fromBase64( b64 ) {
 
 }
 
+// 扰动通道（distortion.js）只给能力验证示范开：正式示范的管线不变（D1 确定性哈希不受影响）
+let wantDistortion = false;
+
 function pipelineOptions( tier, meterOn ) {
 
-	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT），改物体级发光
+	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT）与扰动，改物体级发光
 	if ( tier === 'low' ) return { bloom: false, vfxMask: meterOn };
-	return { bloom: { strength: 0.6, radius: 0.3, threshold: 0.7, resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn };
+	// bloom 强度 / 半径 / 阈值 / 预夹用 post.js 的 BLOOM_DEFAULTS（0.35 / 0.25 / 0.8 / 9，P2C-ENG-1 E4；原来写死 0.6 / 0.3 / 0.7）
+	return { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: wantDistortion };
 
 }
 
 async function main() {
 
 	const status = $( 'status' );
-	const demoDef = DEMOS.find( ( d ) => d.id === P.fx );
+	// ?demo=caps：引擎能力验证示范（P2C-ENG-1；不在正式清单里，按需加载）
+	const capsDemo = qs.get( 'demo' ) === 'caps' ? ( await import( './demos/caps.js' ) ).CAPS : null;
+	wantDistortion = !! capsDemo;
+	const demoDef = capsDemo || DEMOS.find( ( d ) => d.id === P.fx );
 	let demoUsed = demoDef && ! demoDef.disabled ? demoDef : DEMOS[ 0 ];
 	if ( demoDef && demoDef.disabled ) notes.push( `${demoDef.id}「${demoDef.name}」P2c 实现，先显示 D1` );
 	const lockedAuto = P.tier === 'auto' && P.t !== null;
@@ -376,6 +383,15 @@ async function main() {
 			start_ms: hitMs,
 			has_low_tier_fallback: true
 		};
+		// 层清单与静态检查（E8，Director.layerManifest）：layer_count 按 role 去重，layer_lint 是问题代码（空 = 没问题）
+		for ( const [ e, id ] of [ [ fx, 'fireball' ], [ im, 'impact' ] ] ) {
+
+			const m = director.layerManifest( id );
+			e.layer_count = new Set( m.layers.map( ( l ) => l.role ) ).size;
+			e.layer_lint = m.lint.map( ( x ) => x.code );
+
+		}
+
 		if ( meterOk ) {
 
 			fx.bright_coverage_pct = +pk.brightFireball.toFixed( 3 );
@@ -405,6 +421,7 @@ async function main() {
 				backend: s.backend, seed: director.seed, bg: P.bg, meter: P.meter,
 				meter_samples: mp.samples, peak_flashes_per_s: mp.flashes1s, fullscreen_alarms: mp.alarms,
 				overdraw_layers: '未测：overdraw 诊断模式 P2c 实现，字段留空（预算脚本记 P2 FIELD_MISSING）',
+				layer_lint: 'layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕、余烬）不并入，hdr 是按材质系数估算的值',
 				gpu_frame_ms: pk.gpuMs > 0 ? 'renderer.resolveTimestampsAsync("render") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）' : '未测：时间戳不可用'
 			}
 		};
@@ -668,6 +685,7 @@ async function main() {
 		measureEnd: () => measureDissipation( director, { cycle: demoUsed.cycle, casts: typeof demo.casts === 'function' ? demo.casts : null } ),
 		casts: () => ( typeof demo.casts === 'function' ? demo.casts() : null ),
 		cycle: demoUsed.cycle,
+		caps: demo.caps || null,
 		hitTime: demo.hitTime ?? null,
 		// 只是示范自报的参考值；不再回退到循环周期（会截掉余韵）。取证终点以 measureEnd() 为准。
 		endTime: demo.endTime ?? null
@@ -682,6 +700,7 @@ async function main() {
 
 		},
 		director, meter,
+		pipeOptions: () => pipe.options, // 当前管线开关（bloom 参数、distortion……）
 		cameraBase: stage.cameraBase.position.clone(),
 		stats: () => Object.assign( director.stats(), { drawCalls: state.drawCalls, cpuMs: state.cpuMs, gpuMs: state.gpuMs } ),
 		meterPeaks: () => Object.assign( {}, meter.peaks, { peaks: Object.assign( {}, state.peaks ) } ),

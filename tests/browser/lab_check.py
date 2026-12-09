@@ -12,7 +12,8 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   5 reduced   命中帧 t=1.25：?reduced=flash 的平均亮度和峰值块相对亮度都低于默认
   6 hitfeel   ?hitfeel=off：hit 事件照发、相机偏移 0、顿帧 0 帧；默认开启时两者都 > 0
   1b warmup   预热后首播：__lab 就绪后 2 s 内最长帧 <= 50 ms（60 Hz 掉一帧 33 ms 可以接受，超过 50 ms 是看得出的卡顿；
-              预热不等 GPU 编译时实测 340–700 ms）
+              预热不等 GPU 编译时实测 340–700 ms）。每次用全新用户目录的独立浏览器测（不吃前面页面的着色器缓存）
+  9 caps      能力验证示范 ?demo=caps（P2C-ENG-1，tests/browser/_caps.py）：E1 自定义着色……每格一组断言，两种后端，console 0
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
 比对一律用页面里的读回数据（__lab.capture / __lab.compare），不靠截图。
@@ -44,7 +45,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _harness import EnvError, browser_session, check, failed  # noqa: E402
+from _harness import ConsoleLog, EnvError, browser_session, check, failed, fresh_profile  # noqa: E402
+import _caps  # noqa: E402
 import engine_check  # noqa: E402
 
 LAB = "demo/vfx-lab.html"
@@ -224,6 +226,25 @@ def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tup
     return raw, body_crop([m], w, h)
 
 
+# D1 基准读回（?fx=D1&t=1.2&seed=7&paused=1&hud=0，WebGPU）。P2C-ENG-1 E4 把 bloom 默认改成 0.35 / 0.25 / 0.8 + 预夹 9 后重录：
+# 原 6af8da4d / 1.6547% → 5a80fe7d / 1.6249%（2026-12-09，本机 Chrome 无头）。
+GOLDEN_HASH = "5a80fe7d"
+GOLDEN_BRIGHT = 1.6249
+
+
+def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
+    for be in want:
+        def caps(be=be):
+            ctx = browser.new_context(viewport={"width": 1400, "height": 900}, device_scale_factor=1)
+            try:
+                page = ctx.new_page()
+                console = ConsoleLog(page)
+                results.extend(_caps.run_all(page, base, be, check, method, console))
+            finally:
+                ctx.close()
+        guarded(f"9-caps-{be}", caps)
+
+
 def run(args) -> dict:
     """浏览器、服务器起不来时 browser_session 抛 EnvError（退出码 2）；之后的任何异常都记成失败项（退出码 1）。"""
     shots = Path(args.shots) if args.shots else Path(tempfile.gettempdir()) / "vfx-lab-shots"
@@ -248,6 +269,16 @@ def run(args) -> dict:
         have: list[str] = []
         fq = (lambda be: "&forceWebGL=1" if be == "webgl" else "")  # noqa: E731
 
+        def warm_fresh(qs: str) -> dict:
+            """1b：每次用全新用户目录的独立浏览器测（同一进程里前面编译过的着色器会让结果偏乐观，P2C-ENG-1 E0）。"""
+            with fresh_profile(browser, {"width": 1400, "height": 900}) as fctx:
+                fctx.add_init_script(RAF_INIT)
+                fpage = fctx.pages[0] if fctx.pages else fctx.new_page()
+                flab = Lab(fpage, base, shots)
+                flab.open(qs)
+                fpage.wait_for_timeout(1500)
+                return {"profile": "fresh-user-data-dir", **flab.max_frame_after_ready(2000)}
+
         # 1 load + 1b 预热后首播最长帧
         for be in want:
             def load(be=be):
@@ -255,7 +286,7 @@ def run(args) -> dict:
                 info_ = lab.open(qs)
                 expected = "WebGPU" if be == "webgpu" else "WebGL2"
                 page.wait_for_timeout(1500)
-                warm = lab.max_frame_after_ready(2000)
+                warm = warm_fresh(qs)
                 shot = shots / f"d1-{be}.png"
                 page.screenshot(path=str(shot))
                 if be == "webgpu" and info_["backend"] != "WebGPU":
@@ -269,6 +300,11 @@ def run(args) -> dict:
                     have.append(be)
             guarded(f"1-load-{be}", load)
         primary = "webgpu" if "webgpu" in have else ("webgl" if "webgl" in have else None)
+
+        if args.only_caps:
+            ctx.close()
+            run_caps(browser, base, want, method, results, guarded)
+            return out
 
         if args.only_sheet:
             out["contact_sheet"] = contact_sheet(lab, fq(primary), shots, bg=args.sheet_bg) if primary else {"skipped": "没有可用后端"}
@@ -290,6 +326,14 @@ def run(args) -> dict:
                         Path(args.budget_out).write_text(json.dumps(budget, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
                         out["budget_out"] = args.budget_out
                 guarded(f"2-tier-{tier}", tiers)
+
+            # E8：预算 JSON 每个特效带层清单的 lint 结果（Director.layerManifest；vfx_budget_check.py 不读这两个字段）
+            def budget_layers():
+                b = page.evaluate("() => __lab.budgetJson()")
+                got = {fx["id"]: {"layer_count": fx.get("layer_count"), "layer_lint": fx.get("layer_lint")} for fx in b["effects"]}
+                ok = all(isinstance(v["layer_lint"], list) and (v["layer_count"] or 0) >= 5 for v in got.values()) and len(got) == 2
+                results.append(check("2-budget-layers", ok, method, effects=got))
+            guarded("2-budget-layers", budget_layers)
         else:
             results.append(check("2-tiers", None, method, reason="没有可用后端"))
 
@@ -304,13 +348,13 @@ def run(args) -> dict:
             results.append(check("3-determinism", match, method, backend=a["backend"], hashA=a["hash"], hashB=b["hash"],
                                  brightPct=a.get("brightPct"), compare=c))
             if a.get("backend") == "WebGPU":
-                golden_ok = a["hash"] == "6af8da4d" and abs(float(a["brightPct"]) - 1.6547) < 5e-5
+                golden_ok = a["hash"] == GOLDEN_HASH and abs(float(a["brightPct"]) - GOLDEN_BRIGHT) < 5e-5
                 results.append(check("3-determinism-golden", golden_ok, method, backend=a["backend"],
                                      hashA=a["hash"], brightPct=a.get("brightPct"),
-                                     goldenHash="6af8da4d", goldenBrightPct=1.6547))
+                                     goldenHash=GOLDEN_HASH, goldenBrightPct=GOLDEN_BRIGHT))
             else:
                 results.append(check("3-determinism-golden", None, method, backend=a.get("backend"),
-                                     reason="主后端不是 WebGPU，跳过基准哈希 6af8da4d 与 t=1.2 高亮 1.6547% 的对照"))
+                                     reason=f"主后端不是 WebGPU，跳过基准哈希 {GOLDEN_HASH} 与 t=1.2 高亮 {GOLDEN_BRIGHT}% 的对照"))
         if primary:
             guarded("3-determinism", det)
 
@@ -533,6 +577,11 @@ def run(args) -> dict:
             guarded("contact-sheet", sheet)
         ctx.close()
 
+        # 9 能力验证示范（?demo=caps，P2C-ENG-1）：每项能力一格
+        run_caps(browser, base, want, method, results, guarded)
+        if args.only_caps:
+            return out
+
         # 7 引擎接入检查（engine_check.py，最小游戏页 tests/browser/game.html）
         if not args.skip_engine:
             for be in want:
@@ -555,6 +604,7 @@ def main() -> int:
     ap.add_argument("--budget-out", help="把 high 档两轮实测的 __lab.budgetJson() 写到这个路径（vfx_budget_check.py 的输入格式）")
     ap.add_argument("--only-sheet", action="store_true", help="只导出接触表，跳过六项检查（美术迭代用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
+    ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")
     args = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

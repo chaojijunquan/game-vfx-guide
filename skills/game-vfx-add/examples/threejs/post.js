@@ -14,20 +14,25 @@
 // WebGL2 报 GL_INVALID_OPERATION（draw buffers 缺输出），特效整个不见。所以 MRT 只在接法 c 打开。
 //
 // 开关编号对应设计书 §3.1：bloom = P01S、shockwave = P04、ca = P02、pixel = P06、retro = P13、outline = P05、afterImage = P09。
-// 本步（P2b）只做实了 D1 用到的 bloom 与 vfxMask；其余开关接口已留好，打开会直接抛错并写明「P2c 实现」，不会静默忽略。
+// 已做实：bloom、vfxMask、distortion（= shockwave，P2C-ENG-1 E3：第四路 distortion 附件，扰动网格写采样偏移，合成时偏移采样并夹到
+// 720p 30 px，见 distortion.js）。其余开关接口已留好，打开会直接抛错并写明「P2c 实现」，不会静默忽略。
 //
 // 只用裸模块名 import（three/webgpu、three/tsl、three/addons/…），由 importmap 或打包器解析。
 import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending } from 'three/webgpu';
-import { pass, mrt, output, float, vec4, max, select, luminance, step } from 'three/tsl';
+import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, screenUV, screenSize, uniform } from 'three/tsl';
 import { bloom as bloomNodeFn } from 'three/addons/tsl/display/BloomNode.js';
+import { distortionMrtOf, DISTORTION_MAX, distortionGain } from './distortion.js';
+import { DIM_MAX, DimRamp } from './director-core.js';
 
 export const BLOOM_MIN_THRESHOLD = 0.6;
-export const BLOOM_DEFAULTS = Object.freeze( { strength: 0.6, radius: 0.3, threshold: 0.7, resolutionScale: 1 } );
+/** bloom 输入预夹上限（emissive 每通道先 min 到这个值再进 bloom）：HDR 40 的核心不会炸出比 HDR 9 大得多的辉光。出处 G6 §4.3。 */
+export const BLOOM_PRECLAMP = 9;
+/** 默认 bloom（G6 §4.3 起步值；P2C-ENG-1 E4 由 0.6 / 0.3 / 0.7 改来）。preClamp: Infinity = 不预夹。 */
+export const BLOOM_DEFAULTS = Object.freeze( { strength: 0.35, radius: 0.25, threshold: 0.8, resolutionScale: 1, preClamp: BLOOM_PRECLAMP } );
 // 辉光贡献超过这个亮度的像素也算特效像素（bloom 光晕在 vfxMask 之外，自定；与 meters.js LAB_CONSTANTS.bloom_mask_lum 一致）
 export const BLOOM_MASK_LUM = 0.05;
 
 const TODO_P2C = {
-	shockwave: 'P04 屏幕冲击波（D5）',
 	ca: 'P02 色差脉冲（D2）',
 	pixel: 'P06 像素化管线（D7）',
 	retro: 'P13 retroPass（S9 对照，?retro=1）',
@@ -40,14 +45,15 @@ const TODO_P2C = {
  * @param {import('three/webgpu').Scene} scene
  * @param {import('three/webgpu').Camera} camera
  * @param {{ bloom?: false|{strength?:number,radius?:number,threshold?:number,resolutionScale?:number},
- *           vfxMask?: boolean, shockwave?: boolean, ca?: boolean, pixel?: boolean, retro?: boolean,
+ *           vfxMask?: boolean, distortion?: boolean, shockwave?: boolean（= distortion）, ca?: boolean, pixel?: boolean, retro?: boolean,
  *           outline?: boolean, afterImage?: boolean }} options
  * @returns {{ pipeline: RenderPipeline, scenePass: any, bloomNode: any, colorNode: any, maskNode: any,
  *             passCount: number, mrt: boolean, options: object, render: () => void, dispose: () => void }}
  */
 export function buildPipeline( renderer, scene, camera, options = {} ) {
 
-	const opts = Object.assign( { bloom: false, vfxMask: true, shockwave: false, ca: false, pixel: false, retro: false, outline: false, afterImage: false }, options );
+	const opts = Object.assign( { bloom: false, vfxMask: true, distortion: false, shockwave: false, ca: false, pixel: false, retro: false, outline: false, afterImage: false }, options );
+	if ( opts.shockwave ) opts.distortion = true; // P04 屏幕冲击波 = 扰动通道（distortion.js）
 	for ( const key of Object.keys( TODO_P2C ) ) {
 
 		if ( opts[ key ] ) throw new Error( `post.js: ${key}（${TODO_P2C[ key ]}）还没实现，P2c 实现` );
@@ -64,25 +70,41 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 	}
 
 	const scenePass = pass( scene, camera );
+	let passCount = 0;
 	const outputs = { output };
 	if ( bloomOpts ) outputs.emissive = vec4( 0, 0, 0, 1 );
 	if ( opts.vfxMask ) outputs.vfxMask = float( 0 );
+	if ( opts.distortion ) outputs.distortion = vec4( 0, 0, 0, 0 );
 	if ( Object.keys( outputs ).length > 1 ) {
 
 		const sceneMrt = mrt( outputs );
 		if ( bloomOpts ) sceneMrt.setBlendMode( 'emissive', new BlendMode( MaterialBlending ) ).setClearColor( 'emissive', 0x000000, 1 );
 		if ( opts.vfxMask ) sceneMrt.setBlendMode( 'vfxMask', new BlendMode( AdditiveBlending ) ).setClearColor( 'vfxMask', 0x000000, 0 );
+		if ( opts.distortion ) sceneMrt.setBlendMode( 'distortion', new BlendMode( AdditiveBlending ) ).setClearColor( 'distortion', 0x000000, 0 );
 		scenePass.setMRT( sceneMrt );
 
 	}
 
-	const color = scenePass.getTextureNode( 'output' );
+	let color = scenePass.getTextureNode( 'output' );
+	if ( opts.distortion ) {
+
+		// 扰动：按 distortion 附件偏移采样（屏高单位，x 向右、y 向上），长度夹到 DISTORTION_MAX × distortionGain（720p 30 px；
+		// 减动 × 0.35、low 档 0）。上限也乘倍率：只乘在偏移上时，大振幅或几块叠加仍会顶到满上限（返修 2）
+		const d = scenePass.getTextureNode( 'distortion' ).xy;
+		const lim = float( DISTORTION_MAX ).mul( distortionGain );
+		const off = d.mul( min( float( 1 ), lim.div( max( d.length(), 1e-6 ) ) ) );
+		color = color.sample( screenUV.add( vec2( off.x.mul( screenSize.y.div( screenSize.x ) ), off.y.negate() ) ) );
+		passCount += 1;
+
+	}
+
 	let bloomNode = null;
 	let finalColor = color;
-	let passCount = 0;
 	if ( bloomOpts ) {
 
-		bloomNode = bloomNodeFn( scenePass.getTextureNode( 'emissive' ), bloomOpts.strength, bloomOpts.radius, bloomOpts.threshold );
+		const em = scenePass.getTextureNode( 'emissive' );
+		const bloomIn = Number.isFinite( bloomOpts.preClamp ) ? vec4( em.rgb.min( bloomOpts.preClamp ), em.a ) : em;
+		bloomNode = bloomNodeFn( bloomIn, bloomOpts.strength, bloomOpts.radius, bloomOpts.threshold );
 		bloomNode.setResolutionScale( bloomOpts.resolutionScale );
 		finalColor = vec4( color.rgb.add( bloomNode.rgb ), 1 );
 		passCount += 1; // bloom 按 1 项计（内部多次全屏绘制不拆开算，设计书 §5.1）
@@ -90,6 +112,23 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 	}
 
 	let maskNode = opts.vfxMask ? scenePass.getTextureNode( 'vfxMask' ).r.min( 1 ) : float( 0 );
+	// 场景压暗（E9）：每条管线私有一个 DimRamp。setSceneDim 只改目标（夹到 0..DIM_MAX，负值不能提亮），显示值在每次 render()
+	// 里按时钟限速逼近目标（复核 1：任何写入口都不能一帧跳变）。时钟缺省墙钟；Director.usePipeline 换成它的时钟（步进时是模拟时间）。
+	// 只作用在场景上：特效像素（vfxMask）保持原样，辉光加在压暗之后；没开 vfxMask 时整屏压暗
+	const dimU = uniform( 0 );
+	const dimRamp = new DimRamp();
+	const wallClock = () => ( typeof performance !== 'undefined' ? performance.now() : Date.now() );
+	let dimClock = null;
+	const stepDim = () => {
+
+		const c = dimClock ? dimClock() : wallClock();
+		if ( Array.isArray( c ) ) dimRamp.step( c[ 0 ], c[ 1 ] );
+		else dimRamp.step( c, dimClock ? 'clock' : 'wall' );
+		dimU.value = dimRamp.value;
+
+	};
+	const keep = float( 1 ).sub( dimU.clamp( 0, DIM_MAX ).mul( float( 1 ).sub( maskNode ) ) );
+	finalColor = bloomNode ? vec4( color.rgb.mul( keep ).add( bloomNode.rgb ), 1 ) : vec4( color.rgb.mul( keep ), color.a );
 	if ( bloomNode ) maskNode = max( maskNode, step( BLOOM_MASK_LUM, luminance( bloomNode.rgb ) ) );
 
 	const pipeline = new RenderPipeline( renderer );
@@ -99,8 +138,46 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 	return {
 		pipeline, scenePass, bloomNode, colorNode: finalColor, maskNode, passCount,
 		mrt: hasMrt, // director.usePipeline(pipe) 据此决定特效材质要不要挂 MRT
+		distortion: !! opts.distortion, // 有扰动通道时 Director 才画扰动网格
 		options: Object.freeze( { ...opts, bloom: bloomOpts } ),
-		render: () => pipeline.render(),
+		/** 当前显示的压暗量（只读）。 */
+		get sceneDim() {
+
+			return dimRamp.value;
+
+		},
+		/** 压暗目标（只读）。 */
+		get sceneDimTarget() {
+
+			return dimRamp.target;
+
+		},
+		/** 设压暗目标（夹到 0..DIM_MAX）；显示值在 render() 里按限速逼近。Director.beforeRender 每帧写它的显示值。 */
+		setSceneDim( v ) {
+
+			dimRamp.setTarget( v );
+
+		},
+		/** 换限速时钟：fn() → 毫秒，或 [毫秒, 来源]；null = 墙钟。 */
+		useDimClock( fn ) {
+
+			dimClock = typeof fn === 'function' ? fn : null;
+
+		},
+		/** 还没渲过任何一帧时接手一个显示值（换管线时接着显示旧管线的值）；渲过之后无效，返回是否生效。 */
+		adoptSceneDim( v ) {
+
+			const ok = dimRamp.adopt( v );
+			dimU.value = dimRamp.value;
+			return ok;
+
+		},
+		render: () => {
+
+			stepDim();
+			pipeline.render();
+
+		},
 		dispose: () => {
 
 			pipeline.dispose();
@@ -147,18 +224,67 @@ export function markVfxMaterial( material, weight = 1 ) {
 
 }
 
-/** on = true 挂 vfxMrtNode（接法 c），false 摘掉（接法 a / b）。有变化才标 needsUpdate（会重编译该材质）。 */
-export function applyVfxMrt( material, on ) {
+// 每个特效材质的 MRT 状态：{ on, renderer, own }。不放 userData（three 的 Material.copy / toJSON 会把 userData 序列化）。
+const mrtState = new WeakMap();
 
-	const w = material.userData.vfxEmissive !== undefined ? material.userData.vfxEmissive : 1;
-	const want = on ? vfxMrtNode( w ) : null;
-	if ( ( material.mrtNode || null ) !== want ) {
+/**
+ * 把材质的 mrtNode 换成按渲染上下文取值的访问器（不可枚举，不进材质缓存键）：
+ * 打开（接法 c）且「当前这次渲染带 MRT」时才返回 vfxMrtNode，画到不带 MRT 的目标（游戏同一帧多渲的小地图、反射）时返回 null。
+ * three 按渲染上下文分别编译（上下文的 stateKey 含 MRT），所以同一个材质在 pass 里写 emissive / vfxMask、在别的视图里只写颜色，
+ * 不会再报 WGSL「struct OutputType has no members」/ GL_INVALID_OPERATION（P2C-ENG-1 E0）。
+ */
+function mrtAccessor( material ) {
 
-		material.mrtNode = want;
+	let st = mrtState.get( material );
+	if ( st ) return st;
+	st = { on: false, renderer: null, own: material.mrtNode ?? null };
+	mrtState.set( material, st );
+	Object.defineProperty( material, 'mrtNode', {
+		configurable: true,
+		enumerable: false,
+		get() {
+
+			if ( ! st.on ) return st.own;
+			if ( st.renderer && st.renderer.getMRT() === null ) return st.own;
+			const dm = distortionMrtOf( this );
+			if ( dm ) return dm; // 扰动材质只写 distortion（pass 没有这一路时被忽略）
+			const w = this.userData.vfxEmissive !== undefined ? this.userData.vfxEmissive : 1;
+			return vfxMrtNode( w );
+
+		},
+		set( v ) {
+
+			st.own = v;
+
+		}
+	} );
+	return st;
+
+}
+
+/**
+ * on = true 挂 vfxMrtNode（接法 c），false 摘掉（接法 a / b）。有变化才标 needsUpdate（会重编译该材质）。
+ * renderer 给了时，只在该渲染器当前这次渲染带 MRT 时才真的写 MRT（见 mrtAccessor）。
+ */
+export function applyVfxMrt( material, on, renderer = null ) {
+
+	const st = mrtAccessor( material );
+	if ( renderer ) st.renderer = renderer;
+	if ( st.on !== !! on ) {
+
+		st.on = !! on;
 		material.needsUpdate = true;
 
 	}
 
 	return material;
+
+}
+
+/** 材质当前是否打开了特效 MRT（测试与读数用）。 */
+export function vfxMrtOn( material ) {
+
+	const st = mrtState.get( material );
+	return !! ( st && st.on );
 
 }

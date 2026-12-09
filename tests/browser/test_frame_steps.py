@@ -7,7 +7,7 @@ from pathlib import Path
 
 from contact_sheet import (
     SheetError, assert_outside_repo, check_end_after_frames, classify_capture, dissipation_end, frame_phases, frame_steps,
-    is_gpu_environment, js_round, output_is_inside_repo, peak_index, phase_counts, probe_environment_error,
+    PRE_APPROACH_S, is_gpu_environment, js_round, output_is_inside_repo, peak_index, phase_counts, probe_environment_error,
     residual_problem, strip_indices,
 )
 from _harness import EnvError
@@ -29,8 +29,10 @@ class FrameStepsTest(unittest.TestCase):
         self.assertEqual(js_round(60.4), 60)
 
     def test_phase_counts(self):
-        self.assertEqual(phase_counts(20), (2, 8, 4, 4, 2))
-        self.assertEqual(phase_counts(10), (1, 4, 2, 2, 1))
+        # 20 帧：冲击前 >= 4 帧、冲击窗 8 帧、其余给消散（P2C-ENG-1 E0）
+        self.assertEqual(phase_counts(20), (4, 8, 3, 3, 2))
+        self.assertGreaterEqual(phase_counts(20)[0], 4)
+        self.assertEqual(phase_counts(10), (2, 4, 2, 1, 1))
         self.assertEqual(phase_counts(7), (1, 3, 1, 1, 1))
         self.assertEqual(sum(phase_counts(1)), 1)
         self.assertEqual(sum(phase_counts(13)), 13)
@@ -38,12 +40,15 @@ class FrameStepsTest(unittest.TestCase):
     def test_normal(self):
         steps = frame_steps(1.0, 3.6, 20)
         self.assertEqual(steps, [
-            15, 45,
+            15, 45, 48, 57,
             58, 59, 60, 61, 62, 63, 64, 65,
-            66, 82, 98, 115,
-            116, 138, 161, 185,
+            66, 90, 115,
+            116, 150, 185,
             200, 215,
         ])
+        # 预兆帧都在冲击窗（Th - 2/60）之前：前一半看蓄力（0.25–0.75 Th），后一半看来势（命中前 PRE_APPROACH_S 内）
+        self.assertTrue(all(s < 58 for s in steps[:4]))
+        self.assertGreaterEqual(steps[2], round((1.0 - PRE_APPROACH_S) * 60))
         self.assertTrue(_strict(steps))
 
     def test_small_hit_time(self):

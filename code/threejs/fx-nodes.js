@@ -6,8 +6,10 @@
 //   erodeEdge(n, progress, w)  侵蚀前沿的一条亮边（烧穿边缘、火焰边缘的高温带）
 //   fbm01(p, octaves)          0..1 分形噪声（mx_fractal_noise_float 的重映射）
 //   facing() / fresnel(power)  朝向相机程度 / 边缘程度（球形能量体的体积感）
+//   holdHue(c, k)              保色相的高光压缩 c / (max(c)·k + 1)（可选；HDR 核心不被色调映射洗成白，G6 §4.3）
 // 用 uniform 驱动的时间一律是模拟时间（配方自己累加），不要用 TSL 的 time 节点（墙钟，破坏确定性）。
-import { float, color, mix, clamp, smoothstep, normalView, mx_fractal_noise_float } from 'three/tsl';
+import { float, color, mix, clamp, smoothstep, normalView, mx_fractal_noise_float, max } from 'three/tsl';
+import { HOLD_HUE_K } from './palette.js';
 
 /**
  * 多色标渐变。stops = [[x, 0xRRGGBB], ...]（x 递增，颜色按 sRGB 写，three 的 color() 转线性）。
@@ -66,5 +68,15 @@ export function facing() {
 export function fresnel( power = 2 ) {
 
 	return float( 1 ).sub( normalView.z.abs() ).pow( power );
+
+}
+
+/**
+ * 保色相的高光压缩（可选，E4）：c / (max(c.r, c.g, c.b) · k + 1)。三通道同除一个数，色相比例不变，越亮压得越多，
+ * HDR 核心经 ACES 后不再洗成纯白。k 默认 0.22（G6 §4.3）。CPU 对照：palette.js holdHueValue。
+ */
+export function holdHue( c, k = HOLD_HUE_K ) {
+
+	return c.div( max( c.r, max( c.g, c.b ) ).mul( k ).add( 1 ) );
 
 }

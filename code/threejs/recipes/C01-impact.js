@@ -32,6 +32,21 @@ export const IMPACT_LAYERS = Object.freeze( {
 	smokeDelay: 0.08
 } );
 
+/**
+ * 层清单（E8，layer-lint.js 格式；冲击帧 = 0）。life 取 IMPACT_LAYERS 的包络长度或粒子最长寿命；
+ * hdr 按材质系数估算（颜色 × 强度峰值）：爆心芯部 heat=1 时 1.55 × 1.6 ≈ 2.5，侵蚀亮边所在处 heat 不到 0.5，叠上亮边约 3.4–3.9，取 3.9。
+ */
+export const IMPACT_LAYER_LIST = Object.freeze( [
+	{ id: 'star', role: 'flash', start: 0, life: 0.16, blend: 'additive', hdr: 2.4 },
+	{ id: 'glow', role: 'flash', start: 0, life: 0.37, blend: 'additive', hdr: 0.3 },
+	{ id: 'blast', role: 'core', start: 0, life: 0.32, blend: 'additive', hdr: 3.9 },
+	{ id: 'billows', role: 'body', start: 0, life: 0.85, blend: 'premult', hdr: 1 },
+	{ id: 'sparks', role: 'sparks', start: 0, life: 0.8, blend: 'additive', hdr: 1 },
+	{ id: 'ring', role: 'ground', start: 0.02, life: 0.4, blend: 'additive', hdr: 0.35 },
+	{ id: 'smoke', role: 'smoke', start: 0.08, life: 2.0, blend: 'premult', hdr: 0.2 },
+	{ id: 'light', role: 'light', start: 0, life: 0.33, blend: 'none', hdr: 0 }
+] );
+
 /** 爆心温度色标（sRGB）。 */
 export const BLAST_RAMP = Object.freeze( [ [ 0, 0x3a0802 ], [ 0.25, 0xa8280a ], [ 0.5, 0xff6a18 ], [ 0.75, 0xffc060 ], [ 1, 0xfffaf0 ] ] );
 
@@ -187,9 +202,10 @@ export class ImpactInstance extends VFXInstance {
 
 		}
 
-		// 子特效：传 spawnScale（不是 this.scale，否则 worldScale 乘两次）；焦痕和余烬留在原地，不跟随
-		if ( nearGround && p.scorch !== null ) this.director.spawn( p.scorch ?? 'scorch', { position: this.pos, floorY: this.floorY, power: this.power, scale: this.spawnScale } );
-		if ( p.embers !== null ) this.director.spawn( p.embers ?? 'embers', { position: this.pos, power: this.power, scale: this.spawnScale } );
+		// 子特效（def.children 声明，spawn 参数 scorch / embers 可覆盖，null = 不生成）：传 spawnScale（不是 this.scale，
+		// 否则 worldScale 乘两次）；焦痕和余烬留在原地，不跟随
+		if ( nearGround ) this.child( 'scorch', { position: this.pos, floorY: this.floorY, power: this.power, scale: this.spawnScale } );
+		this.child( 'embers', { position: this.pos, power: this.power, scale: this.spawnScale } );
 
 	}
 
@@ -287,10 +303,12 @@ export class EmbersInstance extends VFXInstance {
 }
 
 /** 冲击叠层：priority 3（命中，满额也不被拒）。flashes 声明局部闪光时刻（相对开始，秒）。 */
-export function impactDef( { id = 'impact', maxPool = 4, preload = 2 } = {} ) {
+export function impactDef( { id = 'impact', maxPool = 4, preload = 2, scorch = 'scorch', embers = 'embers' } = {} ) {
 
 	return {
 		id, priority: PRIORITY.hit, maxPool, preload,
+		children: { scorch, embers }, // 子特效声明：预热时检查都注册了（E6）
+		layerList: IMPACT_LAYER_LIST,
 		budget: { maxParticles: 60 },
 		timeline: { first: 0, last: 0.16, end: 2.2 },
 		flashes: [ 0 ],
@@ -308,6 +326,8 @@ export function embersDef( { id = 'embers', maxPool = 4, preload = 2 } = {} ) {
 		tierMask: [ 'med', 'high' ],
 		budget: { maxParticles: 80 },
 		timeline: { first: 0, last: 0, end: 2.2 },
+		layerList: [ { id: 'rise', role: 'sparks', start: 0, life: 1.6, blend: 'additive', hdr: 1 } ],
+		layerLint: { fragment: true }, // 只作为冲击的子特效出现
 		flashes: [],
 		factory: ( director, def ) => new EmbersInstance( director, def )
 	};

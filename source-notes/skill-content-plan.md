@@ -162,9 +162,9 @@ three.quarks 的坑与对策（写进 `director-design.md` 第 ④ 节）：
 | 没有视锥剔除和距离 LOD | `VFXBatch.ts:81` | 包围球视锥 + `farFadeStart / maxDistance` 线性衰减强度（照 plume） |
 | 批内不排序 | G3 §1.1 坑 | 烟用加法或预乘，或拆 `renderOrder` |
 | 约 80 处 `Math.random`，不能注入种子 | G3 §1.1 确定性 | `withVfxRng` 临时替换，覆盖加载、`clone()`、每帧 update |
-| 自定义 TSL 不会带进粒子材质 | `ParticleNodeMaterials.ts:161-179` | 继承 `WebGPUBatchedRenderer` 覆写 `createBatch`，或继承 `WebGPUSpriteBatch.rebuildMaterial` 改 `colorNode` |
-| burst 的 `cycle / interval` 不执行 | G3 §5 第 2 条 | 多次 burst 由 Director 按时间表重复触发 |
-| 子发射每次 `new Matrix4()` | `EmitSubParticleSystem.ts:63-67` | 高频死亡子发射改走共享池 K02 |
+| 自定义 TSL 不会带进粒子材质 | `ParticleNodeMaterials.ts:161-179` | 已实现（P2C-ENG-1）：K01 `shade` 规格挂在 `MeshBasicMaterial` 的按规格派生子类上（quarks 合批时克隆材质，`userData` 里的函数会丢、`type` 是合批键），Director 每帧同步批材质时按规格键重挂 `colorNode`；粒子年龄与种子编码进 `uvTile` |
+| burst 的 `cycle / interval` 不执行 | G3 §5 第 2 条 | 已实现：`addSystem` 的 `bursts: [[t, count], …]`（`BurstTable`），Director 按表在发射器处放 |
+| 子发射每次 `new Matrix4()` | `EmitSubParticleSystem.ts:63-67` | 已实现：`onDeath` / `onFloor` 由 Director 排事件队列，在落点放另一个 entry 的一撮粒子或生成 `children` 里的子特效，`cap` 封顶，不用 quarks 子发射 |
 | 拖尾不支持软粒子；移动档默认关软粒子 | `WebGPUBatches.ts:227-228`、`PerformanceProfile.ts` | 拖尾贴地时用淡入代替；L 档接受硬边 |
 
 `rng_vfx` 规范（写进 `director-design.md` 第 ⑤ 节）：
@@ -261,6 +261,15 @@ export class VFXDirector {
 > `setTier` 不再 `setProfile`（只改发射乘子与软粒子开关）；软粒子共用一张深度贴图；每个实例在自己的派生随机流里更新；每次 `spawn` 发新句柄；
 > spawn 参数已实现 `scale`（另有 Director 级 `worldScale`）与 `follow`；`lod`、`pool:'shared'`、`quaternion` / `seed` / `element` / `tint`、
 > 默认 tier `'auto'`（实现默认 `'high'`）、dispose 释放程序化贴图（模块级共用缓存）未实现，留给下一步。三种接入方式的最小示例见 `p2-notes.md` §6。
+
+> P2C-ENG-1 实现回写（2026-12-09，引擎能力补齐第一批）：以下按实现为准，接口与最短写法见 [`p2-notes.md`](p2-notes.md) §4.1、§7，能力表 §4.3。
+> 定义新增 `children`（子特效声明，`warmup` 校验）、`layerList` / `layerLint`（层清单，`director.layerManifest(id)` 出 `lintLayers` 结果）；
+> `addSystem` 新增 `spacing`（按移动距离发射）、`bursts`（不等距爆点表）、`onDeath` / `onFloor`（生子特效或一撮粒子，带概率与上限）、`rateCurve`、`sortEvery`；
+> 实例新增 `child(name)`、`emitSweep`、`addDistortion` / `showDistortion`、`breakTrail`；Director 新增 `requestDim` / `dimValue`（和整屏提亮同处调度，上限 0.35）、
+> `light()` 返回带代号的 `LightHandle`、`opts.clock`（调速器吃墙钟）；K01 新增 `shade`（粒子自定义着色）并放开 `worldSpace`；
+> `post.js` 新增 `distortion`（即草案的 `shockwave`，第四路 MRT，仅接法 c）、`BLOOM_DEFAULTS`（0.35 / 0.25 / 0.8，`preClamp` 9）、`sceneDim`；
+> 新模块 `particle-shade.js`、`shade-core.js`、`distortion.js`、`crack-pattern.js`、`layer-lint.js`、`palette.js`（七槽与派生槽），M15 新增三层裂纹贴花 `crackDecalDef`。
+> 仍未实现：条带（刀光、尾迹、光束、闪电）、实例化网格主形、不平地面贴花、overdraw 读数、近白读数并入 `meters.js`、lod、跨实例深度排序。
 
 ### 3.2 八个示范特效
 

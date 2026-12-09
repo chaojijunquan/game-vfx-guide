@@ -31,7 +31,7 @@ import io
 import json
 import sys
 
-from _harness import ConsoleLog, EnvError, browser_session, check, failed
+from _harness import ConsoleLog, EnvError, browser_session, check, failed, fresh_profile
 
 MAX_FRAME_AFTER_WARMUP_MS = 50.0  # 60 Hz 下掉一帧是 33 ms、可以接受；超过 50 ms（连掉两帧以上）玩家看得出卡顿
 LEAK_BYTES_TOL = 0.01  # 贴图字节允许 1% 浮动（同尺寸重建应完全一致；留 1% 给驱动侧对齐）
@@ -110,6 +110,184 @@ JS_FOLLOW = """async () => { const G = __g, d = G.director(), V = G.THREE.Vector
   G.scene.remove(obj); d.reset(1);
   return { startAtObject: [a.x, a.y, a.z], objDelta: [b.x - a.x, b.y - a.y, b.z - a.z], emitterDelta: [eb.x - ea.x, eb.y - ea.y, eb.z - ea.z], fnDelta: [e.x - c.x, e.y - c.y, e.z - c.z] }; }"""
 
+JS_FOLLOW_EDGE = """async () => { const G = __g, d = G.director(), V = G.THREE.Vector3; G.setPaused(true); d.reset(1);
+  const wp = (o) => o.getWorldPosition(new V()), arr = (v) => [v.x, v.y, v.z];
+  const holder = new G.THREE.Group(); holder.position.set(3, 0, 0); G.scene.add(holder);
+  const obj = new G.THREE.Object3D(); obj.position.set(-3, 1, 0); holder.add(obj); G.scene.updateMatrixWorld(true);
+  d.spawn('impact', { follow: obj, power: 1, scorch: null, embers: null }); d.advance(2);
+  const inst = __find('impact'); const a = wp(inst.blast);
+  obj.removeFromParent(); d.advance(2); const b = wp(inst.blast);
+  d.reset(1);
+  const hand = new G.THREE.Object3D(); hand.position.set(-2, 1.5, 1); G.scene.add(hand); hand.updateMatrixWorld(true);
+  let followOnly = null, err = null;
+  try { d.spawn('fireball', { follow: hand, to: new V(2, 0.5, 0), chargeTime: 0.3 }); d.advance(2); const f = __find('fireball'); followOnly = arr(f.from); }
+  catch (e) { err = String(e && e.message || e); }
+  d.reset(1); let noFrom = null;
+  try { d.spawn('fireball', { to: new V(2, 0.5, 0) }); noFrom = 'no error'; } catch (e) { noFrom = String(e && e.message || e); }
+  d.reset(1); holder.removeFromParent(); hand.removeFromParent();
+  return { detachStart: arr(a), detachDelta: [b.x - a.x, b.y - a.y, b.z - a.z], followOnlyFrom: followOnly, followOnlyError: err, noFromError: noFrom }; }"""
+
+JS_DISTORT_AB = """async () => { const G = __g, d = G.director(); G.setPaused(true); d.reset(1);
+  const h = d.spawn('test.distort', {}); d.advance(3); d.beforeRender(); await G.nextFrames(3);
+  const inst = __find('test.distort'); const r = { visible: inst.mesh.visible, want: inst.mesh.userData.vfxWant, gain: G.distortionGain(), pipe: !!(G.pipe() && G.pipe().distortion) };
+  d.reset(1); return r; }"""
+
+JS_CHILDREN = """async () => { const G = __g, d = G.director(), V = G.THREE.Vector3; G.setPaused(true); d.reset(1);
+  const out = {};
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  nd.register({ id: 'bad', children: { boom: 'nope' }, factory: (dd, def) => null });
+  try { await nd.warmup(async () => {}); out.warmup = 'no error'; } catch (e) { out.warmup = String(e.message); }
+  nd.dispose();
+  const before = d.kernel.activeCount;
+  try { d.spawn('impact', { position: new V(0, 0.2, 0), scorch: 'nope' }); out.override = 'no error'; } catch (e) { out.override = String(e.message); }
+  out.leak = d.kernel.activeCount - before;
+  const count = (id) => [...d.kernel.active()].filter((s) => s.id === id).length;
+  d.spawn('impact', { position: new V(0, 0.2, 0), power: 1 }); d.advance(2); out.defaultScorch = count('scorch'); out.defaultEmbers = count('embers');
+  d.reset(1); d.spawn('impact', { position: new V(0, 0.2, 0), power: 1, scorch: null, children: { embers: null } }); d.advance(2); out.nullScorch = count('scorch'); out.nullEmbers = count('embers');
+  d.reset(1); G.fire({ impact: null }); d.advance(150); out.noImpact = count('impact'); out.hits = G.hits.length;
+  d.reset(1); return out; }"""
+
+JS_LAYERS = """() => { const d = __g.director(); const out = {};
+  for (const id of ['fireball', 'impact', 'scorch', 'embers']) {
+    const m = d.layerManifest(id);
+    out[id] = m && { n: m.layers.length, roles: [...new Set(m.layers.map((l) => l.role))].sort(), lint: m.lint.map((x) => x.code), frozen: Object.isFrozen(m.layers) };
+  }
+  out.unknown = d.layerManifest('nope');
+  return out; }"""
+
+JS_DIM_CURVE = """async () => { const G = __g, d = G.director();
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  let wall = 0; nd.o.clock = () => wall; nd.reset(1); nd.beforeRender();
+  const out = { granted: nd.requestDim(0.6, { attack: 0.1, hold: 0.6, release: 0.1 }) };
+  const step = () => { wall += 1000 / 60; nd.tick(1 / 60); nd.beforeRender(); return nd.dimValue(); };
+  const vals = [nd.dimValue()]; for (let i = 0; i < 96; i++) vals.push(step());
+  let maxStep100 = 0; for (let i = 6; i < vals.length; i++) maxStep100 = Math.max(maxStep100, Math.abs(vals[i] - vals[i - 6]));
+  out.at02 = vals[12]; out.peak = Math.max(...vals); out.end = vals[96]; out.maxStep100 = maxStep100;
+  nd.requestDim(0.35, { hold: 10 }); for (let i = 0; i < 40; i++) step(); out.beforeReset = nd.dimValue();
+  nd.reset(1); out.afterReset = nd.dimValue(); step(); out.afterResetFrame = nd.dimValue(); nd.dispose(); return out; }"""
+
+JS_DIM_SHOT = """async (dim) => { const G = __g, d = G.director(); G.setPaused(true); d.reset(1); G.fire({});
+  if (dim) d.requestDim(0.35, { hold: 10 }); d.advance(54); await G.nextFrames(45); return d.dimValue(); }"""
+
+JS_E12 = """() => { const G = __g, d = G.director(), V = G.THREE.Vector3; G.setPaused(true); d.reset(1); const out = {};
+  // 1 抢灯：两盏都被常亮灯占着，第三个请求抢最老的；原主再 release 不能关掉新主的灯
+  const h1 = d.light({ position: new V(0, 1, 0), intensity: 10, rise: 0.001, decay: Infinity }); d.advance(2);
+  const h2 = d.light({ position: new V(1, 1, 0), intensity: 10, rise: 0.001, decay: Infinity }); d.advance(2);
+  const h3 = d.light({ position: new V(2, 1, 0), intensity: 10, rise: 0.001, decay: Infinity }); d.advance(2);
+  d.releaseLight(h1); d.advance(2);
+  out.lightsBusyAfterStaleRelease = d.stats().lightsBusy;
+  out.newOwnerLit = d.root.children.filter((o) => o.isPointLight && o.intensity > 1).length;
+  d.releaseLight(h3); d.releaseLight(h2); d.advance(1); out.lightsBusyEnd = d.stats().lightsBusy;
+  d.reset(1);
+  // 2 调速器吃墙钟：游戏 2 倍速（每帧 dt 1/30）但真实帧耗时 16.7 ms，不应降档
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'auto' });
+  let wall = 0; nd.o.clock = () => wall;
+  for (let i = 0; i < 600; i++) { wall += 1000 / 60; nd.tick(1 / 30); }
+  out.tier2x = nd.tier;
+  nd.dispose();
+  // 3 maxDt 可配：10 fps 的游戏传 maxDt 0.1，每帧走满 6 步
+  const n3 = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high', maxDt: 0.1 });
+  out.stepsAt10fps = n3.tick(0.1); n3.dispose();
+  return out; }"""
+
+JS_DIM_WALL = """async () => { const G = __g, d = G.director(); const out = {};
+  // 游戏 2 倍速（每帧 dt 1/30）、真实帧 16.7 ms：压暗按墙钟限速，实际 100 ms 内变化 <= 0.0875
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  let wall = 0; nd.o.clock = () => wall; nd.reset(1); nd.beforeRender();
+  out.granted = nd.requestDim(0.35, { attack: 0.4, hold: 0.3, release: 0.4 });
+  const vals = []; for (let i = 0; i < 90; i++) { wall += 1000 / 60; nd.tick(1 / 30); nd.beforeRender(); vals.push(nd.dimValue()); }
+  let m = 0; for (let i = 6; i < vals.length; i++) m = Math.max(m, Math.abs(vals[i] - vals[i - 6]));
+  out.maxStep100 = m; out.peak = Math.max(...vals); out.min = Math.min(...vals); out.end = vals[vals.length - 1];
+  nd.dispose();
+  // 负值不能提亮：模块不再导出可写的共享 sceneDim；管线的压暗量只读、写入夹到 [0, 0.35]
+  const post = await import('/code/threejs/post.js'); out.moduleExportsSceneDim = 'sceneDim' in post;
+  const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
+  out.pipeType = typeof pp.sceneDim;
+  try { pp.sceneDim = -1; } catch (e) { out.assignThrew = true; }
+  out.afterAssign = pp.sceneDim;
+  if (pp.setSceneDim) pp.setSceneDim(-1); out.afterSetNeg = pp.sceneDim;
+  if (pp.setSceneDim) pp.setSceneDim(9); out.afterSetBig = pp.sceneDim; out.targetBig = pp.sceneDimTarget;
+  pp.dispose();
+  out.negGranted = d.requestDim(-0.5);
+  return out; }"""
+
+JS_DISTORT_SHOT = """async (o) => { const G = __g, d = G.director(); G.setPaused(true); G.setBackdrop(true);
+  d.setSafety({ reducedMotion: o.reduced }); d.reset(1);
+  if (o.amp > 0) d.spawn('test.distort', { amp: o.amp, stack: o.stack, size: o.size });
+  d.advance(2); await G.nextFrames(4); return { gain: G.distortionGain() }; }"""
+
+JS_DISTORT_END = """() => { const G = __g, d = G.director(); G.setBackdrop(false); d.setSafety({ reducedMotion: false }); d.reset(1); return true; }"""
+
+JS_LOCAL_FLOOR = """() => { const G = __g, d = G.director(), V = G.THREE.Vector3; G.setPaused(true);
+  const run = () => { d.reset(1); d.spawn('test.floor', { position: new V(5, 1.5, 0), floorY: 0 }); const inst = __find('test.floor'); let landStep = -1;
+    for (let i = 1; i <= 60; i++) { d.advance(1); if (landStep < 0 && inst.dust.ps.particleNum > 0) landStep = i; }
+    const ps = inst.dust.ps, pts = []; for (let i = 0; i < ps.particleNum; i++) pts.push(ps.particles[i].position.toArray().map((v) => +v.toFixed(3)));
+    return { landStep, dust: ps.particleNum, pts, fallLive: inst.fall.ps.particleNum }; };
+  const a = run(), b = run(); d.reset(1); return { a, b }; }"""
+
+JS_STOP_EMIT = """() => { const G = __g, d = G.director(); G.setPaused(true); d.reset(1); const h = d.spawn('test.emit', {}); const inst = __find('test.emit');
+  d.advance(6); const atStop = inst.counts(); h.stop(); d.advance(90); const after = inst.counts(); d.reset(1); return { atStop, after }; }"""
+
+JS_DISPOSE_DIST = """async () => { const G = __g, d = G.director(); d.preload('test.distort', 1);
+  let total = 0, geo = 0, mat = 0;
+  for (const i of d._all.filter((x) => x.def.id === 'test.distort')) for (const m of i.distortions) {
+    total++; m.geometry.addEventListener('dispose', () => geo++); m.material.addEventListener('dispose', () => mat++); }
+  G.dispose(); await G.init(1); return { total, geo, mat }; }"""
+
+JS_DIM_PATHS = """async () => { const G = __g, d = G.director(); const out = {}; const post = await import('/code/threejs/post.js');
+  let wall = 0; const clock = () => wall;
+  const maxStep = (vals) => { let m = 0; for (let i = 6; i < vals.length; i++) m = Math.max(m, Math.abs(vals[i] - vals[i - 6])); return m; };
+  // ① reset 不能单帧回亮：先压到 0.35，再 reset，看实际 100 ms 内的变化
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high', clock });
+  const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); nd.usePipeline(pp);
+  const frame = () => { wall += 1000 / 60; nd.tick(1 / 60); nd.beforeRender(); pp.render(); };
+  nd.reset(1); frame(); nd.requestDim(0.35, { hold: 10 }); for (let i = 0; i < 40; i++) frame();
+  out.before = nd.dimValue(); out.pipeBefore = pp.sceneDim;
+  nd.reset(1); const vr = [nd.dimValue()], vp = [pp.sceneDim];
+  for (let i = 0; i < 40; i++) { frame(); vr.push(nd.dimValue()); vp.push(pp.sceneDim); }
+  out.resetFirst = vr[1]; out.resetMaxStep100 = maxStep(vr); out.pipeResetMaxStep100 = maxStep(vp); out.resetEnd = vr[40];
+  // ② 换管线：新管线接着显示当前压暗量，不从 0 起跳
+  nd.requestDim(0.35, { hold: 10 }); for (let i = 0; i < 40; i++) frame();
+  const pp2 = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); nd.usePipeline(pp2);
+  wall += 1000 / 60; nd.tick(1 / 60); nd.beforeRender(); pp2.render(); out.switchNew = pp2.sceneDim;
+  // ③ dispose 之后管线自己按限速回到 0（不卡在暗、不一帧跳亮）
+  nd.dispose(); pp2.useDimClock(clock); const vd = [pp2.sceneDim];
+  for (let i = 0; i < 40; i++) { wall += 1000 / 60; pp2.render(); vd.push(pp2.sceneDim); }
+  out.disposeMaxStep100 = maxStep(vd); out.disposeEnd = vd[40];
+  pp.dispose(); pp2.dispose();
+  // ④ 直接调写入口：写的是目标，显示值照样限速
+  const p3 = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); let w3 = 0; p3.useDimClock(() => w3);
+  p3.render(); p3.setSceneDim(0.35); w3 += 1000 / 60; p3.render(); out.directOneFrame = p3.sceneDim;
+  p3.setSceneDim(-1); out.negTarget = p3.sceneDimTarget; p3.dispose();
+  return out; }"""
+
+JS_DIM_STEPMODE = """async () => { const G = __g, d = G.director(); G.setPaused(true);
+  // reset 只清目标、显示值按限速回落：先步进 0.5 s 让显示值落到 0，再 reset 从同一起点开跑（取证的「同一起点」）
+  const run = async () => { d.reset(1); d.advance(30); d.reset(1); d.beforeRender(); const start = d.dimValue();
+    d.requestDim(0.35, { attack: 0.4, hold: 0.2, release: 0.4 }); const vals = [start];
+    for (let i = 0; i < 40; i++) { d.advance(3); if (i % 5 === 0) await G.nextFrames(2); d.beforeRender(); vals.push(+d.dimValue().toFixed(9)); }
+    return vals; };
+  const a = await run(); await G.nextFrames(5); const b = await run(); d.reset(1); return { a, b }; }"""
+
+JS_LOCAL_DUST = """() => { const G = __g, d = G.director(), V = G.THREE.Vector3; G.setPaused(true); d.reset(1);
+  d.spawn('test.floor.local', { position: new V(5, 1.5, 0), floorY: 0 }); const inst = __find('test.floor.local'); let out = null;
+  for (let i = 1; i <= 60 && !out; i++) { d.advance(1); const ps = inst.dustL.ps; if (ps.particleNum > 0) {
+    ps.emitter.updateMatrixWorld(true); const pts = [];
+    for (let k = 0; k < ps.particleNum; k++) pts.push(ps.particles[k].position.clone().applyMatrix4(ps.emitter.matrixWorld).toArray().map((v) => +v.toFixed(3)));
+    out = { step: i, pts, emitterAt: ps.emitter.position.toArray().map((v) => +v.toFixed(3)) }; } }
+  d.reset(1); return out; }"""
+
+JS_MAIN_TARGET = """async (mode) => { const G = __g, r = G.renderer, d = G.director(); await G.goto(1.32); await G.nextFrames(3);
+  const pipeRT = G.pipe().scenePass ? G.pipe().scenePass.renderTarget : null;
+  const tally = { pipe: 0, side: 0, half: 0, extra: 0, other: 0 };
+  const proto = Object.getPrototypeOf(r), orig = proto.copyFramebufferToTexture;
+  proto.copyFramebufferToTexture = function (...a) { const t = r.getRenderTarget();
+    tally[t === pipeRT ? 'pipe' : t === G.sideRT ? 'side' : t === G.halfRT ? 'half' : t === G.extraRT ? 'extra' : 'other']++; return orig.apply(this, a); };
+  try { G.setExtraView(mode); if (mode === 'half') d.setMainTarget(G.halfRT); await G.nextFrames(4);
+    for (const k in tally) tally[k] = 0; const t0 = G.mem().textures; await G.nextFrames(20);
+    return { tally, texturesBefore: t0, texturesAfter: G.mem().textures, depthSize: [d._depthTex.image.width, d._depthTex.image.height] }; }
+  finally { proto.copyFramebufferToTexture = orig; G.setExtraView(false); if (d.setMainTarget) d.setMainTarget(null); await G.nextFrames(2); } }"""
+
 JS_COPIES = """async () => { const G = __g, r = G.renderer; let n = 0; const proto = Object.getPrototypeOf(r), orig = proto.copyFramebufferToTexture;
   proto.copyFramebufferToTexture = function (...a) { n++; return orig.apply(this, a); }; const out = {};
   try { for (const t of ['high', 'med', 'low']) { G.setTier(t); await G.goto(1.32); n = 0; await G.nextFrames(10); out[t] = +(n / 10).toFixed(2); } }
@@ -151,6 +329,18 @@ JS_SOAK = """async (kind) => { const G = __g; const base = G.mem(); const seq = 
   return { base, after: G.mem(), seq }; }"""
 
 
+JS_EXTRA_VIEW = """async (mode) => { const G = __g, r = G.renderer, d = G.director(); await G.goto(1.32); await G.nextFrames(3);
+  let n = 0; const proto = Object.getPrototypeOf(r), orig = proto.copyFramebufferToTexture;
+  proto.copyFramebufferToTexture = function (...a) { n++; return orig.apply(this, a); };
+  try { G.setExtraView(mode); await G.nextFrames(4); const t0 = G.mem().textures, v0 = d._depthTex.version; n = 0;
+    await G.nextFrames(20); const out = { texturesBefore: t0, texturesAfter: G.mem().textures, depthVersionDelta: d._depthTex.version - v0,
+      copiesPerFrame: +(n / 20).toFixed(2), depthSize: [d._depthTex.image.width, d._depthTex.image.height] };
+    return out; }
+  finally { proto.copyFramebufferToTexture = orig; G.setExtraView(false); } }"""
+
+JS_SWITCH_POST = """async (t) => { const G = __g; await G.goto(t); G.setPost('own'); await G.nextFrames(4); await G.goto(t); return true; }"""
+
+
 def pixels(page) -> dict:
     """canvas 截图 → 暖色像素（R > 150 且 R > B + 60）与高温像素（R、G 都 >= 200，火球核心 / 爆心）。"""
     from PIL import Image
@@ -164,11 +354,43 @@ def pixels(page) -> dict:
     return {"warm": warm, "hot": hot}
 
 
+def canvas_image(page):
+    from PIL import Image
+    return Image.open(io.BytesIO(page.locator("canvas").screenshot())).convert("RGB")
+
+
+def hshift(base, img) -> dict:
+    """背板的 r 按屏幕 x 每 64 px 一个锯齿：扰动后相邻两像素的 r 在同一行基准里 ±30 px 内一起找最接近的位置，差就是水平位移（像素）。
+    两像素一起匹配是为了排除锯齿跳变处线性采样混出来的中间值（单像素会误配到很远处）。"""
+    bw, bh = base.size
+    bp, mp = base.load(), img.load()
+    ds = []
+    for y in range(0, bh, 2):
+        row = [bp[x, y][0] for x in range(bw)]
+        for x in range(31, bw - 32):
+            v0, v1 = mp[x, y][0], mp[x + 1, y][0]
+            if abs(v0 - row[x]) <= 1 or mp[x, y][1] != bp[x, y][1] or mp[x + 1, y][1] != bp[x + 1, y][1]:
+                continue
+            best, err = 0, 999
+            for dx in range(-30, 31):
+                e0, e1 = abs(row[x + dx] - v0), abs(row[x + 1 + dx] - v1)
+                if e0 <= 2 and e1 <= 2 and e0 + e1 < err:
+                    best, err = dx, e0 + e1
+            if err < 999:
+                ds.append(abs(best))
+    ds.sort()
+    n = len(ds)
+    return {"n": n, "p995": ds[min(n - 1, int(n * 0.995))] if n else 0, "max": ds[-1] if n else 0}
+
+
 class Game:
-    def __init__(self, browser, base: str, backend: str):
+    def __init__(self, browser, base: str, backend: str, fresh: bool = False):
+        """fresh = True：全新用户目录的独立浏览器（预热门禁用，见 _harness.fresh_profile）。"""
         self.browser, self.base, self.backend = browser, base, backend
-        self.ctx = browser.new_context(viewport={"width": 900, "height": 520})
-        self.page = self.ctx.new_page()
+        viewport = {"width": 900, "height": 520}
+        self._fresh = fresh_profile(browser, viewport) if fresh else None
+        self.ctx = self._fresh.__enter__() if fresh else browser.new_context(viewport=viewport)
+        self.page = self.ctx.pages[0] if fresh and self.ctx.pages else self.ctx.new_page()
         self.log = ConsoleLog(self.page)
 
     def open(self, qs: str) -> dict:
@@ -186,7 +408,10 @@ class Game:
         return self.page.evaluate(js, arg) if arg is not None else self.page.evaluate(js)
 
     def close(self) -> None:
-        self.ctx.close()
+        if self._fresh is not None:
+            self._fresh.__exit__(None, None, None)
+        else:
+            self.ctx.close()
 
 
 def run_backend(browser, base: str, be: str, only: set[str] | None, results: list[dict]) -> None:
@@ -225,6 +450,85 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             finally:
                 g.close()
         guarded(f"integration-{mode}", one)
+
+    # E0：同帧多渲一个 RT 视图（小地图 / 反射）：共用深度贴图不重建、贴图数不涨、console 0
+    def extra_view():
+        w = Game(browser, base, be)
+        try:
+            w.open("post=vfx")
+            # 额外视图两种：另一台相机（小地图）、主相机渲到另一个尺寸的目标（反射 / 拾取）；都只给主渲染目标拷深度
+            rs = {"mini": w.page.evaluate(JS_EXTRA_VIEW, True), "same": w.page.evaluate(JS_EXTRA_VIEW, "same")}
+            # 复核 3：主渲染目标显式识别 —— 同尺寸副视图不拷；setMainTarget 指定的半分辨率主视图能拷到
+            mt = {"samesize": w.page.evaluate(JS_MAIN_TARGET, "samesize"), "half": w.page.evaluate(JS_MAIN_TARGET, "half")}
+            console = w.log.snapshot()
+            ok = all(r["texturesAfter"] == r["texturesBefore"] and r["depthVersionDelta"] == 0 and r["copiesPerFrame"] == 1
+                     and r["depthSize"] == [800, 450] for r in rs.values()) and not console
+            ss, hf = mt["samesize"], mt["half"]
+            ok_mt = (ss["tally"]["side"] == 0 and ss["tally"]["pipe"] == 20 and ss["depthSize"] == [800, 450]
+                     and hf["tally"]["half"] == 20 and hf["tally"]["pipe"] == 0 and hf["depthSize"] == [400, 225])
+            results.append(check(f"main-target-{be}", ok_mt and not console, method, console=console[:5], **mt))
+            return check(f"extra-view-{be}", ok, method, console=console[:5], consoleCount=len(console), **rs)
+        finally:
+            w.close()
+    guarded("extra-view", extra_view)
+
+    # 返修 2：扰动位移上限 = DISTORTION_MAX × distortionGain。背板颜色按屏幕 x 编码，量水平位移（像素）：
+    # 减动态下叠 3 块大振幅冲击波，位移 <= 450 × 30 / 720 × 0.35 = 6.56 px；不减动时到上限 18.75 px
+    def distortion_clamp():
+        w = Game(browser, base, be)
+        try:
+            w.open("post=vfx&distortion=1")
+            out = {}
+            for reduced in (False, True):
+                w.page.evaluate(JS_DISTORT_SHOT, {"reduced": reduced, "amp": 0, "stack": 0, "size": 3})
+                b = canvas_image(w.page)
+                gain = w.page.evaluate(JS_DISTORT_SHOT, {"reduced": reduced, "amp": 0.5, "stack": 3, "size": 3})["gain"]
+                m = canvas_image(w.page)
+                out["reduced" if reduced else "full"] = dict(gain=round(gain, 4), **hshift(b, m))
+            w.page.evaluate(JS_DISTORT_END)
+            console = w.log.snapshot()
+            lim = 450 * 30 / 720
+            f, r = out["full"], out["reduced"]
+            ok = (f["n"] > 50 and lim - 3 <= f["p995"] <= lim + 2 and abs(r["gain"] - 0.35) < 1e-6 and r["n"] > 20
+                  and r["p995"] <= lim * 0.35 + 1.5 and r["max"] <= lim * 0.35 + 2.5 and not console)
+            return check(f"distortion-clamp-{be}", ok, method, limitPx=lim, reducedLimitPx=round(lim * 0.35, 3), console=console[:5], **out)
+        finally:
+            w.close()
+    guarded("distortion-clamp", distortion_clamp)
+
+    # E3：接法 a / b 和不带 distortion 的接法 c 都不画扰动网格（倍率 0、网格不可见、console 0）
+    def distort_ab():
+        w = Game(browser, base, be)
+        try:
+            rows = {}
+            for mode in ("none", "own", "vfx"):
+                w.open(f"post={mode}")
+                r = w.ev(JS_DISTORT_AB)
+                r["console"] = len(w.log.snapshot())
+                rows[mode] = r
+            ok = all(not r["visible"] and r["want"] and r["gain"] == 0 and not r["pipe"] and r["console"] == 0 for r in rows.values())
+            return check(f"distortion-off-ab-{be}", ok, method, **rows)
+        finally:
+            w.close()
+    guarded("distortion-off-ab", distort_ab)
+
+    # E0：运行中先用接法 a 再切到 b，bloom 与直接用 b 一致（暖色像素差 <= 10%）
+    def switch_post():
+        w = Game(browser, base, be)
+        try:
+            w.open("post=none")
+            w.ev(JS_SWITCH_POST, HIT_T + 0.05)
+            switched = pixels(w.page)
+            console = w.log.snapshot()
+            w.open("post=own")
+            w.ev("async (t) => await __g.goto(t)", HIT_T + 0.05)
+            fresh = pixels(w.page)
+            ratio = round(switched["warm"] / max(1, fresh["warm"]), 3)
+            ok = abs(ratio - 1) <= 0.10 and fresh["warm"] >= 400 and not console
+            return check(f"switch-a-to-b-{be}", ok, method, switched=switched, fresh=fresh, warmRatio=ratio, console=console[:5])
+        finally:
+            w.close()
+    guarded("switch-a-to-b", switch_post)
 
     # 同一页面里的引擎行为（post=vfx）
     g = None
@@ -287,6 +591,128 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             return check(f"follow-{be}", ok, method, **r)
         guarded("follow", follow)
 
+        # E0：跟随目标 removeFromParent() 后特效停在最后位置；C02 只给 follow 不给 from 时起点取跟随目标，两样都没给时报清楚的错
+        def follow_edge():
+            r = g.ev(JS_FOLLOW_EDGE)
+            near = lambda v, w: v is not None and all(abs(x - y) < 1e-6 for x, y in zip(v, w))  # noqa: E731
+            ok = (near(r["detachStart"], [0, 1, 0]) and near(r["detachDelta"], [0, 0, 0]) and near(r["followOnlyFrom"], [-2, 1.5, 1])
+                  and r["followOnlyError"] is None and "from" in (r["noFromError"] or "") and r["noFromError"] != "no error")
+            return check(f"follow-edge-{be}", ok, method, **r)
+        guarded("follow-edge", follow_edge)
+
+        # E6：子特效声明 —— 预热时缺子特效报错（写明名字）、spawn 覆盖成没注册的 id 报错且不占槽、null 不生成、C02 impact: null 不生成冲击
+        def children():
+            r = g.ev(JS_CHILDREN)
+            ok = ("boom" in r["warmup"] and "nope" in r["warmup"] and "nope" in r["override"] and r["leak"] == 0
+                  and r["defaultScorch"] == 1 and r["defaultEmbers"] == 1 and r["nullScorch"] == 0 and r["nullEmbers"] == 0 and r["noImpact"] == 0)
+            return check(f"children-{be}", ok, method, **r)
+        guarded("children", children)
+
+        # E8：层清单 —— D1 四个预设都报告 def.layerList，Director.layerManifest(id) 返回冻结清单 + lintLayers 结果
+        def layers():
+            r = g.ev(JS_LAYERS)
+            im = r.get("impact") or {}
+            bad = {"NO_LAYERS", "BAD_LAYER", "ADDITIVE_SMOKE"}
+            ok = (all(r.get(k) and r[k]["n"] > 0 and r[k]["frozen"] and not (set(r[k]["lint"]) & bad) for k in ("fireball", "impact", "scorch", "embers"))
+                  and {"flash", "core", "body", "sparks", "smoke", "light"} <= set(im.get("roles", [])) and "NO_DARK_LAYER" not in im.get("lint", [])
+                  and r["unknown"] is None)
+            return check(f"layer-manifest-{be}", ok, method, **r)
+        guarded("layer-manifest", layers)
+
+        # E9：场景压暗（截图是色调映射 + sRGB 之后的值，暗部 0.65 倍线性实测约 0.51 倍）—— 上限 0.35、渐入渐出至少 0.4 s（每 100 ms 变化 <= 0.0875，不算闪光）；接法 c 只压暗非特效像素，接法 b 只暴露数值
+        def scene_dim():
+            from PIL import Image
+            curve = g.ev(JS_DIM_CURVE)
+
+            def shot(dim):
+                v = g.page.evaluate(JS_DIM_SHOT, dim)
+                img = Image.open(io.BytesIO(g.page.locator("canvas").screenshot())).convert("RGB")
+                w, h = img.size
+                corner = img.crop((0, 0, w // 6, h // 6))
+                lum = sum(0.2126 * r + 0.7152 * gg + 0.0722 * b for r, gg, b in corner.getdata()) / (corner.size[0] * corner.size[1])
+                hot = sum(1 for r, gg, b in img.getdata() if r >= 200 and gg >= 200)
+                return {"dim": round(v, 4), "bgLum": round(lum, 2), "hot": hot}
+
+            out = {}
+            for mode in ("vfx", "own"):
+                g.page.evaluate("(m) => __g.setPost(m)", mode)
+                out[mode] = {"off": shot(False), "on": shot(True)}
+            g.page.evaluate("(m) => __g.setPost(m)", "none")
+            c, b = out["vfx"], out["own"]
+            ratio_c = c["on"]["bgLum"] / max(1e-6, c["off"]["bgLum"])
+            ratio_b = b["on"]["bgLum"] / max(1e-6, b["off"]["bgLum"])
+            ok = (abs(curve["granted"] - 0.35) < 1e-9 and abs(curve["peak"] - 0.35) < 1e-9 and abs(curve["at02"] - 0.175) < 1e-6
+                  and curve["end"] == 0 and curve["maxStep100"] <= 0.0875 + 1e-9 and curve["afterReset"] == curve["beforeReset"]
+                  and abs(curve["beforeReset"] - curve["afterResetFrame"] - 0.35 / 24) < 1e-6
+                  and 0.4 < ratio_c < 0.92 and c["on"]["hot"] >= 0.85 * c["off"]["hot"] and c["off"]["hot"] > 0
+                  and abs(ratio_b - 1) < 0.02 and abs(b["on"]["dim"] - 0.35) < 1e-9)
+            return check(f"scene-dim-{be}", ok, method, curve=curve, shots=out, ratioC=round(ratio_c, 3), ratioB=round(ratio_b, 3))
+        guarded("scene-dim", scene_dim)
+
+        # E12：审查遗留 —— 光池灯位代号、调速器吃墙钟帧耗时、maxDt 可配
+        def e12():
+            r = g.ev(JS_E12)
+            ok = (r["lightsBusyAfterStaleRelease"] == 2 and r["newOwnerLit"] == 2 and r["lightsBusyEnd"] == 0
+                  and r["tier2x"] == "high" and r["stepsAt10fps"] == 6)
+            return check(f"review-fixes-{be}", ok, method, **r)
+        guarded("review-fixes", e12)
+
+        # 返修 1：压暗按墙钟限速（2 倍速下实际 100 ms 变化 <= 0.0875），管线压暗量私有只读、负值无效
+        def dim_wall():
+            r = g.ev(JS_DIM_WALL)
+            ok = (abs(r["granted"] - 0.35) < 1e-9 and r["maxStep100"] <= 0.0875 + 1e-9 and r["peak"] > 0.2 and r["min"] >= 0 and r["end"] == 0
+                  and not r["moduleExportsSceneDim"] and r["pipeType"] == "number" and r["afterAssign"] == 0 and r["afterSetNeg"] == 0
+                  and r["afterSetBig"] == 0 and abs(r["targetBig"] - 0.35) < 1e-9 and r["negGranted"] == 0)
+            return check(f"scene-dim-wall-{be}", ok, method, **r)
+        guarded("scene-dim-wall", dim_wall)
+
+        # 返修 3、4：局部空间系统落地判定与起尘用世界坐标；同一个 Director reset 后重播结果一样（粒子复用后落地标记清掉）
+        def local_floor():
+            r = g.ev(JS_LOCAL_FLOOR)
+            a = r["a"]
+            ok = (25 <= a["landStep"] <= 40 and a["dust"] == 4 and all(abs(q[0] - 5) < 0.05 and abs(q[1]) < 0.02 for q in a["pts"])
+                  and a["fallLive"] == 0 and r["b"] == a)
+            return check(f"floor-world-replay-{be}", ok, method, **r)
+        guarded("floor-world-replay", local_floor)
+
+        # 返修 6：stop() 之后爆点表、沿路径出生、按距离发射都不再补发
+        def stop_emit():
+            r = g.ev(JS_STOP_EMIT)
+            ok = r["after"] == r["atStop"] and r["atStop"]["table"] == 5 and r["atStop"]["sweep"] > 0 and r["atStop"]["trail"] > 0
+            return check(f"stop-emission-{be}", ok, method, **r)
+        guarded("stop-emission", stop_emit)
+
+        # 返修 7：dispose 释放扰动网格的几何体与材质
+        def dispose_dist():
+            r = g.ev(JS_DISPOSE_DIST)
+            ok = r["total"] > 0 and r["geo"] == r["total"] and r["mat"] == r["total"]
+            return check(f"dispose-distortion-{be}", ok, method, **r)
+        guarded("dispose-distortion", dispose_dist)
+
+        # 复核 1：压暗的所有入口（reset、换管线、dispose、直接写管线）都按同一套限速走
+        def dim_paths():
+            r = g.ev(JS_DIM_PATHS)
+            lim = 0.0875 + 1e-9
+            ok = (abs(r["before"] - 0.35) < 1e-9 and r["resetFirst"] >= 0.35 - 0.0146 - 1e-9 and r["resetMaxStep100"] <= lim and r["pipeResetMaxStep100"] <= lim
+                  and r["resetEnd"] == 0 and r["switchNew"] >= 0.33 and r["disposeMaxStep100"] <= lim and r["disposeEnd"] == 0
+                  and r["directOneFrame"] <= 0.35 * (1 / 60) / 0.4 + 1e-6 and r["negTarget"] == 0)
+            return check(f"scene-dim-paths-{be}", ok, method, **r)
+        guarded("scene-dim-paths", dim_paths)
+
+        # 复核 2：步进模式（advance 驱动、没传 clock）压暗限速按模拟时间走，同 seed 两次曲线一样，和墙钟快慢无关
+        def dim_step():
+            r = g.ev(JS_DIM_STEPMODE)
+            ok = r["a"] == r["b"] and max(r["a"]) > 0.2 and r["a"][0] == 0
+            return check(f"scene-dim-stepmode-{be}", ok, method, peak=max(r["a"]), same=r["a"] == r["b"], a=r["a"][:12], b=r["b"][:12])
+        guarded("scene-dim-stepmode", dim_step)
+
+        # 复核 5：局部空间的尘粒系统（发射器在别处、在动）——尘粒出现在落地点
+        def local_dust():
+            r = g.ev(JS_LOCAL_DUST)
+            ok = bool(r) and len(r["pts"]) >= 1 and all(abs(q[0] - 5) < 0.05 and abs(q[1]) < 0.02 and abs(q[2]) < 0.05 for q in r["pts"])
+            return check(f"floor-local-child-{be}", ok, method, **(r or {}))
+        guarded("floor-local-child", local_dust)
+
         def copies():
             r = g.ev(JS_COPIES)
             return check(f"depth-copies-{be}", r == {"high": 1, "med": 0, "low": 0}, method, copiesPerFrame=r)
@@ -313,7 +739,8 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
                 r = g.ev(JS_SOAK, kind)
                 b, a = r["base"], r["after"]
                 dbytes = (a["texturesSize"] - b["texturesSize"]) / max(1, b["texturesSize"])
-                ok = a["textures"] == b["textures"] and abs(dbytes) <= LEAK_BYTES_TOL and a["renderTargets"] == b["renderTargets"]
+                ok = (a["textures"] == b["textures"] and abs(dbytes) <= LEAK_BYTES_TOL and a["renderTargets"] == b["renderTargets"]
+                      and a["geometries"] <= b["geometries"])
                 return check(f"leak-{kind}-{be}", ok, method, base=b, after=a, texturesPerRound=r["seq"], bytesDelta=round(dbytes, 4))
             guarded(f"leak-{kind}", soak)
         if want("console-after-behaviour"):
@@ -340,14 +767,14 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
 
     # 冷启动预热后的首播
     def warm():
-        w = Game(browser, base, be)
+        w = Game(browser, base, be, fresh=True)  # 每次全新用户目录：前面检查编译过的着色器不能帮它预热
         try:
             w.open("post=vfx&autofire=1")
             w.page.wait_for_timeout(2500)
             log = w.ev("() => __g.frameLog.slice()")
             mx = max(log) if log else None
             ok = mx is not None and mx <= MAX_FRAME_AFTER_WARMUP_MS and len(log) > 60
-            return check(f"warmup-maxframe-{be}", ok, method, maxFrameMs=mx, frames=len(log), first10=log[:10],
+            return check(f"warmup-maxframe-{be}", ok, method, profile="fresh-user-data-dir", maxFrameMs=mx, frames=len(log), first10=log[:10],
                          warmupMs=round(w.ev("() => __g.warmupMs"), 1), limitMs=MAX_FRAME_AFTER_WARMUP_MS)
         finally:
             w.close()

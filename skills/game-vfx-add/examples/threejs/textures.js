@@ -5,6 +5,7 @@
 // （alpha≈0、rgb>0）和吸收遮挡（rgb≈0、alpha>0），火转烟（C12）就靠它在一个系统里完成。
 import { DataTexture, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, ClampToEdgeWrapping } from 'three/webgpu';
 import { mulberry32 } from './rng.js';
+import { crackPattern } from './crack-pattern.js';
 
 const cache = new Map();
 
@@ -120,6 +121,25 @@ export function starTexture( { size = 64, rays = 4, sharpness = 22 } = {} ) {
 }
 
 /** 粗估显存（KB），供预算 JSON 的 texture_kb：RGBA8 加 mipmap 约 × 4/3。 */
+/**
+ * 地面裂纹图案（E7 三层贴花共用）：R 宽裂纹 · G 窄裂纹芯 · B 碎屑。参数见 crack-pattern.js CRACK_DEFAULTS。
+ * 线性数据（NoColorSpace），同参数共用一张。
+ */
+export function crackTexture( { size = 256, ...opts } = {} ) {
+
+	const key = 'crack:' + size + ':' + JSON.stringify( opts );
+	let tex = cache.get( key );
+	if ( ! tex ) {
+
+		tex = finish( crackPattern( size, opts ), size );
+		cache.set( key, tex );
+
+	}
+
+	return tex;
+
+}
+
 export function textureKB( tex ) {
 
 	const img = tex.image;

@@ -13,7 +13,11 @@
       "flash_times_ms": [],
       "start_ms": 0,
       "has_low_tier_fallback": true,
-      "bright_coverage_pct": 0.827,
+      "layer_count": 5,
+      "layer_lint": [
+        "FEW_START_TIERS"
+      ],
+      "bright_coverage_pct": 0.768,
       "fullscreen_flash": false
     },
     {
@@ -29,7 +33,9 @@
       ],
       "start_ms": 1125,
       "has_low_tier_fallback": true,
-      "bright_coverage_pct": 1.978,
+      "layer_count": 7,
+      "layer_lint": [],
+      "bright_coverage_pct": 1.91,
       "fullscreen_flash": false
     }
   ],
@@ -37,8 +43,8 @@
     "peak_concurrent_effects": 4,
     "global_particles": 249,
     "frame_draw_calls": 33,
-    "gpu_frame_ms": 0.271,
-    "bright_coverage_pct": 1.978
+    "gpu_frame_ms": 0.375,
+    "bright_coverage_pct": 1.91
   },
   "accessibility": {
     "reduced_flash": true,
@@ -56,6 +62,7 @@
     "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "overdraw_layers": "未测：overdraw 诊断模式 P2c 实现，字段留空（预算脚本记 P2 FIELD_MISSING）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕、余烬）不并入，hdr 是按材质系数估算的值",
     "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
     "exported_by": "python tests/browser/lab_check.py --budget-out，2026-12-09，Playwright 无头（channel=chrome），?fx=D1&tier=high&meter=full&seed=1，两个完整循环（模拟 7.4 s）"
   }

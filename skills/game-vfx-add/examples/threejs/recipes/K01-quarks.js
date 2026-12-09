@@ -11,12 +11,18 @@
 //   - 序列帧（sprite sheet）：tiles: [列, 行]、blendTiles（相邻帧插值）、startTile（起始帧，数或 [min, max]）、
 //     frameOverLife: [起始帧, 结束帧]（随寿命线性播放）。quarks 的 uTileCount / vTileCount / blendTiles / startTileIndex 原样转发。
 //   - 尺度：配方按 1 m 世界写；VFXDirector 在 spawn 时按实例 scale 缩放发射器、起始速度、ApplyForce 与 TurbulenceField。
+//   - 自定义着色（E1）：shade: { ramp, shape, erode, hdr, tiles, node, ... }（字段见 shade-core.js normalizeShade）。
+//     挂 ShadeBehavior（占用 uvTile 传寿命与每粒子随机数），所以不能和 tiles / frameOverLife / startTile 同用（序列帧改写进 shade.tiles）；
+//     源材质的 type 随规格变（不同规格不合批），Director 同步批材质时换 colorNode（particle-shade.js）。
+//   - worldSpace：默认 true（已发出的粒子留在世界里，发射器移动只影响新粒子）；false = 粒子跟着发射器走（E12）。
+//   - 渲染顺序约定见 shade-core.js RENDER_ORDER（烟 0、主体 5、核心 7、火花 8……）；烟要从远画到近时 Director 的 sortEvery（见 addSystem）。
 import { MeshBasicMaterial, AdditiveBlending, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, AddEquation } from 'three/webgpu';
 import {
 	ParticleSystem, ConstantValue, IntervalValue, ConstantColor, Vector4, Vector3, Gradient, ColorOverLife, SizeOverLife,
 	PiecewiseBezier, Bezier, ApplyForce, SphereEmitter, RenderMode, TurbulenceField, SpeedOverLife, RotationOverLife, FrameOverLife
 } from 'three.quarks/webgpu';
 import { VfxRng, withVfxRng } from '../rng.js';
+import { normalizeShade, ShadeBehavior } from '../shade-core.js';
 
 export { RenderMode, IntervalValue, ConstantValue, Vector3 as QVector3 };
 
@@ -94,6 +100,46 @@ export function spin( min, max ) {
 
 }
 
+// 每个着色规格一个 MeshBasicMaterial 子类：quarks 建批时 clone() 源材质（type 被重置、userData 走 JSON 丢掉回调），
+// 合批又比较 material.type —— 用子类让 clone 出来的 type 不变（同规格合批、不同规格分开），规格挂在类上（Director 读 constructor.vfxShade）。
+const shadedClasses = new Map();
+
+function shadedMaterial( source, shade ) {
+
+	let Cls = shadedClasses.get( shade.key );
+	if ( ! Cls ) {
+
+		const type = 'MeshBasicMaterial#vfxShade' + shadedClasses.size;
+		Cls = class extends MeshBasicMaterial {
+
+			constructor( params ) {
+
+				super( params );
+				this.type = type;
+
+			}
+
+		};
+		Cls.vfxShade = shade;
+		shadedClasses.set( shade.key, Cls );
+
+	}
+
+	if ( ! source.isMeshBasicMaterial ) throw new Error( 'K01：shade 的 material 要是 MeshBasicMaterial（additiveMaterial / premultMaterial）' );
+	const m = new Cls();
+	m.copy( source );
+	m.userData = Object.assign( {}, source.userData );
+	return m;
+
+}
+
+/** 系统材质上的着色规格（K01 shade；没有时 null）。Director 同步批材质时用。 */
+export function shadeOf( material ) {
+
+	return ( material && material.constructor && material.constructor.vfxShade ) || null;
+
+}
+
 function range( v ) {
 
 	return Array.isArray( v ) ? new IntervalValue( v[ 0 ], v[ 1 ] ) : new ConstantValue( v );
@@ -117,6 +163,17 @@ function baseParams( o ) {
 	}
 
 	if ( o.behaviors ) behaviors.push( ...o.behaviors );
+	let shade = null;
+	if ( o.shade ) {
+
+		if ( o.tiles || o.frameOverLife || o.startTile !== undefined ) throw new Error( 'K01：shade 占用 uvTile，不能和 tiles / frameOverLife / startTile 同用（序列帧写进 shade.tiles）' );
+		if ( ! o.material ) throw new Error( 'K01：shade 也要给 material（决定混合方式与贴图）' );
+		shade = normalizeShade( o.shade );
+		behaviors.push( new ShadeBehavior() );
+		o.material = shadedMaterial( o.material, shade );
+
+	}
+
 	const p = {
 		startLife: range( o.life ?? 1 ),
 		startSpeed: range( o.speed ?? 0 ),
@@ -127,7 +184,7 @@ function baseParams( o ) {
 		material: o.material,
 		renderMode: o.renderMode ?? RenderMode.BillBoard,
 		renderOrder: o.renderOrder ?? 0,
-		worldSpace: true,
+		worldSpace: o.worldSpace ?? true,
 		behaviors,
 		softParticles: !! o.soft,
 		softNearFade: 0,

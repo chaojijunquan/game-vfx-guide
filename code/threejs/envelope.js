@@ -9,6 +9,8 @@
 //   peak    峰值（HDR 层可以 > 1）
 //   attackEase / releaseEase  缓动名（见 EASE）或函数 x → y（0..1）
 // ramp() / rampColor() 是 JS 侧的色标渐变，给每帧要更新的 uniform 用；着色器里的渐变见 fx-nodes.js 的 colorRamp。
+// keyframes([[t, v, 插值?], …]) / colorKeys / sampleKeys（P2C-ENG-1 E5）：任意关键帧曲线，插值见 INTERP
+// （linear / step / smooth / outBack / bell）；写在某个关键帧上的插值管「从它到下一个关键帧」那一段，opts.interp 是缺省值。
 
 export const EASE = Object.freeze( {
 	linear: ( x ) => x,
@@ -130,5 +132,117 @@ export function rampColor( stops, x, out = [ 0, 0, 0 ] ) {
 	out[ 1 ] = c[ 1 ];
 	out[ 2 ] = c[ 2 ];
 	return out;
+
+}
+
+// ---------------------------------------------------------------------------
+// 关键帧曲线（G6 §8.3 第 2 条：ramp() 只有分段线性，「闪」要分段常数、弹出要过冲、透明度要钟形）
+// ---------------------------------------------------------------------------
+
+const BACK_C1 = 1.70158; // outBack 的常用过冲系数（Penner），峰值约 +10%
+
+/**
+ * 段内插值方式：x 是段内进度 0..1，返回从 v0 走到 v1 的比例（bell 例外，见下）。
+ *   linear  线性
+ *   step    分段常数：段内保持 v0，到下一个关键帧才跳（「闪」、硬切）
+ *   smooth  smoothstep
+ *   outBack 过冲：先越过 v1 约 10% 再回落，段末正好 v1（弹出、关键帧过冲）
+ *   bell    钟形：段内从 v0 升到 v1（段中点）再回到 v0，段末值是 v0（「亮一下」的透明度、亮度）
+ */
+export const INTERP = Object.freeze( {
+	linear: ( x ) => x,
+	step: ( x ) => ( x >= 1 ? 1 : 0 ),
+	smooth: ( x ) => x * x * ( 3 - 2 * x ),
+	outBack: ( x ) => 1 + ( BACK_C1 + 1 ) * Math.pow( x - 1, 3 ) + BACK_C1 * Math.pow( x - 1, 2 ),
+	bell: ( x ) => Math.pow( Math.sin( Math.PI * x ), 2 )
+} );
+
+function interpFn( e ) {
+
+	if ( e === undefined || e === null ) return INTERP.linear;
+	if ( typeof e === 'function' ) return e;
+	const f = INTERP[ e ];
+	if ( ! f ) throw new Error( `未知插值方式：${e}（可用 ${Object.keys( INTERP ).join( ' / ' )}）` );
+	return f;
+
+}
+
+function mixInto( a, b, k, out ) {
+
+	if ( ! Array.isArray( a ) ) return a + ( b - a ) * k;
+	const o = out || new Array( a.length );
+	for ( let i = 0; i < a.length; i ++ ) o[ i ] = a[ i ] + ( b[ i ] - a[ i ] ) * k;
+	return o;
+
+}
+
+function copyValue( v, out ) {
+
+	if ( ! Array.isArray( v ) ) return v;
+	const o = out || new Array( v.length );
+	for ( let i = 0; i < v.length; i ++ ) o[ i ] = v[ i ];
+	return o;
+
+}
+
+/**
+ * 编译关键帧曲线。keys = [[t, value, interp?], …]，t 递增；value 是数或等长数组；第 3 项覆写这一段（从该关键帧到下一个）的插值方式。
+ * opts.interp：缺省插值方式（名字或函数 x → y），默认 'linear'。
+ * 越界钳到端点：t 早于第一个关键帧取首段 x = 0 的值，晚于最后一个取末段 x = 1 的值（bell 末段 x = 1 是 v0，见 INTERP）。
+ * 返回 { at(t, out?), start, end, keys }；数组值可传 out 复用，避免每帧分配。
+ */
+export function keyframes( keys, { interp = 'linear' } = {} ) {
+
+	if ( ! Array.isArray( keys ) || keys.length === 0 ) throw new Error( 'keyframes 至少要 1 个关键帧' );
+	for ( let i = 1; i < keys.length; i ++ ) {
+
+		if ( keys[ i ][ 0 ] < keys[ i - 1 ][ 0 ] ) throw new Error( 'keyframes 的 t 必须递增' );
+
+	}
+
+	const fallback = interpFn( interp );
+	const segs = keys.map( ( k ) => ( k.length > 2 && k[ 2 ] !== undefined ? interpFn( k[ 2 ] ) : fallback ) );
+	const n = keys.length;
+	const evalSeg = ( i, x, out ) => mixInto( keys[ i ][ 1 ], keys[ i + 1 ][ 1 ], segs[ i ]( x ), out );
+
+	return {
+		keys,
+		start: keys[ 0 ][ 0 ],
+		end: keys[ n - 1 ][ 0 ],
+		at( t, out ) {
+
+			if ( n === 1 ) return copyValue( keys[ 0 ][ 1 ], out );
+			if ( t <= keys[ 0 ][ 0 ] ) return evalSeg( 0, 0, out );
+			if ( t >= keys[ n - 1 ][ 0 ] ) return evalSeg( n - 2, 1, out );
+			for ( let i = 1; i < n; i ++ ) {
+
+				const t1 = keys[ i ][ 0 ];
+				if ( t < t1 ) {
+
+					const t0 = keys[ i - 1 ][ 0 ];
+					return evalSeg( i - 1, t1 > t0 ? ( t - t0 ) / ( t1 - t0 ) : 1, out );
+
+				}
+
+			}
+
+			return evalSeg( n - 2, 1, out );
+
+		}
+	};
+
+}
+
+/** 不编译、直接取一次值（调试、少量调用用；每帧调用请先 keyframes() 编译）。 */
+export function sampleKeys( keys, t, opts ) {
+
+	return keyframes( keys, opts ).at( t );
+
+}
+
+/** 颜色关键帧：[[t, 0xRRGGBB(sRGB), interp?], …] → 在线性空间插值的曲线，at(t, out?) 返回 [r, g, b]（线性）。 */
+export function colorKeys( stops, opts ) {
+
+	return keyframes( stops.map( ( s ) => ( s.length > 2 ? [ s[ 0 ], hexToLinear( s[ 1 ] ), s[ 2 ] ] : [ s[ 0 ], hexToLinear( s[ 1 ] ) ] ) ), opts );
 
 }

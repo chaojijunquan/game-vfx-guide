@@ -32,7 +32,13 @@ SHEET_COLS, SHEET_ROWS = 5, 4
 CELL = (320, 180)
 DETAIL_CELL = (480, 270)
 DETAIL_SIZE = (2400, 1080)  # detail.png 固定尺寸（原规格）
-PHASE_WEIGHTS = (2, 8, 4, 4, 2)
+# 20 帧分配：冲击前（预兆）4 · 冲击窗 8 · 余韵 3 · 拖尾 3 · 消散 2（P2C-ENG-1 E0：冲击前至少 4 帧，原来 2 帧看不出蓄力）
+PHASE_WEIGHTS = (4, 8, 3, 3, 2)
+PRE_IMPACT_MIN_FRAMES = 4  # D1 冲击前至少几帧（manifest 核对）
+PRE_IMPACT_MIN_BODY = 2    # 其中至少几帧看得到本体（body_bbox 非空）
+DETAIL_MAX_ROWS = 4        # detail.png 最多 4 行，放不下就缩小格子、加列
+# 冲击前的帧一半看蓄力（0.25–0.75 Th），一半看来势（命中前这段时间内）。暂定 0.2 s：D1 action 机位实测火球约在命中前 0.25 s 入画
+PRE_APPROACH_S = 0.2
 RESAMPLE = Image.Resampling.LANCZOS
 
 FILES = {
@@ -65,7 +71,7 @@ def to_step(t: float) -> int:
 
 
 def phase_counts(n: int) -> tuple[int, int, int, int, int]:
-    """把 (2, 8, 4, 4, 2) 按最大余数法缩放到 n 帧。"""
+    """把 PHASE_WEIGHTS 按最大余数法缩放到 n 帧。"""
     weights = PHASE_WEIGHTS
     total = sum(weights)
     if n <= 0:
@@ -117,15 +123,18 @@ def frame_steps(th, te, n: int = 20) -> list[int]:
     dur = te_s - th_s
     counts = phase_counts(n)
     bounds = (
-        (0.25 * th_s, 0.75 * th_s),
+        None,  # 预兆：见下（蓄力一半 + 来势一半，到冲击窗前一步为止）
         (th_s - 2.0 / 60.0, th_s + 5.0 / 60.0),
         (th_s + 6.0 / 60.0, th_s + 0.35 * dur),
         (th_s + 0.35 * dur, th_s + 0.8 * dur),
         (th_s + 0.9 * dur, te_s - 1.0 / 60.0),
     )
-    times: list[float] = []
-    for (a, b), k in zip(bounds, counts):
-        times.extend(_uniform(a, b, k))
+    k0 = counts[0]
+    early = k0 // 2
+    times: list[float] = _uniform(0.25 * th_s, 0.75 * th_s, early)
+    times.extend(_uniform(max(0.75 * th_s, th_s - PRE_APPROACH_S), th_s - 3.0 / 60.0, k0 - early))
+    for ab, k in zip(bounds[1:], counts[1:]):
+        times.extend(_uniform(ab[0], ab[1], k))
     return _strict([to_step(t) for t in times])
 
 
@@ -243,7 +252,7 @@ def segment_crops(metrics: list[dict], phases: list[str]) -> list[dict]:
 def detail_grid(n: int) -> tuple[int, int, tuple[int, int]]:
     """detail.png 固定 DETAIL_SIZE（原规格 2400×1080）。n 帧依次排（每段从新的一格开始，不换行）。
 
-    n <= 20 时是 5 列 × 4 行、每格 480×270；放不下时缩小格子（保持 16:9），不加行、不改总尺寸。
+    n <= 20 时是 5 列 × 4 行、每格 480×270；放不下时缩小格子（保持 16:9）、加列，最多 DETAIL_MAX_ROWS 行，不改总尺寸。
     返回 (列数, 行数, (格宽, 格高))。
     """
     W, H = DETAIL_SIZE
@@ -251,7 +260,7 @@ def detail_grid(n: int) -> tuple[int, int, tuple[int, int]]:
         w = h * 16 // 9
         cols = min(W // w, max(1, n))
         rows = math.ceil(n / cols) if n else 1
-        if rows * h <= H:
+        if rows * h <= H and rows <= DETAIL_MAX_ROWS:
             return cols, rows, (w, h)
     raise ValueError(f"detail grid cannot fit {n} frames into {DETAIL_SIZE}")
 
@@ -294,6 +303,11 @@ def segment_problems(manifest: dict) -> list[str]:
             elif b and not (x <= b[0] and y <= b[1] and b[2] < x + w and b[3] < y + h):
                 problems.append(f"frame {i} body {b} outside {name} crop {crop}")
     if manifest.get("demo") == "D1":
+        pre = segs[0].get("frames") or []
+        visible = [i for i in pre if i < len(frames) and frames[i].get("body_bbox")]
+        if len(pre) < PRE_IMPACT_MIN_FRAMES or len(visible) < PRE_IMPACT_MIN_BODY:
+            problems.append(f"D1 pre-impact frames {pre} (body visible {visible}), want >= {PRE_IMPACT_MIN_FRAMES} frames "
+                            f"with >= {PRE_IMPACT_MIN_BODY} showing the body")
         impact = segs[1]
         if impact.get("frames") != manifest.get("impactIndices"):
             problems.append(f"D1 impact segment {impact.get('frames')} != impact strip {manifest.get('impactIndices')}")

@@ -114,19 +114,22 @@ export class ProjectileInstance extends VFXInstance {
 	}
 
 	/**
-	 * params：{ from, to, power = 1, speed = 18, chargeTime = 0.7, impact = 'impact', shake = 0.5, hitStop = 0.05, floorY?, scale?, follow? }
+	 * params：{ from, to, power = 1, speed = 18, chargeTime = 0.7, impact?（覆盖 def.children.impact，null = 不生成）, shake = 0.5, hitStop = 0.05, floorY?, scale?, follow? }
 	 * 尺度：火球尺寸、光源距离（强度乘 scale²）随 this.scale；飞行速度只随 worldScale（单位换算），单次 scale 不改命中时刻。
 	 * floorY 原样传给冲击（地面不在 y = 0 时才有地面环和焦痕）。follow：蓄力期间起点跟随（施法的手），出手后不再跟。
+	 * 只给 follow 不给 from：起点取跟随目标出生时的位置（Director 已写进 position）。from、position 都没有时报错。
 	 */
 	start( p ) {
 
-		this.from.copy( p.from );
+		const from = p.from ?? p.position;
+		if ( ! from || ! from.isVector3 ) throw new Error( `${ this.def.id }：需要起点 from（Vector3），或给 follow 让起点跟随施法者` );
+		if ( ! p.to || ! p.to.isVector3 ) throw new Error( `${ this.def.id }：需要终点 to（Vector3）` );
+		this.from.copy( from );
 		this.to.copy( p.to );
 		this.power = p.power ?? 1;
 		this.speed = ( p.speed ?? 18 ) * this.director.o.worldScale;
 		this.floorY = p.floorY;
 		this.chargeTime = p.chargeTime ?? 0.7;
-		this.impactId = p.impact ?? 'impact';
 		this.shake = p.shake ?? 0.5;
 		this.hitStopS = p.hitStop ?? 0.05;
 		this.dir.subVectors( this.to, this.from );
@@ -248,7 +251,7 @@ export class ProjectileInstance extends VFXInstance {
 		}
 
 		this.director.emitHit( this, { point: this.to, power: this.power, index: 0, role: 'final', dir: this.dir, shake: this.shake * this.power, hitStop: this.hitStopS } );
-		if ( this.impactId ) this.director.spawn( this.impactId, { position: this.to, power: this.power, dir: this.dir, floorY: this.floorY, scale: this.spawnScale } );
+		this.child( 'impact', { position: this.to, power: this.power, dir: this.dir, floorY: this.floorY, scale: this.spawnScale } );
 
 	}
 
@@ -292,6 +295,20 @@ export class ProjectileInstance extends VFXInstance {
 }
 
 /** 预设定义：priority 2（投射物）；粒子上限按 high 档算（600/s × 0.36 s + 70/s × 0.9 s + 收拢 ≈ 330，留余量）。 */
+/**
+ * 层清单（E8，layer-lint.js 格式；spawn = 0，蓄力 0.7 s，默认 10 m / 18 m/s 飞行到 1.256 s 命中；冲击另算，见 C01 IMPACT_LAYER_LIST）。
+ * hdr 按材质系数估算：核心 FIRE_CORE_RAMP 顶端 1 × (1.2 + 0.3) × 1.9 ≈ 2.85；壳 1 × 1.3；光晕 0.35。
+ */
+export const PROJECTILE_LAYER_LIST = Object.freeze( [
+	{ id: 'core', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 2.85 },
+	{ id: 'halo', role: 'core', start: 0, life: 1.256, blend: 'additive', hdr: 0.35 },
+	{ id: 'shell', role: 'body', start: 0, life: 1.256, blend: 'additive', hdr: 1.3 },
+	{ id: 'gather', role: 'sparks', start: 0, life: 0.7, blend: 'additive', hdr: 1 },
+	{ id: 'flame', role: 'smoke', start: 0.7, life: 0.92, blend: 'premult', hdr: 1 },
+	{ id: 'embers', role: 'sparks', start: 0.7, life: 1.46, blend: 'additive', hdr: 1 },
+	{ id: 'light', role: 'light', start: 0, life: 1.256, blend: 'none', hdr: 0 }
+] );
+
 export function projectileDef( { id = 'fireball', impact = 'impact', maxPool = 4, preload = 2 } = {} ) {
 
 	return {
@@ -303,7 +320,8 @@ export function projectileDef( { id = 'fireball', impact = 'impact', maxPool = 4
 		timeline: { first: 0.7, last: 0.7 + 10 / 18, end: 2.6 },
 		flashes: [],
 		hitstop: { core: 'realtime', sparks: 'freeze', ambient: 0.05 },
-		impact,
+		children: { impact }, // 子特效声明（E6）：spawn 参数 impact 可覆盖，null = 命中不生成冲击
+		layerList: PROJECTILE_LAYER_LIST,
 		factory: ( director, def ) => new ProjectileInstance( director, def )
 	};
 

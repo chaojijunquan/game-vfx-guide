@@ -65,9 +65,10 @@ export class PoolKernel {
 
 	}
 
-	* active() {
+	/** 在场 slot 数组（按出生顺序）。直接返回内部数组、不每步新建生成器（审查 P2）；遍历期间不要 acquire / release。 */
+	active() {
 
-		yield * this._active;
+		return this._active;
 
 	}
 
@@ -301,6 +302,402 @@ export class PulseGuard {
 	reset() {
 
 		this.times.length = 0;
+
+	}
+
+}
+
+// ---------------------------------------------------------------------------
+// E2 按移动距离发射（p2-notes §4.3：quarks 的 emissionOverDistance 不在线段上插值，照样成串）
+// ---------------------------------------------------------------------------
+
+/** 小于这个位移（米）视为静止，不补发。 */
+export const DIST_EPS = 1e-6;
+
+/** 这一步要补发几颗：ceil(d / spacing)；静止或 spacing 非正时 0。 */
+export function distanceSpawnCount( d, spacing ) {
+
+	if ( ! ( d > DIST_EPS ) || ! ( spacing > 0 ) ) return 0;
+	return Math.ceil( d / spacing - 1e-9 );
+
+}
+
+/**
+ * 补发计划：上一步位置 a、这一步位置 b（[x, y, z]）、间距 spacing、步长 h →
+ * [{ p: [x, y, z], age }]，出生点 a + (b − a)·k/n（k = 1..n，最后一颗正好在 b），
+ * age = (1 − k/n)·h（出生时刻按比例回拨：越早出生的越老）。相邻点间距 = d / n <= spacing。
+ */
+export function distanceSpawnPoints( a, b, spacing, h ) {
+
+	const dx = b[ 0 ] - a[ 0 ], dy = b[ 1 ] - a[ 1 ], dz = b[ 2 ] - a[ 2 ];
+	const n = distanceSpawnCount( Math.hypot( dx, dy, dz ), spacing );
+	const out = [];
+	for ( let k = 1; k <= n; k ++ ) {
+
+		const f = k / n;
+		out.push( { p: [ a[ 0 ] + dx * f, a[ 1 ] + dy * f, a[ 2 ] + dz * f ], age: ( 1 - f ) * h } );
+
+	}
+
+	return out;
+
+}
+
+// ---------------------------------------------------------------------------
+// E6 不等距爆点表、子特效声明
+// ---------------------------------------------------------------------------
+
+/** 不等距爆点表 [[t, count], …]（t 秒、相对 start()，递增）。advance(dt) 返回这一步该放出的颗数之和。 */
+export class BurstTable {
+
+	constructor( table ) {
+
+		if ( ! Array.isArray( table ) ) throw new Error( 'BurstTable 需要 [[t, count], …]' );
+		for ( let i = 0; i < table.length; i ++ ) {
+
+			const [ t, c ] = table[ i ];
+			if ( ! ( c >= 0 ) ) throw new Error( `BurstTable 第 ${i} 项的 count 必须 >= 0` );
+			if ( i > 0 && t < table[ i - 1 ][ 0 ] ) throw new Error( 'BurstTable 的 t 必须递增' );
+
+		}
+
+		this.table = table.map( ( [ t, c ] ) => [ t, c ] );
+		this.t = 0;
+		this.next = table.length; // 未 start 时不放
+		this.running = false;
+
+	}
+
+	start() {
+
+		this.t = 0;
+		this.next = 0;
+		this.running = true;
+
+	}
+
+	stop() {
+
+		this.next = this.table.length;
+		this.running = false;
+
+	}
+
+	get done() {
+
+		return this.next >= this.table.length;
+
+	}
+
+	/** 先走 dt 秒，再放出所有 t <= 当前时刻的爆点（第一步就把 t = 0 的那发放出）。dt = 0（顿帧冻结）时只放已经到点的。 */
+	advance( dt ) {
+
+		if ( this.done ) return 0;
+		this.t += Math.max( 0, dt );
+		let n = 0;
+		while ( this.next < this.table.length && this.table[ this.next ][ 0 ] <= this.t + 1e-9 ) {
+
+			n += this.table[ this.next ][ 1 ];
+			this.next ++;
+
+		}
+
+		if ( this.done ) this.running = false;
+		return n;
+
+	}
+
+}
+
+/**
+ * 子特效 id：spawn 参数 children[name]（含 null）> 旧写法同名参数 params[name]（含 null）> 定义里的 children[name]。
+ * 返回 null 表示这次不派生。
+ */
+export function resolveChild( defChildren, params, name ) {
+
+	const c = params && params.children;
+	if ( c && Object.prototype.hasOwnProperty.call( c, name ) ) return c[ name ] ?? null;
+	if ( params && params[ name ] !== undefined ) return params[ name ] ?? null;
+	return ( defChildren && defChildren[ name ] ) ?? null;
+
+}
+
+/** 没注册的子预设：[{ name, id }]。has(id) 判断是否已注册；params 给了时连 spawn 覆盖一起查。null 不算缺。 */
+export function missingChildren( defChildren, has, params = null ) {
+
+	const names = new Set( Object.keys( defChildren || {} ) );
+	if ( params && params.children ) for ( const k of Object.keys( params.children ) ) names.add( k );
+	const out = [];
+	for ( const name of names ) {
+
+		const id = resolveChild( defChildren, params, name );
+		if ( id !== null && ! has( id ) ) out.push( { name, id } );
+
+	}
+
+	return out;
+
+}
+
+// ---------------------------------------------------------------------------
+// E9 场景压暗（G6 L18、§4.3：0.3–0.55、渐入 >= 0.3 s；本引擎上限 0.35）
+// ---------------------------------------------------------------------------
+
+/** 压暗上限（G6 §8.1 D6「环境压暗 0.35」与 L18 下限之间取 0.35；暂定，首批特效后校准）。 */
+export const DIM_MAX = 0.35;
+/**
+ * 渐入 / 渐出的最短时长（秒，自定）：压暗量按线性变化，100 ms 内最多变 DIM_MAX × 0.1 / DIM_MIN_RAMP_S = 0.0875，
+ * 即使整屏全白（相对亮度 1），亮度变化也 < 0.10（WCAG 2.3.1 的跳变阈值），不会被算成闪光。比 G6 的「渐入 >= 0.3 s」更严。
+ */
+export const DIM_MIN_RAMP_S = 0.4;
+
+/** 压暗守卫：requestDim 只能经它；多个请求同时在场时取最大值。value(t) 给出当前压暗量 0..DIM_MAX。 */
+export class DimGuard {
+
+	constructor( { max = DIM_MAX, minRamp = DIM_MIN_RAMP_S } = {} ) {
+
+		this.max = max;
+		this.minRamp = minRamp;
+		this.reqs = [];
+		this.stats = { allowed: 0, clamped: 0 };
+
+	}
+
+	/** 返回放行的压暗量（夹到 max；0 = 没放行）。attack / release 不足 minRamp 时拉长到 minRamp；hold = Infinity 表示常驻，由 release 结束。 */
+	request( t, amount, { attack = this.minRamp, hold = 0, release = this.minRamp } = {} ) {
+
+		if ( ! ( amount > 0 ) ) return 0;
+		let a = amount;
+		if ( a > this.max ) {
+
+			a = this.max;
+			this.stats.clamped ++;
+
+		}
+
+		const r = { t0: t, amount: a, attack: Math.max( attack, this.minRamp ), hold: Math.max( 0, hold ), release: Math.max( release, this.minRamp ) };
+		this.reqs.push( r );
+		this.stats.allowed ++;
+		return a;
+
+	}
+
+	_one( r, t ) {
+
+		const x = t - r.t0;
+		if ( x <= 0 ) return 0;
+		if ( x < r.attack ) return r.amount * ( x / r.attack );
+		const y = x - r.attack;
+		if ( y <= r.hold ) return r.amount;
+		const z = y - r.hold;
+		return z >= r.release ? 0 : r.amount * ( 1 - z / r.release );
+
+	}
+
+	value( t ) {
+
+		let v = 0;
+		for ( let i = this.reqs.length - 1; i >= 0; i -- ) {
+
+			const r = this.reqs[ i ];
+			if ( t - r.t0 > r.attack + r.hold + r.release ) {
+
+				this.reqs.splice( i, 1 );
+				continue;
+
+			}
+
+			const k = this._one( r, t );
+			if ( k > v ) v = k;
+
+		}
+
+		return v;
+
+	}
+
+	reset() {
+
+		this.reqs.length = 0;
+
+	}
+
+}
+
+/**
+ * 压暗显示值的唯一调度（P2C-ENG-1 复核 1、2）：目标随便改（夹到 0..max），显示值只在 step(now, base) 里按时钟限速逼近目标，
+ * 100 ms 最多变 max × 0.1 / minRamp。now 是毫秒；base 是时钟来源（'wall' 墙钟 / 'director' Director 的压暗时间线 / 'clock' 调用方给的时钟），
+ * 第一帧、时钟倒退、换来源的那一帧都不走时间，所以没有哪条路能一帧跳变。
+ * adopt(v)：还没走过任何一帧时直接接手一个显示值（换管线时新管线接着显示旧管线的值），走过之后无效。
+ */
+export class DimRamp {
+
+	constructor( { max = DIM_MAX, minRamp = DIM_MIN_RAMP_S } = {} ) {
+
+		this.max = max;
+		this.minRamp = minRamp;
+		this.value = 0;
+		this.target = 0;
+		this._prev = null;
+		this._base = null;
+
+	}
+
+	setTarget( v ) {
+
+		this.target = Math.min( this.max, Math.max( 0, Number( v ) || 0 ) );
+
+	}
+
+	adopt( v ) {
+
+		if ( this._prev !== null ) return false;
+		this.value = Math.min( this.max, Math.max( 0, Number( v ) || 0 ) );
+		return true;
+
+	}
+
+	step( now, base = 'wall' ) {
+
+		const dt = this._prev === null || base !== this._base ? 0 : Math.max( 0, now - this._prev ) / 1000;
+		this._prev = now;
+		this._base = base;
+		const k = this.max * dt / this.minRamp;
+		this.value = Math.min( this.max, Math.max( 0, this.value + Math.min( k, Math.max( - k, this.target - this.value ) ) ) );
+		return this.value;
+
+	}
+
+}
+
+// ---------------------------------------------------------------------------
+// E11 沿路径依次出生
+// ---------------------------------------------------------------------------
+
+/**
+ * count 颗在 duration 秒内依次出生：第 i 颗在 duration × i / count 时出生（第 0 颗在 0 时刻）。
+ * 返回时间段 [t0, t1) 里出生的序号区间 [from, to)。duration <= 0 时第一段（t0 <= 0 < t1）一次全出。
+ */
+export function sweepDue( count, duration, t0, t1 ) {
+
+	if ( ! ( duration > 0 ) ) return t0 <= 0 && t1 > t0 ? [ 0, count ] : [ count, count ];
+	const at = ( t ) => Math.min( count, Math.max( 0, Math.ceil( count * Math.min( 1, t / duration ) - 1e-9 ) ) );
+	return [ at( t0 ), at( t1 ) ];
+
+}
+
+/** 折线上按弧长取点：points = [[x, y, z], …]，u 0..1（越界钳住）。 */
+export function polylineAt( points, u, out = [ 0, 0, 0 ] ) {
+
+	const n = points.length;
+	if ( n === 1 || u <= 0 ) {
+
+		out[ 0 ] = points[ 0 ][ 0 ]; out[ 1 ] = points[ 0 ][ 1 ]; out[ 2 ] = points[ 0 ][ 2 ];
+		return out;
+
+	}
+
+	let total = 0;
+	const seg = [];
+	for ( let i = 1; i < n; i ++ ) {
+
+		const a = points[ i - 1 ], b = points[ i ];
+		const l = Math.hypot( b[ 0 ] - a[ 0 ], b[ 1 ] - a[ 1 ], b[ 2 ] - a[ 2 ] );
+		seg.push( l );
+		total += l;
+
+	}
+
+	let s = Math.min( 1, u ) * total;
+	for ( let i = 1; i < n; i ++ ) {
+
+		const l = seg[ i - 1 ];
+		if ( s <= l || i === n - 1 ) {
+
+			const a = points[ i - 1 ], b = points[ i ];
+			const k = l > 0 ? Math.min( 1, s / l ) : 1;
+			out[ 0 ] = a[ 0 ] + ( b[ 0 ] - a[ 0 ] ) * k;
+			out[ 1 ] = a[ 1 ] + ( b[ 1 ] - a[ 1 ] ) * k;
+			out[ 2 ] = a[ 2 ] + ( b[ 2 ] - a[ 2 ] ) * k;
+			return out;
+
+		}
+
+		s -= l;
+
+	}
+
+	return out;
+
+}
+
+// ---------------------------------------------------------------------------
+// E12 光池灯位代号（审查 P2：抢灯后原主 releaseLight 会关掉新主的灯）
+// ---------------------------------------------------------------------------
+
+/** 灯位记账（不碰 three）：acquire 返回 { index, gen }；release / owns 只认代号相符的持有者。 */
+export class LightSlots {
+
+	constructor( count ) {
+
+		this.slots = [];
+		for ( let i = 0; i < count; i ++ ) this.slots.push( { busy: false, age: 0, gen: 0 } );
+
+	}
+
+	/** 先用空闲的；全忙时抢最老的（age 最大）。没有灯位返回 null。 */
+	acquire() {
+
+		let pick = - 1;
+		for ( let i = 0; i < this.slots.length; i ++ ) if ( ! this.slots[ i ].busy ) {
+
+			pick = i;
+			break;
+
+		}
+
+		if ( pick < 0 ) for ( let i = 0; i < this.slots.length; i ++ ) if ( pick < 0 || this.slots[ i ].age > this.slots[ pick ].age ) pick = i;
+		if ( pick < 0 ) return null;
+		const s = this.slots[ pick ];
+		s.busy = true;
+		s.age = 0;
+		s.gen ++;
+		return { index: pick, gen: s.gen };
+
+	}
+
+	owns( token ) {
+
+		if ( ! token ) return false;
+		const s = this.slots[ token.index ];
+		return !! s && s.busy && s.gen === token.gen;
+
+	}
+
+	/** 代号相符才释放，返回是否释放了。 */
+	release( token ) {
+
+		if ( ! this.owns( token ) ) return false;
+		this.slots[ token.index ].busy = false;
+		return true;
+
+	}
+
+	tick( h ) {
+
+		for ( const s of this.slots ) if ( s.busy ) s.age += h;
+
+	}
+
+	resetAll() {
+
+		for ( const s of this.slots ) {
+
+			s.busy = false;
+			s.age = 0;
+			s.gen ++;
+
+		}
 
 	}
 
