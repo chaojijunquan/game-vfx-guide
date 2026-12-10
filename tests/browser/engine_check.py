@@ -31,7 +31,12 @@ game.html 是一个最小「游戏」：自己的渲染器、场景、相机、�
                               环形缓冲绕回、重放摘要与画面哈希一致、draw call / 渲染单元 / overdraw / 高亮屏占比、层清单 STRIP_UNLISTED、播完清空）·
                               strip-release（Director 释放后刀光带计数回零、几何体与材质都 dispose、尾迹批几何体 dispose）·
                               strip-backends（两个后端的几何摘要、列数、draw call 逐值相同，overdraw 层数差 <= 1、亮像素数差 <= 10%）·
-                              strip-console（条带检查那个页面 console 0 条 error / warning）
+                              strip-console（条带检查跑在原页面、原顺序里：前面一串检查之后第一次建 OverdrawMeter，console 仍 0 条 error / warning）
+  ENG-3-FIX                   strip-hitstop（顿帧期间刀光带与尾迹带冻结：采样数、写入次数、带长、记录点、摘要都不变；恢复后下一步接着采、不补插）·
+                              strip-warmup（预热那几帧尾迹批有点、真画了，管线编译到；预热完批又不画）·
+                              strip-trail-tier（尾迹带降档：颗数按档位乘子、带长不变、点数 = 颗数 × 段数、画面亮像素随颗数降；中途切档不断带）·
+                              strip-uv（刀光带贴图 + UV 滚动：同一几何体有贴图 / 没贴图、滚 / 不滚画面不同，滚整一圈与不滚相同）·
+                              readback-depth-blit（行序探测读回跨 await 时渲染器目标已还原：读回期间游戏主循环照常渲染，gl.getError 为 0）
 
 用法：python tests/browser/engine_check.py [--backend both|webgpu|webgl] [--channel chrome] [--only 名字,名字]
 退出码：0 全部通过；1 有失败项；2 环境问题（没装 playwright、浏览器或服务器起不来）。
@@ -52,6 +57,7 @@ HIT_T = 0.7 + 10.21 / 18  # game.html 默认弹道：(-5,1.5,0) → (5,1,-2)
 BLADE_END_STEPS = [18, 18 + 24, 18 + 48]  # game.html BLADE_GAP = 0.4 s = 24 步
 BLADE_T_STEPS = 63  # 1.05 s：第一刀已淡没，第二刀在淡出、第三刀挥到一大半，wrap 带子在
 TRAIL_T_STEPS = 30
+HS_STEP, HS_N = 12, 6  # ENG-3-FIX 顿帧：第一刀挥到一半（起手 7.2 步、第 7 步起采样）时顿 6 步；尾迹这时还没满 15 段
 TURN_LIMIT_DEG = {"high": 8.0, "low": 18.0}  # 细分后相邻段夹角上限（tests/engine/eng3.test.mjs 同值）
 STRIP_READINGS: dict[str, dict] = {}  # 各后端的条带读数，strip-backends 对照
 
@@ -491,13 +497,96 @@ JS_STRIP_BLADE_TIER = """async () => { const G = __g, d = G.director(); G.setPau
 
 JS_STRIP_RELEASE = """async () => { const G = __g; G.setPaused(true); const out = {}; const d = G.director();
   const blade = d._all.filter((i) => i.def.id === 'test.blade'); out.before = G.ribbonCount(); out.registered = blade.reduce((s, i) => s + i.ribbons.length, 0);
-  let geo = 0, mat = 0, tgeo = 0, tmat = 0;
+  let geo = 0, mat = 0, tgeo = 0, tmat = 0, tpbo = 0, pboHad = 0;
   for (const i of blade) for (const r of i.ribbons) { r.geometry.addEventListener('dispose', () => geo++); r.material.addEventListener('dispose', () => mat++); }
   for (const i of d._all.filter((x) => x.def.id === 'test.qtrail')) { const b = d.batch.batches[d.batch.systemToBatchIndex.get(i.trail.ps)];
-    b.geometry.addEventListener('dispose', () => tgeo++); b.material.addEventListener('dispose', () => tmat++); }
+    b.geometry.addEventListener('dispose', () => tgeo++); b.material.addEventListener('dispose', () => tmat++);
+    if (b.points && b.points.pbo) { pboHad++; b.points.pbo.addEventListener('dispose', () => tpbo++); } }
   const m0 = G.mem(); G.dispose(); const m1 = G.mem();
-  Object.assign(out, { after: G.ribbonCount(), geo, mat, trailGeo: tgeo, trailMat: tmat, geometriesBefore: m0.geometries, geometriesAfter: m1.geometries });
+  Object.assign(out, { after: G.ribbonCount(), geo, mat, trailGeo: tgeo, trailMat: tmat, trailPboHad: pboHad, trailPbo: tpbo, backend: G.renderer.backend.isWebGLBackend ? 'webgl' : 'webgpu',
+    geometriesBefore: m0.geometries, geometriesAfter: m1.geometries });
   await G.init(1); out.reinit = G.ribbonCount(); return out; }"""
+
+# ENG-3-FIX 第 1、2 条：顿帧（setHitStop）期间刀光带（配方传 dt.sparks）与 sparks 层的尾迹带都冻结；恢复后下一步接着采样
+JS_STRIP_HITSTOP = """async () => { const G = __g, d = G.director(); G.setPaused(true); const out = {};
+  d.reset(1); d.spawn('test.blade', {}); d.spawn('test.qtrail', {}); d.advance(%d);
+  const blade = __find('test.blade'), tr = __find('test.qtrail'), ps = tr.trail.ps, b = d.batch.batches[d.batch.systemToBatchIndex.get(ps)];
+  const recs = () => { let h = 0x811c9dc5; const mix = (v) => { const q = Math.round(v * 1e5) | 0; for (let k = 0; k < 4; k++) h = Math.imul(h ^ ((q >>> (k * 8)) & 255), 0x01000193) >>> 0; };
+    const lens = []; for (let i = 0; i < ps.particleNum; i++) { const l = [...ps.particles[i].previous.values()]; lens.push(l.length);
+      for (const r of l) { mix(r.position.x); mix(r.position.y); mix(r.position.z); mix(r.size); } }
+    return { lens, recDigest: (h >>> 0).toString(16) }; };
+  const snap = () => { const r = blade.hit1, s = r.stats();
+    return { ribbon: { samples: s.samples, pushes: s.pushes, columns: s.columns, now: +r.now.toFixed(6), digest: r.digest() },
+      trail: Object.assign(recs(), { particles: ps.particleNum, drawRange: b.geometry.drawRange.count, digest: __digest(tr).h }) }; };
+  out.before = snap(); d.setHitStop(true); d.advance(%d); await G.nextFrames(2); out.during = snap();
+  d.setHitStop(false); d.advance(1); out.after = snap(); d.reset(1); await G.nextFrames(2); return out; }""" % (HS_STEP, HS_N)
+
+# ENG-3-FIX 第 2 条：预热时尾迹批要真画一次（管线编译到）；预热完批又不画、粒子清空
+JS_STRIP_WARMUP = """async () => { const G = __g, d = G.director();
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  nd.register({ id: 'test.qtrail', maxPool: 1, preload: 1, budget: { maxParticles: 40 }, factory: (dd, def) => new G.TestQTrail(dd, def) });
+  nd.register({ id: 'test.blade', maxPool: 1, preload: 1, budget: { maxParticles: 0 }, factory: (dd, def) => new G.TestBlade(dd, def) });
+  const seen = []; let drawn = 0;
+  const parts = () => { const inst = nd._all.find((i) => i.def.id === 'test.qtrail'), ps = inst.trail.ps;
+    return { ps, b: nd.batch.batches[nd.batch.systemToBatchIndex.get(ps)], blade: nd._all.find((i) => i.def.id === 'test.blade') }; };
+  await nd.warmup(() => { const { ps, b, blade } = parts();
+    if (!b.__vfxCount) { b.__vfxCount = true; const o = b.onBeforeRender; b.onBeforeRender = function (...a) { drawn++; return o.apply(this, a); }; }
+    seen.push({ visible: b.visible, drawRange: b.geometry.drawRange.count, recs: ps.particleNum ? ps.particles[0].previous.length : 0, ribbons: blade.ribbons.map((r) => r.mesh.visible) });
+    nd.beforeRender(); G.renderer.render(nd.scene, G.camera); });
+  const { ps, b, blade } = parts();
+  const out = { seen, drawn, after: { visible: b.visible, drawRange: b.geometry.drawRange.count, ribbons: blade.ribbons.map((r) => r.mesh.visible) } };
+  nd.reset(1); nd.spawn('test.qtrail', {}); nd.advance(2);
+  out.fresh = { particles: ps.particleNum, lens: Array.from({ length: ps.particleNum }, (_, i) => ps.particles[i].previous.length), drawRange: b.geometry.drawRange.count };
+  nd.dispose(); await G.nextFrames(2); return out; }"""
+
+# ENG-3-FIX 第 5 条：尾迹带降档（颗数按档位乘子，带长不变）
+JS_STRIP_TRAIL_TIER = """async (tier) => { const G = __g, d = G.director(); G.setPaused(true); G.setTier(tier);
+  d.reset(1); d.spawn('test.qtrail', {}); d.advance(%d); await G.nextFrames(3);
+  const inst = __find('test.qtrail'), ps = inst.trail.ps, b = d.batch.batches[d.batch.systemToBatchIndex.get(ps)];
+  let pts = 0, maxLen = 0; for (let i = 0; i < ps.particleNum; i++) { const n = ps.particles[i].previous.length; pts += n; maxLen = Math.max(maxLen, n); }
+  return { tier: d.tier, particles: ps.particleNum, points: pts, maxLen, drawRange: b.geometry.drawRange.count, visible: b.visible,
+    drawCalls: d.footprintLive().drawCalls, segments: d.strips('test.qtrail')[0].segments }; }""" % TRAIL_T_STEPS
+
+JS_STRIP_TRAIL_TIER_MID = """async () => { const G = __g, d = G.director(); G.setPaused(true); G.setTier('high');
+  d.reset(1); d.spawn('test.qtrail', {}); d.advance(10); const inst = __find('test.qtrail'), ps = inst.trail.ps;
+  const lens = () => { const l = []; for (let i = 0; i < ps.particleNum; i++) l.push(ps.particles[i].previous.length); return l; };
+  const out = { before: lens() }; G.setTier('low'); d.advance(3); out.afterLow = lens(); out.particlesLow = ps.particleNum;
+  G.setTier('high'); d.reset(1); await G.nextFrames(2); return out; }"""
+
+# ENG-3-FIX 第 5 条：刀光带贴图 + UV 滚动（仓里的平铺图 tiles_256.png，wrap = repeat）。四条带子几何完全一样、时刻一样：
+# plain 没贴图、still 有贴图不滚、scroll 滚 0.37 / s、wrap 滚 1 / now（到这一刻正好滚过一整圈，应和 still 一样）
+JS_STRIP_UV = """async () => { const G = __g, T = G.THREE, d = G.director(); G.setPaused(true); d.reset(1);
+  const tex = await new T.TextureLoader().loadAsync('/demo/assets/vfx-tex/tiles_256.png');
+  tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.colorSpace = T.NoColorSpace;
+  const h = 1 / 60, N = 10, HOLD = 0.1, now = N * h + HOLD, n0 = G.ribbonCount();
+  const mk = (o) => { const r = new G.BladeRibbon(Object.assign({ capacity: 16, life: 4, subdivisions: 2, color: [1, 1, 1], intensity: 1, alpha: 1 }, o));
+    for (let i = 0; i < N; i++) { const x = -2 + 4 * i / (N - 1); r.update(h, { x, y: 0.5, z: 1 }, { x, y: 1.9, z: 1 }); }
+    r.update(HOLD); return r; };
+  const R = { plain: mk({ name: 'uv.plain' }), still: mk({ map: tex, uvRepeat: 8, name: 'uv.still' }),
+    scroll: mk({ map: tex, uvRepeat: 8, uvScroll: 0.37, name: 'uv.scroll' }), wrap: mk({ map: tex, uvRepeat: 8, uvScroll: 1 / now, name: 'uv.wrap' }) };
+  window.__uv = { R, tex, n0, show: (k) => { for (const [n, r] of Object.entries(R)) { if (n === k) G.scene.add(r.mesh); else r.mesh.removeFromParent(); } } };
+  return Object.fromEntries(Object.entries(R).map(([n, r]) => [n, Object.assign(r.stats(), { digest: r.digest(), now: +r.now.toFixed(6), visible: r.mesh.visible })])); }"""
+JS_STRIP_UV_SHOW = "async (k) => { __uv.show(k); await __g.nextFrames(3); }"
+JS_STRIP_UV_END = """async () => { const u = window.__uv; u.show(null); for (const r of Object.values(u.R)) r.dispose(); u.tex.dispose(); window.__uv = null;
+  await __g.nextFrames(2); return { n0: u.n0, after: __g.ribbonCount() }; }"""
+
+# ENG-3-FIX 第 4 条：读回跨 await 时渲染器目标要先还原。meters.js detectRowOrder（OverdrawMeter / FlashMeter 初始化时调）原来
+# 「设目标 → 画 → await 读回 → 还原」，读回挂着的那段时间游戏主循环照常渲染：那一帧画进 64×64 检测目标，WebGL2 上 three 的状态缓存认为它已绑定、
+# 不重绑，READ_FRAMEBUFFER 还留在读回用的临时帧缓冲上，软粒子深度拷贝报 glBlitFramebuffer 缺深度附件。同步段返回时目标必须已经还原（确定性），
+# 主循环在读回期间照常跑几帧后 gl.getError() 为 0、检测结果不变。
+JS_READBACK_RACE = """async () => { const G = __g, r = G.renderer, d = G.director(), T = G.THREE, be = r.backend;
+  const { detectRowOrder } = await import('/code/threejs/meters.js');
+  G.setPaused(true); d.reset(1); d.spawn('test.qtrail', {}); d.advance(10); await G.nextFrames(3);
+  const gl = be.isWebGLBackend ? be.gl : null; if (gl) while (gl.getError() !== gl.NO_ERROR) {}
+  const out = { targetKept: [], framesWhilePending: 0, rows: [], soft: d._softOn };
+  for (let k = 0; k < 6; k++) {
+    const prev = r.getRenderTarget(), f0 = r.info.frame;
+    const p = detectRowOrder(r, T);
+    out.targetKept.push(r.getRenderTarget() === prev);
+    out.rows.push(await p); out.framesWhilePending += r.info.frame - f0;
+    await G.nextFrames(1);
+  }
+  await G.nextFrames(2); out.glError = gl ? gl.getError() : 0; d.reset(1); await G.nextFrames(2); return out; }"""
 
 JS_BRIGHT = """async (b64) => { const { analyzeFrame } = await import('/code/threejs/meters.js'); const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
   const c = new OffscreenCanvas(img.width, img.height), x = c.getContext('2d'); x.drawImage(img, 0, 0); const px = x.getImageData(0, 0, img.width, img.height).data;
@@ -665,6 +754,11 @@ def strip_base(g):
 def canvas_image(page):
     from PIL import Image
     return Image.open(io.BytesIO(page.locator("canvas").screenshot())).convert("RGB")
+
+
+def img_diff(a, b, thr: int = 60) -> int:
+    """两张同尺寸截图里三通道差的和 >= thr 的像素数。"""
+    return sum(1 for p, q in zip(a.getdata(), b.getdata()) if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) >= thr)
 
 
 def hshift(base, img) -> dict:
@@ -1162,30 +1256,6 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             return check(f"floor-y-{be}", bool(r["impact"] and r["ringVisible"] and r["scorch"] and r["impactFloorY"] == 5), method, **r)
         guarded("floor-y", floor)
 
-        for kind in ("tier", "pipeline", "director"):
-            def soak(kind=kind):
-                r = g.ev(JS_SOAK, kind)
-                b, a = r["base"], r["after"]
-                dbytes = (a["texturesSize"] - b["texturesSize"]) / max(1, b["texturesSize"])
-                ok = (a["textures"] == b["textures"] and abs(dbytes) <= LEAK_BYTES_TOL and a["renderTargets"] == b["renderTargets"]
-                      and a["geometries"] <= b["geometries"])
-                return check(f"leak-{kind}-{be}", ok, method, base=b, after=a, texturesPerRound=r["seq"], bytesDelta=round(dbytes, 4))
-            guarded(f"leak-{kind}", soak)
-        if want("console-after-behaviour"):
-            results.append(check(f"console-after-behaviour-{be}", not g.log.snapshot(), method, console=g.log.snapshot()[:5]))
-    except Exception as e:
-        results.append(failed(f"engine-page-{be}", method, e))
-    finally:
-        if g:
-            g.close()
-
-    # ENG-3：条带检查放在独立页面。同一页面里前面跑过一串检查之后，第一次建 overdraw 诊断（OverdrawMeter）在 WebGL2 + 抗锯齿画布上
-    # 会报一条 glBlitFramebuffer「缺深度附件」警告（条带检查单独跑、或放在页面最前都不报；根因没追到，见 p2-notes §10.5）
-    g = None
-    try:
-        g = Game(browser, base, be)
-        g.open("post=vfx")
-
         # ENG-3：尾迹带（K01 trailSystem）
         def strip_trail():
             base_img = strip_base(g)
@@ -1255,18 +1325,111 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         # ENG-3：释放后刀光带计数回零、GPU 资源都 dispose
         def strip_release():
             r = g.ev(JS_STRIP_RELEASE)
+            # WebGL2 尾迹批的 PBO 贴图（three 编译着色器时建）也要释放（ENG-3-FIX）；WebGPU 没有这张贴图
             ok = (r["before"] == r["registered"] == 4 and r["after"] == 0 and r["geo"] == 4 and r["mat"] == 4 and r["trailGeo"] == 1 and r["trailMat"] == 1
+                  and r["trailPboHad"] == (1 if r["backend"] == "webgl" else 0) and r["trailPbo"] == r["trailPboHad"]
                   and r["geometriesAfter"] <= r["geometriesBefore"] - 5 and r["reinit"] == 4)
             return check(f"strip-release-{be}", ok, method, **r)
         guarded("strip-release", strip_release)
 
+        # ENG-3-FIX 第 1、2 条：顿帧冻结
+        def strip_hitstop():
+            r = g.ev(JS_STRIP_HITSTOP)
+            b, du, af = r["before"], r["during"], r["after"]
+            ok = (b["ribbon"]["samples"] >= 3 and b["trail"]["particles"] == 6 and 3 <= max(b["trail"]["lens"]) < 15
+                  # 顿帧 6 步：刀光带不写点、不重建、时钟不走；尾迹带不记点、不缩尾（带长、记录点、摘要都不变）
+                  and du == b
+                  # 恢复后下一步：刀光带只多一个采样（不补插顿帧那几步），尾迹每颗多一个点
+                  and af["ribbon"]["pushes"] == b["ribbon"]["pushes"] + 1 and af["ribbon"]["samples"] == b["ribbon"]["samples"] + 1
+                  and abs(af["ribbon"]["now"] - b["ribbon"]["now"] - 1 / 60) < 1e-6
+                  and af["trail"]["lens"] == [n + 1 for n in b["trail"]["lens"]])
+            return check(f"strip-hitstop-{be}", ok, method, **r)
+        guarded("strip-hitstop", strip_hitstop)
+
+        # ENG-3-FIX 第 2 条：预热时尾迹批真画
+        def strip_warmup():
+            r = g.ev(JS_STRIP_WARMUP)
+            seen, af = r["seen"], r["after"]
+            ok = (len(seen) >= 3 and all(x["visible"] is True and x["drawRange"] > 0 and x["recs"] >= 2 and all(x["ribbons"]) for x in seen)
+                  and r["drawn"] >= len(seen)
+                  # 预热完：批不画、刀光带清空；之后正常出场不带预热记的点（6 颗、每颗 2 步 2 个点）
+                  and af["visible"] is False and af["drawRange"] == 0 and af["ribbons"] == [False] * 4
+                  and r["fresh"]["particles"] == 6 and r["fresh"]["lens"] == [2] * 6 and r["fresh"]["drawRange"] == 6 * 2 * 6)
+            return check(f"strip-warmup-{be}", ok, method, **r)
+        guarded("strip-warmup", strip_warmup)
+
+        # ENG-3-FIX 第 5 条：尾迹带降档
+        def strip_trail_tier():
+            base_img = strip_base(g)
+            tiers, px = {}, {}
+            for t in ("high", "med", "low"):
+                tiers[t] = g.ev(JS_STRIP_TRAIL_TIER, t)
+                px[t] = strip_pixels(g, base_img)
+            mid = g.ev(JS_STRIP_TRAIL_TIER_MID)
+            g.ev("async () => { __g.setTier('high'); __g.director().reset(1); await __g.nextFrames(2); }")
+            want_n = {"high": 6, "med": round(6 * 0.6), "low": round(6 * 0.3)}
+            ok = (all(tiers[t]["tier"] == t and tiers[t]["particles"] == want_n[t] and tiers[t]["segments"] == 15 and tiers[t]["maxLen"] == 15
+                      and tiers[t]["points"] == want_n[t] * 15 and tiers[t]["drawRange"] == tiers[t]["points"] * 6 and tiers[t]["visible"] is True
+                      and tiers[t]["drawCalls"] == 1 for t in tiers)
+                  and px["high"]["lit"] > px["med"]["lit"] > px["low"]["lit"] >= 20
+                  # 中途切到 low：已经在飞的带子照常长（每颗 +3 个点），不清空、不断
+                  and mid["particlesLow"] == 6 and mid["afterLow"] == [n + 3 for n in mid["before"]])
+            return check(f"strip-trail-tier-{be}", ok, method, tiers=tiers, pixels=px, midSwitch=mid)
+        guarded("strip-trail-tier", strip_trail_tier)
+
+        # ENG-3-FIX 第 5 条：刀光带贴图 + UV 滚动
+        def strip_uv():
+            base_img = strip_base(g)
+            st = g.ev(JS_STRIP_UV)
+            shots = {}
+            try:
+                for k in ("plain", "still", "scroll", "wrap"):
+                    g.ev(JS_STRIP_UV_SHOW, k)
+                    shots[k] = canvas_image(g.page)
+            finally:
+                end = g.ev(JS_STRIP_UV_END)
+            lit = {k: img_diff(im, base_img) for k, im in shots.items()}
+            diff = {"plain-still": img_diff(shots["plain"], shots["still"], 24), "still-scroll": img_diff(shots["still"], shots["scroll"], 24),
+                    "still-wrap": img_diff(shots["still"], shots["wrap"], 24)}
+            ok = (len({x["digest"] for x in st.values()}) == 1 and all(x["visible"] and x["samples"] == 10 for x in st.values())
+                  and lit["plain"] >= 3000 and min(lit.values()) >= 1000
+                  # 贴图真采样（同一几何体有贴图和没贴图大片不同）、滚动真生效（同一时刻滚和不滚大片不同）、
+                  # 滚过整一圈与不滚一样（repeat 包裹 + u = age × uvRepeat + uvScroll × now 的式子对）
+                  and diff["plain-still"] >= 0.3 * lit["plain"] and diff["still-scroll"] >= 0.2 * lit["still"] and diff["still-wrap"] <= 0.002 * lit["still"]
+                  and end["after"] == end["n0"])
+            return check(f"strip-uv-{be}", ok, method, ribbons=st, lit=lit, diff=diff, release=end)
+        guarded("strip-uv", strip_uv)
+
+        # ENG-3-FIX 第 4 条：异步读回挂着时的深度拷贝
+        def readback_blit():
+            r = g.ev(JS_READBACK_RACE)
+            ok = (r["soft"] is True and r["targetKept"] == [True] * 6 and r["glError"] == 0
+                  and len(set(r["rows"])) == 1 and r["rows"][0] in ("top-first", "bottom-first"))
+            return check(f"readback-depth-blit-{be}", ok, method, **r)
+        guarded("readback-depth-blit", readback_blit)
+
+        # 条带检查跑在原页面、原顺序里（前面一串检查之后第一次建 OverdrawMeter）：console 仍要 0 条
         if want("strip-console"):
             results.append(check(f"strip-console-{be}", not g.log.snapshot(), method, console=g.log.snapshot()[:5]))
+
+
+        for kind in ("tier", "pipeline", "director"):
+            def soak(kind=kind):
+                r = g.ev(JS_SOAK, kind)
+                b, a = r["base"], r["after"]
+                dbytes = (a["texturesSize"] - b["texturesSize"]) / max(1, b["texturesSize"])
+                ok = (a["textures"] == b["textures"] and abs(dbytes) <= LEAK_BYTES_TOL and a["renderTargets"] == b["renderTargets"]
+                      and a["geometries"] <= b["geometries"])
+                return check(f"leak-{kind}-{be}", ok, method, base=b, after=a, texturesPerRound=r["seq"], bytesDelta=round(dbytes, 4))
+            guarded(f"leak-{kind}", soak)
+        if want("console-after-behaviour"):
+            results.append(check(f"console-after-behaviour-{be}", not g.log.snapshot(), method, console=g.log.snapshot()[:5]))
     except Exception as e:
-        results.append(failed(f"strip-page-{be}", method, e))
+        results.append(failed(f"engine-page-{be}", method, e))
     finally:
         if g:
             g.close()
+
 
     # Director 世界尺度：worldScale=2 的页面里 scale=1 应与 worldScale=1 的 scale=2 一样
     def world():

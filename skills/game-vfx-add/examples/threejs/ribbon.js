@@ -4,9 +4,12 @@
 //   this.blade = new BladeRibbon( { capacity: 32, life: 0.22, color: [ 1, 0.85, 0.5 ], intensity: 2, width: [ [ 0, 1 ], [ 1, 0.2 ] ] } );
 //   this.addMesh( this.blade.mesh, 1 );                       // 和其他网格一样登记：进池、出场清空、回收时释放几何体与材质
 //   const s = this.swing.sample( this.t, inner, outer, a, b ); // swingSampler（strip-core.js）：起手 → 挥砍 sweep 角 → 收尾
-//   this.blade.update( dt.core, s.sampling ? a : null, s.sampling ? b : null );
-// update(dt, root, tip)：时钟走 dt（顿帧时配方传 0 就停住），给了 root / tip（{x, y, z}）就在当前时刻写一个采样，
-//   再按寿命裁掉老采样、重新细分。采样点一律是世界坐标（space: 'local' 时是实例组的局部坐标）；尺寸由配方乘 this.scale。
+//   this.blade.update( dt.sparks, s.sampling ? a : null, s.sampling ? b : null ); // 挥砍时间 this.t 也按 dt.sparks 走
+// update(dt, root, tip)：时钟走 dt，给了 root / tip（{x, y, z}）就在当前时刻写一个采样，再按寿命裁掉老采样、重新细分。
+//   采样点一律是世界坐标（space: 'local' 时是实例组的局部坐标）；尺寸由配方乘 this.scale。
+// 顿帧：dt = 0 时什么都不做 —— 不写点、不裁尾、不重建，淡出也停住（同一出生时刻的点会挤占缓冲、覆盖更早的刀路、让切线退化，ENG-3-FIX 第 1 条）；
+//   顿帧结束后从下一步接着采样，不补插顿帧那几步。Director 的分层时钟（director.js 头注释、§0.2）：setHitStop 期间 dt.core 照走整步、
+//   dt.sparks 是 0、dt.ambient × 0.05 —— 刀光带与驱动它的挥砍时间都要传 dt.sparks 才会在顿帧时冻结（传 dt.core 会继续画）。
 // 每个顶点带出生时刻（attribute aBirth），着色器按年龄比例 a = (now − birth) / life 算：
 //   透明度 = alpha(a)、宽度 = width(a)（向刀根 0 … 刀尖 1 之间 narrowTo 处收窄）、颜色 = mix(color, tailColor, a) × intensity、
 //   边缘高亮（刀尖一侧 edge.width 宽的一条乘 1 + edge.boost）、贴图 UV u = a × uvRepeat + uvScroll × now、v = 刀根 0 → 刀尖 1。
@@ -205,6 +208,7 @@ export class BladeRibbon {
 	update( dt, root = null, tip = null ) {
 
 		if ( ! ( dt >= 0 ) ) throw new Error( 'BladeRibbon.update：dt 要 >= 0' );
+		if ( dt === 0 ) return this; // 顿帧：冻结（见头注释）
 		this.now += dt;
 		let changed = false;
 		if ( root && tip ) {

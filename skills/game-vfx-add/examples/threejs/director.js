@@ -44,7 +44,7 @@
 import { Group, Mesh, InstancedMesh, DynamicDrawUsage, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer, RenderMode } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate, syncReadFramebuffer } from './director-core.js';
 import { textureKB } from './textures.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
@@ -117,6 +117,8 @@ class SharedViewportDepthNode extends ViewportDepthTextureNode {
 		}
 
 		if ( ! d._softOn ) return;
+		// WebGL2：异步读回挂着时 READ_FRAMEBUFFER 可能还留在读回用的临时帧缓冲上，拷贝前对回当前目标（director-core.js syncReadFramebuffer）
+		syncReadFramebuffer( frame.renderer.backend );
 		return super.updateBefore( frame );
 
 	}
@@ -770,6 +772,9 @@ export class VFXInstance {
 			e.ps.emitter.updateMatrixWorld( true );
 			e.ps.normalMatrix.getNormalMatrix( e.ps.emitter.matrixWorld );
 			e.ps.spawn( 1, e.ps.emissionState, e.ps.emitter.matrixWorld );
+			// 尾迹带：刚发的粒子还没有记录点（quarks 在 ps.update 里才记），批没有点就不画、管线编译不到（ENG-3-FIX 第 2 条）。
+			// 记两个点（第二个挪 1 mm，不留零长度段）；_hide 后发射器不可见、批不收这些点，下次出场 restart 时清掉。
+			if ( e.ps.renderMode === RenderMode.Trail ) for ( let i = 0; i < e.ps.particleNum; i ++ ) warmTrailParticle( e.ps.particles[ i ] );
 
 		}
 
@@ -946,6 +951,9 @@ export class VFXDirector {
 
 		this._simBound = () => this._simulate( this._cur );
 		this._syncBound = () => this._syncBatchesBody();
+		// WebGL2 把尾迹批的 storage 缓冲换成 PBO 贴图（three 在着色器编译时建的 DataTexture，挂在 attribute.pbo 上），
+		// quarks 的批 dispose / 扩容换缓冲都不释放它：Director 记下来，扩容时释放旧的、dispose 时全释放（ENG-3-FIX，预热编译尾迹批后 leak-director 查出）
+		this._trailPbos = new Map();
 		this._batchBound = () => {
 
 			const batches = this.batch.batches;
@@ -955,7 +963,18 @@ export class VFXDirector {
 				b.update();
 				// 尾迹带的批（WebGPUTrailBatch）没有点时 drawRange 是 0、几何体也没有顶点属性，three 照样发一次 0 个顶点的绘制
 				// （Chrome 报「Draw with a vertex count of 0 is unusual」）：没有点就不画（ENG-3）
-				if ( b.settings && b.settings.renderMode === RenderMode.Trail ) b.visible = b.geometry.drawRange.count > 0;
+				if ( b.settings && b.settings.renderMode === RenderMode.Trail ) {
+
+					b.visible = b.geometry.drawRange.count > 0;
+					const tex = b.points && b.points.pbo, old = this._trailPbos.get( b );
+					if ( old !== tex ) {
+
+						if ( old ) old.dispose();
+						if ( tex ) this._trailPbos.set( b, tex ); else this._trailPbos.delete( b );
+
+					}
+
+				}
 
 			}
 
@@ -1375,7 +1394,9 @@ export class VFXDirector {
 
 			}
 
-			e.ps.update( ldt[ e.layer ] );
+			// 尾迹带在 dt = 0（顿帧时的 sparks 层）不更新：quarks 每次 update 都给每颗粒子记一个点（dt = 0 也记，记满就丢最老的），
+			// 顿帧时带子会被同一个点挤短（ENG-3-FIX 第 2 条）。其他系统 dt = 0 照常 update（不动，和以前一样）。
+			if ( ldt[ e.layer ] > 0 || e.ps.renderMode !== RenderMode.Trail ) e.ps.update( ldt[ e.layer ] );
 			if ( e.table ) {
 
 				const n = e.table.advance( ldt[ e.layer ] );
@@ -2359,7 +2380,7 @@ export class VFXDirector {
 	}
 
 	/**
-	 * 释放：全部实例的几何体与材质、quarks 批（几何体 + 材质）、光池、深度载体与共用深度贴图。
+	 * 释放：全部实例的几何体与材质、quarks 批（几何体 + 材质；WebGL2 尾迹批的 PBO 贴图）、光池、深度载体与共用深度贴图。
 	 * textures.js 的程序化贴图是模块级缓存、多个 Director 共用，不在这里释放（同参数再建会复用，不会越建越多）。
 	 */
 	dispose() {
@@ -2368,9 +2389,13 @@ export class VFXDirector {
 		// 管线还归游戏：它们仍读本 Director 的压暗值（目标已归 0），由管线读值时按墙钟推进回到 0（不卡在暗、不一帧跳亮）
 		this._disposed = true;
 		this._pipe = null;
+		const pbos = new Set( this._trailPbos.values() );
+		for ( const b of this.batch.batches ) if ( b.points && b.points.pbo ) pbos.add( b.points.pbo );
 		for ( const inst of this._all ) inst.dispose();
 		this._all.length = 0;
 		this.batch.dispose();
+		for ( const t of pbos ) t.dispose();
+		this._trailPbos.clear();
 		this.batch.removeFromParent();
 		for ( const l of this._lights ) {
 
@@ -2403,6 +2428,17 @@ function partOf( v ) {
 function ribbonTiers( r ) {
 
 	return { high: subdivisionsFor( r.spec, 'high' ), med: subdivisionsFor( r.spec, 'med' ), low: subdivisionsFor( r.spec, 'low' ) };
+
+}
+
+/** 预热用：给尾迹粒子记两个点（第二个沿 x 挪 1 mm），让尾迹批在预热那一帧有东西画。 */
+function warmTrailParticle( p ) {
+
+	if ( ! p || ! p.previous || typeof p.update !== 'function' ) return;
+	p.update();
+	p.position.x += 1e-3;
+	p.update();
+	p.position.x -= 1e-3;
 
 }
 

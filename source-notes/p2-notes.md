@@ -788,15 +788,15 @@ D2「三连刀光」、D6、D7 要用的条带能力。本步只做引擎能力�
 ### 10.1 接口
 
 - **尾迹带**：`K01 trailSystem( o )`（`code/threejs/recipes/K01-quarks.js`）。`o` 同 `rateSystem` / `burstSystem`，另收 `length`（`{ seconds }` 按 60 Hz 换段数，或 `{ segments }`，至少 2 段，缺省 0.25 s）、`width` / `alpha`（沿带长的倍率折线，头 0 → 尾 1）、`burst`（true = 一次爆发）。不收 `streak` / `tiles` / `shade` / `frameOverLife`。建出来的系统照常 `addSystem`，走 Director 的池、档位发射乘子、实例随机流。
-- **刀光带**：`code/threejs/ribbon.js` 的 `BladeRibbon`。选项：`capacity`（环形缓冲采样数）、`life`、`subdivisions`（数或 `{ high, med, low }`，缺省 8 / 5 / 3）、`color` / `tailColor` / `intensity`、`alpha` / `width`（按年龄比例的折线）、`narrowTo`（收窄锚点，0 刀根 … 1 刀尖）、`edge`（刀尖一侧高亮）、`map` / `uvRepeat` / `uvScroll`、`blending`（`additive` / `premult`）、`space`（`world` / `local`）、`renderOrder`。方法：`update( dt, root, tip )`、`reset()`、`warm()`、`setTier( tier )`、`stats()`、`turn( edge )`、`digest()`；`ribbonCount()` 是没释放的条数。
-- **挥砍采样**：`swingSampler( { center, normal, zero, from, to, windup, sweep, recover, ease, windupBack, overshoot, sampleRecover } )`（`code/threejs/strip-core.js`，`ribbon.js` 转出）。角度是度，按右手定则绕 `normal` 增加；`sample( t, inner, outer, outRoot, outTip )` 返回 `{ phase, angle, sampling }`。缓动表 `EASES`。
+- **刀光带**：`code/threejs/ribbon.js` 的 `BladeRibbon`。选项：`capacity`（环形缓冲采样数）、`life`、`subdivisions`（数或 `{ high, med, low }`，缺省 8 / 5 / 3）、`color` / `tailColor` / `intensity`、`alpha` / `width`（按年龄比例的折线）、`narrowTo`（收窄锚点，0 刀根 … 1 刀尖）、`edge`（刀尖一侧高亮）、`map` / `uvRepeat` / `uvScroll`、`blending`（`additive` / `premult`）、`space`（`world` / `local`）、`renderOrder`。方法：`update( dt, root, tip )`、`reset()`、`warm()`、`setTier( tier )`、`stats()`、`turn( edge )`、`digest()`；`ribbonCount()` 是没释放的条数。`dt = 0` 时 `update` 什么都不做（顿帧冻结，§10.6）：配方与 D2 的刀光带、驱动它的挥砍时间都传 `dt.sparks`（`setHitStop` 期间为 0），不传 `dt.core`（顿帧时照走整步）。
+- **挥砍采样**：`swingSampler( { center, normal, zero, from, to, windup, sweep, recover, ease, windupBack, overshoot, sampleRecover } )`（`code/threejs/strip-core.js`，`ribbon.js` 转出）。角度是度，按右手定则绕 `normal` 增加；`sample( t, inner, outer, outRoot, outTip )` 返回 `{ phase, angle, sampling }`。缓动表 `EASES`。时长为 0 的阶段跳过：`windup = 0` 时开挥前停在 `from`，`recover = 0` 时收住在 `to`（`windupBack` / `overshoot` 不起作用），任何参数组合都不出 NaN。
 - **Director**：`addMesh( ribbon.mesh )` 时记进 `inst.ribbons`（出场 / 回池 `reset`、预热 `warm`、切档 `setTier`）；`strips( id )` 列条带（刀光带 `{ name, kind: 'ribbon', capacity, life, subdivisions }`、尾迹带 `{ name, kind: 'trail', segments }`）；`layerManifest( id )` 多了 `strips`，层的 `parts` 没认领的条带 lint 报 `STRIP_UNLISTED`（`layer-lint.js lintStrips`）；`parts( id )` 的系统带 `trail`（段数）、另有 `ribbons`。
 - **预算 JSON**：`particles_note` 写「x（尾迹带 15 段）」「网格 n 个（含刀光带 m 条）」；有条带的特效条目带 `strips`（`demo/engine/budget.js`、`lab.js`）。D1 没有条带，导出不变。
 
 ### 10.2 实现要点
 
 - **WebGL2**：quarks 的 `WebGPUTrailBatch` 把点放在 storage 缓冲里（`setPBO( true )`）；three r187 的 WebGL2 后端把它改成浮点纹理读，同一个批、同一份 TSL 两后端都能画，实测画面与读数一致（§10.3），所以没另写回退。
-- **空的尾迹批不画**：没有点时 `drawRange` 是 0、几何体也没有顶点属性，three 照样发一次 0 个顶点的绘制，Chrome 报「Draw with a vertex count of 0 is unusual」（console 门禁会挂）。Director 每步批更新后按 `drawRange` 开关尾迹批的 `visible`。
+- **空的尾迹批不画**：没有点时 `drawRange` 是 0、几何体也没有顶点属性，three 照样发一次 0 个顶点的绘制，Chrome 报「Draw with a vertex count of 0 is unusual」（console 门禁会挂）。Director 每步批更新后按 `drawRange` 开关尾迹批的 `visible`。预热时给每颗尾迹粒子记两个点，批有东西画、管线编译得到（§10.6）。
 - **沿带长的倍率（`TrailShape`）**：乘在每个记录点自己存的原宽度、原透明度上，反复跑结果不变（quarks 的 `WidthOverLength` 直接把宽度写成曲线值，丢了 `startSize`）。行为在这一步记新点之前跑，所以第 i 老的点取 x = (len + 1 − i) / length，画出来时最老的点正好 x = 1；按 quarks 的 (len − i) / length 满长时尾巴还剩 1 / 15 的宽度（第一次实测 0.0093 m，改后 0）。
 - **刀光带细分**：两条边（刀根、刀尖）各自按向心 Catmull-Rom（alpha 0.5）插，不打结、不冲过头；两端没有邻点时有三个点按二次外推（圆弧运动外推的点贴着圆），否则反射。D2 挥砍（190° / 0.18 s，outCubic，60 Hz）原折线相邻段夹角最大约 40°；细分后 high 8 段 6.5°、med 5 段 10.2°、low 3 段 16.2°，细分点到圆心的距离偏离半径 < 1.5%。只用反射补端点时首段被拉成直弦，偏离 3.6%，改成二次外推。
 - **采样窗口**：固定步不一定落在挥砍起止时刻（起手 0.12 s = 7.2 步），只在挥砍段采样时第一个点已经挥过 39°。窗口前后各多一步（起手最后一步、收尾第一步，这两刻速度为零，点几乎就在 from / to 上），带子从 from 起、到 to 收住（单测误差 < 2°）。每刀 12 个采样。
@@ -812,7 +812,7 @@ D2「三连刀光」、D6、D7 要用的条带能力。本步只做引擎能力�
   - `strip-ribbon`：每刀收住时 12 个采样、89 列、刀尖 / 刀根夹角 6.54°；1.05 s 时第一刀已清空、另外三条在画（draw call 3、渲染单元 3）；`wrap` 写 12 个覆盖 6 个、只剩 6 个；切 low 细分 3 段、夹角 ≤ 18°，回 high 摘要不变；播完四条全清空；高亮屏占比 0.31%；lint 只有 `STRIP_UNLISTED:wrap`（故意没写进层清单）。
   - `strip-release`：Director 释放后 `ribbonCount()` 4 → 0，四条的几何体与材质、尾迹批的几何体与材质都 dispose，重建后回到 4。
   - `strip-backends`：两后端的几何摘要、列数、draw call、尾迹摘要逐值相同；overdraw 层数相同；亮像素 6866 / 6862（刀光）、282 / 282（尾迹）；高亮屏占比差 < 0.002 个百分点。
-  - `strip-console`：条带检查在自己的页面里跑，console 0 条 error / warning（原因见 §10.5 最后一条）。
+  - `strip-console`：条带检查跑回原页面、原顺序（前面一串检查之后第一次建 `OverdrawMeter`），console 0 条 error / warning（§10.6 第 4 条修掉了根因）。
 - D1 金标不变（`5fc734d3` / 飞行段 `ce1703f7`），另用 44 帧（两后端 × 两档 × 多时刻）逐像素对照改前改后。
 
 ### 10.4 文件
@@ -822,12 +822,20 @@ D2「三连刀光」、D6、D7 要用的条带能力。本步只做引擎能力�
 ### 10.5 没做到的
 
 - **D2 美术**没做（下一步美术代理）；刀光带的颜色、宽度、贴图都是验证用的纯色。
-- **贴图与 UV 滚动**：`map` / `uvRepeat` / `uvScroll` 接上了，公式有单测（`ribbonUV`，着色器同式），但没在浏览器里用贴图验过画面；`premult` 混合、`space: 'local'`、`narrowTo` 非 0.5 也只有代码，没有浏览器检查。
+- **贴图与 UV 滚动**的浏览器检查在 ENG-3-FIX 补上了（§10.6）；`premult` 混合、`space: 'local'`、`narrowTo` 非 0.5 仍只有代码，没有浏览器检查。
 - **尾迹带**：粒子死后 quarks 不再跑行为，收尾那段的宽度与透明度停在死的那一刻；这一步新记的头部点没经过 `TrailShape`（按原值画，差 1 / length）；带子总是朝向相机（quarks 的做法），没有按刀面定向；局部空间（`worldSpace: false`）没测。
 - **overdraw**：几何验证场景的条带互不重叠，读数是 1 层；条带自身折叠重叠的情况没有专门的场景。
 - **闪光读数**：条带不请求闪光，`FlashMeter` 的时间序列没有对条带单独跑；高亮屏占比用 `meters.js analyzeFrame` 读截图。
 - 刀光带每步在 CPU 上重新细分整条带子（最多 (capacity − 1) × 细分段数 + 1 列），没有做 GPU 侧的环形顶点缓冲。
-- **overdraw 诊断的一条 WebGL2 警告（没追到根因）**：`game.html`（画布开抗锯齿）同一页面里先跑完原有的一串引擎检查，再第一次建 `OverdrawMeter` 并量一帧，
-  WebGL2 后端报一条 `GL_INVALID_OPERATION: glBlitFramebuffer: Attempt to read from a missing depth/stencil attachment`（只有尾迹批一个渲染单元时也报；
-  逐步插桩定位在 `G.overdraw` 这一步）。条带检查单独跑、或放在页面最前面都不报；WebGPU 不报；实验室（画布不开抗锯齿）的 overdraw 检查一直不报。
-  现在条带检查放在独立页面（`strip-console` 守它的 console），原页面的 `console-after-behaviour` 不受影响。读数本身两后端一致。
+- overdraw 诊断的那条 WebGL2 警告已查到根因并修掉，见 §10.6 第 4 条。
+
+### 10.6 ENG-3-FIX（2026-12-09）：顿帧、零起手、尾迹预热、WebGL2 读回
+
+2575b25 审查（Gemini、Grok 都判 CONCERNS）提的五条，D2 三连刀光带顿帧会直接撞上。
+
+1. **顿帧时刀光带不写点**（`ribbon.js` `update`）：`dt = 0` 直接返回，不写点、不裁尾、不重建，淡出也停住；顿帧结束后从下一步接着采样，不补插。原来时钟停了但照样 `push` 同一出生时刻的点：一次 6 步的顿帧，第一刀的采样从 6 个涨到 12 个（`strip-hitstop` 红灯读数），挤占缓冲、覆盖更早的刀路、切线退化。Director 的分层时钟里 `dt.core` 在 `setHitStop` 期间照走整步，`dt.sparks` 是 0：刀光带与挥砍时间都要传 `dt.sparks`。`game.html` 的 `test.blade` 改成传 `dt.sparks`，`test.qtrail` 放到 `sparks` 层。
+2. **尾迹带的顿帧与预热**（`director.js` `_simulate`、`_warmShow`）：quarks 的 `TrailParticle.update` 每次 `ps.update` 都记一个点，`dt = 0` 也记、记满就丢最老的，顿帧 6 步后每颗的带子从 12 个点变成 15 个同一位置的点（红灯读数）。现在尾迹系统在这一层 `dt = 0` 时不调 `ps.update`（其他系统照旧）。`dt.ambient` 顿帧时是 × 0.05，不为 0，尾迹照常记点（点会挤得密，这是慢放的样子）。预热：`_warmShow` 发出的那颗尾迹粒子没有记录点，批「没点不画」，预热那几帧尾迹批一次也没画（`drawn = 0`），管线编译不到；现在预热时给它记两个点（第二个挪 1 mm），预热完发射器不可见，批不收这些点，下次出场 restart 时清掉。预热把尾迹批编译出来以后，`leak-director-webgl` 查出 WebGL2 尾迹批的 PBO 贴图没人释放（three 编译着色器时把 storage 缓冲换成 `DataTexture` 挂在 `attribute.pbo` 上，quarks 的批 `dispose` 与扩容换缓冲都不管它），Director 每重建一轮多 1 张贴图（约 0.48 MB）；这是 ENG-3 就有的漏（尾迹播过再释放就漏），预热让它每轮都出现。Director 现在记下这张贴图，扩容换缓冲时释放旧的，`dispose` 时全释放；`strip-release` 加了断言（2575b25 上红：有 1 张、释放 0 张）。
+3. **零时长阶段**（`strip-core.js` `swingSampler`）：`windup = 0` 时采样窗口前多的那一步 t ∈ [−h, 0) 走起手分支，`0 / 0` 出 NaN 并被采样。时长为 0 的阶段跳过：零起手时开挥前停在 `from`；`recover = 0` 时 `overshoot` 不起作用，收住在 `to`（原来挥完下一步跳到 `to + overshoot`，收住那一步的采样多出一段弧）。
+4. **WebGL2 那条 `glBlitFramebuffer` 警告的根因**：`meters.js detectRowOrder`（`OverdrawMeter` / `FlashMeter` 初始化时探测读回行序）原来是「设目标 → 画 → `await` 读回 → 还原目标」。读回要跨 `await`，这段时间游戏主循环照常渲染，那一帧画进了 64×64 的检测目标。WebGL2 上 three r187 的 `copyTextureToBuffer` 把 `READ_FRAMEBUFFER` 绑到读回用的临时帧缓冲并跨 `await` 留着；它的状态缓存认为检测目标已经绑着，不重绑；软粒子的深度拷贝（`copyFramebufferToTexture` 整张拷贝走 `blitFramebuffer`，从 `READ` 读）读到没有深度附件的临时帧缓冲，报错。插桩复现（原页面、原顺序）：报错那一次 `blitFramebuffer` 的 `READ` 正是 `copyTextureToBuffer` 建的帧缓冲，调用栈是游戏主循环的 `render` → 深度节点 `updateBefore`。只在那个顺序出现，是因为前面的检查把 `game.html` 的主渲染换成了不自己设目标的那条路径；后处理管线自己设场景目标时会真重绑，不报错，但那一帧照样画进了检测目标（`readback-depth-blit` 红灯：读回挂着时目标没还原，读回期间主循环跑了 6 帧）。
+   修法：`detectRowOrder` 先还原目标再等读回（`try / finally`）。另外 `SharedViewportDepthNode` 深度拷贝之前调 `director-core.js syncReadFramebuffer`，把 `READ` 对回 three 状态缓存里当前在画的帧缓冲（正常情况下本来相等、什么也不做），挡住别处异步读回挂着时同样的情况。两位审查给的「串行化 overdraw 读回」不对症：撞上的是游戏自己的渲染帧，不是并发的读回；「跳过切回默认帧缓冲时的深度 blit」也不对：报错时画的是检测目标，不是默认帧缓冲。条带检查放回原页面原顺序，`strip-console` 与 `console-after-behaviour` 都是 0 条。three 的颜色视口拷贝（`viewportSharedTexture`）有同样的暴露面，本引擎没有用到。
+5. **测试**：`tests/engine/eng3-fix.test.mjs`（4 项：零起手、零收尾、两个都为 0 时整条带子有限、`syncReadFramebuffer`）；`engine_check.py` 加 `strip-hitstop`、`strip-warmup`、`strip-trail-tier`、`strip-uv`、`readback-depth-blit`。在 2575b25 上：单测 4 项全红；浏览器 `strip-hitstop`、`strip-warmup`、`readback-depth-blit` 两后端都红。`strip-trail-tier`（尾迹降档：颗数 6 / 4 / 2、带长 15 段不变、点数 = 颗数 × 15、亮像素 282 / 139 / 78、中途切档带子照常长）与 `strip-uv`（四条同一几何体：没贴图 / 贴图不滚 / 滚 0.37 / s / 滚整一圈，贴图采样、滚动、整圈回到原样三项）在 2575b25 上本来就绿（行为没坏，原来只是没有浏览器检查）；把 Director 的档位乘子去掉、把着色器的滚动项去掉，两项分别变红（颗数 6 / 6 / 6；滚与不滚像素差 0）。

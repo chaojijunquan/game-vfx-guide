@@ -833,12 +833,32 @@ export async function detectRowOrder( renderer, THREE ) {
 	const rt = new THREE.RenderTarget( 64, 64, { type: THREE.UnsignedByteType, depthBuffer: true } );
 	const prev = renderer.getRenderTarget();
 	renderer.setRenderTarget( rt );
-	renderer.render( scene, cam );
-	const px = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 64, 64 );
-	renderer.setRenderTarget( prev );
-	rt.dispose();
-	geo.dispose();
-	mat.dispose();
+	try {
+
+		renderer.render( scene, cam );
+
+	} finally {
+
+		// 先还原再等读回（ENG-3-FIX 第 4 条）：读回要跨 await，游戏的主循环这期间照常渲染；目标没还原的话那一帧画进这张 64×64 检测目标，
+		// WebGL2 上 three 的状态缓存认为它已绑定、不重绑，而 READ_FRAMEBUFFER 还留在读回用的临时帧缓冲上，
+		// 软粒子的深度拷贝（blitFramebuffer 从 READ 读）就报「Attempt to read from a missing depth/stencil attachment」。
+		renderer.setRenderTarget( prev );
+
+	}
+
+	let px;
+	try {
+
+		px = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 64, 64 );
+
+	} finally {
+
+		rt.dispose();
+		geo.dispose();
+		mat.dispose();
+
+	}
+
 	const firstRowRed = px[ 32 * 4 ] > 200;
 	const lastRowRed = px[ ( 63 * 64 + 32 ) * 4 ] > 200;
 	return firstRowRed && ! lastRowRed ? 'top-first' : lastRowRed && ! firstRowRed ? 'bottom-first' : 'unknown';

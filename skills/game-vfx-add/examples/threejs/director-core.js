@@ -1214,3 +1214,22 @@ export class EffectLog {
 	}
 
 }
+
+/**
+ * WebGL2：把 READ_FRAMEBUFFER 对回 three 状态缓存里当前在画的那张帧缓冲（ENG-3-FIX 第 4 条，软粒子深度拷贝之前调）。
+ * three r187 的异步读回（readRenderTargetPixelsAsync → copyTextureToBuffer）把 READ 绑到临时帧缓冲并跨 await 留着；它的状态缓存把
+ * bindFramebuffer(FRAMEBUFFER) 只记成 DRAW，渲染到缓存里「已绑定」的目标时不重绑，深度拷贝（copyFramebufferToTexture 整张拷贝的
+ * blitFramebuffer 从 READ 读）就会读到没有深度附件的临时帧缓冲。正常情况下 READ 本来就等于当前目标，这里什么也不做。
+ * 返回是否重绑了；不是 WebGL 后端（WebGPU、没有后端）时返回 false。
+ */
+export function syncReadFramebuffer( backend ) {
+
+	if ( ! backend || backend.isWebGLBackend !== true || ! backend.gl || ! backend.state ) return false;
+	const gl = backend.gl, st = backend.state.currentBoundFramebuffers;
+	const fb = st[ gl.FRAMEBUFFER ] ?? null;
+	if ( ( st[ gl.READ_FRAMEBUFFER ] ?? null ) === fb ) return false;
+	gl.bindFramebuffer( gl.READ_FRAMEBUFFER, fb );
+	st[ gl.READ_FRAMEBUFFER ] = fb;
+	return true;
+
+}

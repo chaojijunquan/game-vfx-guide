@@ -386,6 +386,7 @@ function unit( a, name ) {
  *   起手 windup 秒 —— 从 from + 方向 × windupBack 拉回到 from（蓄势，和挥砍反向），inOutQuad；不采样
  *   挥砍 sweep 秒  —— from → to，按 ease（缺省 outCubic：起手快、收刀慢）；采样
  *   收尾 recover 秒 —— to → to + 方向 × overshoot（顺势带过），outQuad；overshoot > 0 且 sampleRecover 时继续采样
+ * 时长为 0 的阶段跳过：windup = 0 时开挥前停在 from，recover = 0 时收住在 to（windupBack / overshoot 不起作用），不出 NaN。
  * 采样窗口前后各多一步（1 / stepHz 秒）：固定步不一定正好落在挥砍起止时刻，多采的这两步让带子从 from 附近起、到 to 收住
  * （起手末段与收尾初段速度为零，多采的点几乎就在 from / to 上）。角度一律是度。
  * 返回 { duration, phaseAt(t), angleAt(t), point(角度, 半径, out), sample(t, inner, outer, outRoot, outTip) → { phase, angle, sampling } }；
@@ -410,14 +411,18 @@ export function swingSampler( { center = [ 0, 0, 0 ], normal = [ 0, 0, 1 ], zero
 	const h = 1 / stepHz;
 	const t1 = windup, t2 = windup + sweep, t3 = windup + sweep + recover;
 	const state = { phase: 'windup', angle: from, sampling: false };
+	// 时长为 0 的阶段直接跳过（ENG-3-FIX 第 3 条）：windup = 0 时开挥前停在 from（windupBack 不起作用）；
+	// recover = 0 时收住在 to（overshoot 要有收尾时长才带得过去，否则挥完那一步会跳 overshoot 度）。任何参数组合都不出 NaN。
+	const over = recover > 0 ? overshoot : 0;
 
 	const phaseAt = ( t ) => ( t < t1 ? 'windup' : t < t2 ? 'sweep' : t < t3 ? 'recover' : 'done' );
 	const angleAt = ( t ) => {
 
-		if ( t < t1 ) return from + dir * windupBack * ( 1 - EASES.inOutQuad( Math.max( 0, t ) / t1 ) );
+		// 零起手（t1 = 0）：开挥之前（采样窗口前多的那一步）停在 from
+		if ( t < t1 ) return t1 > 0 ? from + dir * windupBack * ( 1 - EASES.inOutQuad( Math.max( 0, t ) / t1 ) ) : from;
 		if ( t < t2 ) return from + ( to - from ) * fn( ( t - t1 ) / sweep );
-		if ( t < t3 ) return to + dir * overshoot * EASES.outQuad( ( t - t2 ) / recover );
-		return to + dir * overshoot;
+		if ( t < t3 ) return to + dir * over * EASES.outQuad( ( t - t2 ) / recover ); // t < t3 意味着 recover > 0
+		return to + dir * over;
 
 	};
 
@@ -438,7 +443,7 @@ export function swingSampler( { center = [ 0, 0, 0 ], normal = [ 0, 0, 1 ], zero
 		const inWindow = t >= t1 - h - 1e-9 && t < t2 + h - 1e-9;
 		state.phase = ph;
 		state.angle = ang;
-		state.sampling = inWindow || ( ph === 'recover' && sampleRecover && overshoot > 0 );
+		state.sampling = inWindow || ( ph === 'recover' && sampleRecover && over > 0 );
 		if ( outRoot ) point( ang, inner, outRoot );
 		if ( outTip ) point( ang, outer, outTip );
 		return state;

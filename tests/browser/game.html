@@ -301,7 +301,7 @@ class TestInstanced extends VFXInstance {
 }
 
 // ENG-3：尾迹带（K01 trailSystem）—— 一把 6 颗的火花（锥形 0.5 rad、5 m/s、重力 9.8），每颗拖 0.25 s（15 段）的带子：
-// 宽度沿带长收到 0、透明度收到 0.3；纯绿色。部件名 trail（层清单 parts 认领）
+// 宽度沿带长收到 0、透明度收到 0.3；纯绿色。部件名 trail（层清单 parts 认领）。放在 sparks 层：顿帧时冻结（ENG-3-FIX）
 class TestQTrail extends VFXInstance {
 
 	constructor( d, def ) {
@@ -309,7 +309,7 @@ class TestQTrail extends VFXInstance {
 		super( d, def );
 		this.trail = this.addSystem( trailSystem( { life: 1.1, speed: 5, startSize: 0.14, length: { seconds: 0.25 }, width: [ [ 0, 1 ], [ 1, 0 ] ], alpha: [ [ 0, 1 ], [ 1, 0.3 ] ],
 			shape: new ConeEmitter( { radius: 0, angle: 0.5 } ), material: additiveMaterial( null ), tint: [ 0.25, 1, 0.35, 1 ], force: [ 0, - 1, 0, 9.8 ], burst: true, duration: 3 } ),
-		{ layer: 'core', baseBurst: 6 } );
+		{ layer: 'sparks', baseBurst: 6 } );
 
 	}
 
@@ -335,6 +335,7 @@ class TestQTrail extends VFXInstance {
 // ENG-3：刀光带三连（ribbon.js BladeRibbon + swingSampler）。每一刀：起手 0.12 s、挥砍 0.18 s（outCubic）、收尾 0.1 s，sweep 190°，
 // 相隔 BLADE_GAP 秒；三条带子宽 0.8 / 0.5 / 0.22 m（D2 设计书的三层宽度，这里一刀一层），寿命 0.45 s，宽度随年龄收到 0.25、刀尖一侧高亮。
 // wrap：跟第二刀同一个挥砍、容量只有 6 的带子（寿命 2 s，环形缓冲必然绕回，只留最新 6 个采样）。纯色。
+// 挥砍时间与刀光带都按 dt.sparks 走（顿帧时为 0：刀停住、带子不写点也不淡出；dt.core 顿帧时照走整步，用它带子会继续画，ENG-3-FIX）
 const BLADE_GAP = 0.4;
 const BLADE_SWINGS = [
 	{ center: [ - 2.6, 1.3, 0 ], normal: [ 0, 0, 1 ], zero: [ 1, 0, 0 ], from: 140, to: - 50, radii: [ 0.6, 1.4 ] }, // 斜劈（左上 → 右下）
@@ -367,18 +368,19 @@ class TestBlade extends VFXInstance {
 
 	update( dt ) {
 
-		this.t += dt.core;
+		const h = dt.sparks; // 顿帧时为 0
+		this.t += h;
 		const rib = [ this.hit1, this.hit2, this.hit3 ];
 		for ( let k = 0; k < 3; k ++ ) {
 
 			const [ r0, r1 ] = BLADE_SWINGS[ k ].radii;
 			const st = this.swings[ k ].sample( this.t - k * BLADE_GAP, r0, r1, this._a, this._b );
-			rib[ k ].update( dt.core, st.sampling ? this._a : null, st.sampling ? this._b : null );
+			rib[ k ].update( h, st.sampling ? this._a : null, st.sampling ? this._b : null );
 
 		}
 
 		const st = this.swings[ 1 ].sample( this.t - BLADE_GAP, 0.4, 0.7, this._a, this._b );
-		this.wrap.update( dt.core, st.sampling ? this._a : null, st.sampling ? this._b : null );
+		this.wrap.update( h, st.sampling ? this._a : null, st.sampling ? this._b : null );
 		return this.t < 2.2;
 
 	}
@@ -627,6 +629,8 @@ G.overdraw = async ( groups = null ) => {
 };
 G.VFXInstance = VFXInstance;
 G.TestInstanced = TestInstanced;
+G.TestQTrail = TestQTrail;
+G.TestBlade = TestBlade;
 G.camera = camera;
 G.target = target;
 G.nextFrames = nextFrames;
