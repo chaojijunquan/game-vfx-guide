@@ -14,8 +14,8 @@
       "id": "sword_slash",              # 特效名
       "particles": 180,                 # 同屏粒子峰值（单个特效）
       "emitters": 3,                    # 发射器数
-      "overdraw_layers": 2,             # 透明 overdraw 热点层数：max(覆盖区逐像素 p95, 层数 >=2 的像素的 p95)，rasterized 计数
-                                        #   （层数 >=2 的像素少于覆盖区 1% 或少于 64 个时只取前者；可选 overdraw_hot_area 只作参考，不判）
+      "overdraw_layers": 2,             # 透明 overdraw 热点层数：第 N 高像素的层数，rasterized 计数（320×180 下 N = 64，按目标像素数
+                                        #   等比缩放、至少 16；覆盖像素少于 N 时取覆盖区 p95；可选 overdraw_hot_area 只作参考，不判）
       "draw_calls": 6,                  # 该特效占用的 draw call
       "post_passes": 0,                 # 该特效额外引入的后处理 pass 数
       "texture_kb": 512,                # 该特效贴图显存合计（KB，压缩后）

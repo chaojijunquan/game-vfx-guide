@@ -166,3 +166,22 @@ class OverdrawLayersFixTest(unittest.TestCase):
         self.assertEqual(out["_meta"]["tiers"]["low"]["D1-impact"]["overdraw_layers"], 14)
         self.assertIn("p95", out["_meta"]["overdraw"]["metric"])
         self.assertIn(">= 2", out["_meta"]["overdraw"]["metric"])
+
+
+class OverdrawNthFix2Test(unittest.TestCase):
+    """ENG-2b-FIX2：layers 是第 N 高像素的层数；上一版的 max(覆盖区 p95, >=2 层 p95) 留作 layers_multi 参考，行里写清 N 与来源。"""
+
+    def test_row_carries_nth_and_reference_readings(self):
+        st = _st2(10, 14, 25, (5.0, 3.0, 2.5))
+        st.update({"nth": 144, "nthLayers": 14, "layersFrom": "nth", "layersMulti": 12})
+        fr = {"step": 5, "t": 5 / 60, "groups": {"D1-impact": {"rasterized": st, "surviving": _st2(8, 8, 9, (0, 0, 0))}},
+              "total": {"rasterized": st, "surviving": _st2(8, 8, 9, (0, 0, 0))}}
+        gpu = {"available": True, "backend": "WebGPU", "scale": 0.5, "size": [480, 270], "everySteps": 1, "untilStep": 5, "frames": [fr], "breakdown": {}}
+        out = d1_budget({t: _budget(t) for t in ("high", "med", "low")}, {t: gpu for t in ("high", "med", "low")}, "test")
+        row = out["_meta"]["overdraw"]["tiers"]["high"]["D1-impact"]
+        self.assertEqual(row["layers"], 14)
+        self.assertEqual(row["layers_from"], "nth")
+        self.assertEqual(row["nth_n"], 144)
+        self.assertEqual(row["layers_multi"], 12)
+        self.assertEqual(row["covered_p95"], 10)
+        self.assertIn("第 N 高", out["_meta"]["overdraw"]["metric"])

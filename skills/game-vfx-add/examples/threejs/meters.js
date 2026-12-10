@@ -463,9 +463,13 @@ function median( arr, m ) {
 /**
  * overdraw 诊断模式的常量（设计书 §3.4「overdraw（诊断模式）」行、§5.1 预算表 overdraw 行）：
  *   scale       离屏目标相对画布的边长比例：宽高各 1/2 = 像素数 1/4（「1/4 分辨率」按像素数算，自定）
- *   percentile  预算口径的分位数（最近秩），不取单像素最大值。读数 layers = max(覆盖区逐像素 p95, 层数 >= 2 的像素的 p95)（ENG-2b-FIX，见 overdrawStats）
- *   multi_min_frac / multi_min_pixels  层数 >= 2 的像素少于覆盖区的 1%、或少于 64 个（1/4 分辨率目标上的像素）时，layers 只取覆盖区 p95：
- *               小重叠区的 p95 一两个像素就能跳好几层，不拿它当读数（主会话定，ENG-2b-FIX）
+ *   nth_ref_pixels / nth_ref_n / nth_min  预算口径的层数读数 layers = 第 N 高像素的层数（ENG-2b-FIX2，主会话定）：参考分辨率 320×180
+ *               （1280×720 主画面的 1/4 分辨率离屏目标）下 N = 64，按实际目标像素数等比缩放、取整，至少 16（overdrawNth）。
+ *               理由：任何像素的层数只增不减时第 N 高只增不减，再盖几张大而薄的面片读数都不会降（分位数类读数都会被稀释）；
+ *               N 取 64 个参考像素（约屏幕的 0.11%）：比单像素最大值稳，一两个孤立热点像素顶不上去，又小到能抓住一小块真热点
+ *   percentile  覆盖区 p95 等参考读数的分位数（最近秩）。覆盖像素少于 N 时 layers 退回覆盖区 p95
+ *   multi_min_frac / multi_min_pixels  参考读数 layersMulti = max(覆盖区 p95, 层数 >= 2 的像素的 p95)（ENG-2b-FIX 的口径，FIX2 起不进判定）：
+ *               层数 >= 2 的像素少于覆盖区的 1%、或少于 64 个时只取覆盖区 p95
  *   hot_limits  hotPct 统计的阈值（层数 > k 的像素占整张目标的百分比）：移动 / PC 各档 overdraw 上限的取值 3 / 4 / 5
  *   visible_min surviving 计数的可见阈值 0.02（与 post.js vfxMrtNode 的 vfxMask 同一个数）；比的是什么量按材质的混合方式定（survivingRule）
  *   max_layers  每层写 1/255，8 位通道最多数到 255 层
@@ -476,6 +480,9 @@ export const OVERDRAW_CONSTANTS = Object.freeze( {
 	visible_min: 0.02,
 	max_layers: 255,
 	sample_hz: 15,
+	nth_ref_pixels: 320 * 180,
+	nth_ref_n: 64,
+	nth_min: 16,
 	multi_min_frac: 0.01,
 	multi_min_pixels: 64,
 	hot_limits: Object.freeze( [ 3, 4, 5 ] )
@@ -528,6 +535,14 @@ export function survivingRule( m ) {
 
 const odHist = new Uint32Array( 256 );
 
+/** w×h 离屏目标上的 N：nth_ref_n × 像素数 / nth_ref_pixels，取整，至少 nth_min。 */
+export function overdrawNth( w, h ) {
+
+	const C = OVERDRAW_CONSTANTS;
+	return Math.max( C.nth_min, Math.round( C.nth_ref_n * w * h / C.nth_ref_pixels ) );
+
+}
+
 /** 直方图 hist[lo..255] 里按最近秩取分位数（count = 这一段的像素数）。 */
 function histQuantile( hist, lo, count ) {
 
@@ -549,10 +564,12 @@ function histQuantile( hist, lo, count ) {
  * 一张层数图的统计（sparcoon 的 covered / fragments / max，另加分位数）。
  * px：每像素一个层数（stride 1），或 RGBA8 读回（stride 4，读 R 通道）。层数图与行序无关，不用先翻行。
  * 返回 { w, h, covered, coveredPct（分母整张目标）, fragments, fragmentsPerCovered（分母覆盖像素）, max, p95（覆盖区逐像素 p95）,
- *   multiCovered（层数 >= 2 的像素数）, p95Multi（这些像素的 p95）, layers, layersFrom（'covered' | 'multi'）, hotPct, saturated }。
- * layers 是预算口径的读数（ENG-2b-FIX，主会话定）：max(p95, p95Multi)；层数 >= 2 的像素少于覆盖区的 multi_min_frac 或少于
- * multi_min_pixels 时只取 p95。原因：覆盖区 p95 会被一层大而薄的面片稀释 —— 冲击的扭曲波一层盖住目标的 46%，片元多了 6 万、读数反而
- * 从 13 降到 10；只看叠了两层以上的地方，加一张薄片不会让读数下降。hotPct[k] = 层数 > k 的像素占整张目标的百分比（k 取 hot_limits），
+ *   nth（这张目标的 N）, nthLayers（第 N 高像素的层数；覆盖像素不到 N 时为 0）, layers, layersFrom（'nth' | 'covered'）,
+ *   multiCovered（层数 >= 2 的像素数）, p95Multi（这些像素的 p95）, layersMulti, layersMultiFrom（'multi' | 'covered'）, hotPct, saturated }。
+ * layers 是预算口径的读数（ENG-2b-FIX2，主会话定）：第 N 高像素的层数（N 见 overdrawNth）；覆盖像素少于 N 时退回覆盖区 p95。
+ * 口径修订经过：最早取覆盖区 p95，冲击的扭曲波一层盖住目标的 46%，片元多了 6 万、读数从 13 降到 10（ENG-2b）；改成
+ * layersMulti = max(p95, p95Multi) 后，大面片盖在原有 1 层的地方又多出一批 2 层像素，把 >= 2 层的子集也稀释了一层（冲击 15 读成 14，
+ * ENG-2b-FIX）；第 N 高不随加层下降。layersMulti、p95 留作参考。hotPct[k] = 层数 > k 的像素占整张目标的百分比（k 取 hot_limits），
  * 参考读数，不进判定。全空时各项都是 0（真读数，不是 N/A）。
  */
 export function overdrawStats( px, w, h, { stride = 1, channel = 0 } = {} ) {
@@ -576,7 +593,27 @@ export function overdrawStats( px, w, h, { stride = 1, channel = 0 } = {} ) {
 	const multiCovered = covered - odHist[ 1 ];
 	const p95Multi = histQuantile( odHist, 2, multiCovered );
 	const multiOk = multiCovered >= OVERDRAW_CONSTANTS.multi_min_pixels && multiCovered >= OVERDRAW_CONSTANTS.multi_min_frac * covered - 1e-9;
-	const layers = multiOk ? Math.max( p95, p95Multi ) : p95;
+	const layersMulti = multiOk ? Math.max( p95, p95Multi ) : p95;
+	const nth = overdrawNth( w, h );
+	let nthLayers = 0;
+	if ( covered >= nth ) {
+
+		let acc = 0;
+		for ( let v = 255; v >= 1; v -- ) {
+
+			acc += odHist[ v ];
+			if ( acc >= nth ) {
+
+				nthLayers = v;
+				break;
+
+			}
+
+		}
+
+	}
+
+	const layers = covered >= nth ? nthLayers : p95;
 	const hotPct = {};
 	for ( const k of OVERDRAW_CONSTANTS.hot_limits ) {
 
@@ -588,8 +625,9 @@ export function overdrawStats( px, w, h, { stride = 1, channel = 0 } = {} ) {
 
 	return {
 		w, h, covered, coveredPct: n ? covered / n * 100 : 0, fragments,
-		fragmentsPerCovered: covered ? fragments / covered : 0, max, p95, multiCovered, p95Multi, layers,
-		layersFrom: multiOk && p95Multi > p95 ? 'multi' : 'covered', hotPct, saturated: max >= OVERDRAW_CONSTANTS.max_layers
+		fragmentsPerCovered: covered ? fragments / covered : 0, max, p95, nth, nthLayers, layers, layersFrom: covered >= nth ? 'nth' : 'covered',
+		multiCovered, p95Multi, layersMulti, layersMultiFrom: multiOk && p95Multi > p95 ? 'multi' : 'covered', hotPct,
+		saturated: max >= OVERDRAW_CONSTANTS.max_layers
 	};
 
 }
