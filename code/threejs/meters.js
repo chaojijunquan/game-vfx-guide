@@ -463,7 +463,10 @@ function median( arr, m ) {
 /**
  * overdraw 诊断模式的常量（设计书 §3.4「overdraw（诊断模式）」行、§5.1 预算表 overdraw 行）：
  *   scale       离屏目标相对画布的边长比例：宽高各 1/2 = 像素数 1/4（「1/4 分辨率」按像素数算，自定）
- *   percentile  预算口径：特效覆盖区域内逐像素层数的 p95（最近秩），不取单像素最大值
+ *   percentile  预算口径的分位数（最近秩），不取单像素最大值。读数 layers = max(覆盖区逐像素 p95, 层数 >= 2 的像素的 p95)（ENG-2b-FIX，见 overdrawStats）
+ *   multi_min_frac / multi_min_pixels  层数 >= 2 的像素少于覆盖区的 1%、或少于 64 个（1/4 分辨率目标上的像素）时，layers 只取覆盖区 p95：
+ *               小重叠区的 p95 一两个像素就能跳好几层，不拿它当读数（主会话定，ENG-2b-FIX）
+ *   hot_limits  hotPct 统计的阈值（层数 > k 的像素占整张目标的百分比）：移动 / PC 各档 overdraw 上限的取值 3 / 4 / 5
  *   visible_min surviving 计数的可见阈值 0.02（与 post.js vfxMrtNode 的 vfxMask 同一个数）；比的是什么量按材质的混合方式定（survivingRule）
  *   max_layers  每层写 1/255，8 位通道最多数到 255 层
  */
@@ -472,7 +475,10 @@ export const OVERDRAW_CONSTANTS = Object.freeze( {
 	percentile: 0.95,
 	visible_min: 0.02,
 	max_layers: 255,
-	sample_hz: 15
+	sample_hz: 15,
+	multi_min_frac: 0.01,
+	multi_min_pixels: 64,
+	hot_limits: Object.freeze( [ 3, 4, 5 ] )
 } );
 
 /**
@@ -522,11 +528,32 @@ export function survivingRule( m ) {
 
 const odHist = new Uint32Array( 256 );
 
+/** 直方图 hist[lo..255] 里按最近秩取分位数（count = 这一段的像素数）。 */
+function histQuantile( hist, lo, count ) {
+
+	if ( ! count ) return 0;
+	const need = Math.ceil( OVERDRAW_CONSTANTS.percentile * count - 1e-9 );
+	let acc = 0;
+	for ( let v = lo; v < 256; v ++ ) {
+
+		acc += hist[ v ];
+		if ( acc >= need ) return v;
+
+	}
+
+	return 255;
+
+}
+
 /**
- * 一张层数图的统计（sparcoon 的 covered / fragments / max，另加覆盖区 p95）。
+ * 一张层数图的统计（sparcoon 的 covered / fragments / max，另加分位数）。
  * px：每像素一个层数（stride 1），或 RGBA8 读回（stride 4，读 R 通道）。层数图与行序无关，不用先翻行。
- * 返回 { w, h, covered, coveredPct（分母整张目标）, fragments, fragmentsPerCovered（分母覆盖像素）, max, p95, saturated }；
- * 全空时各项都是 0（真读数，不是 N/A）。
+ * 返回 { w, h, covered, coveredPct（分母整张目标）, fragments, fragmentsPerCovered（分母覆盖像素）, max, p95（覆盖区逐像素 p95）,
+ *   multiCovered（层数 >= 2 的像素数）, p95Multi（这些像素的 p95）, layers, layersFrom（'covered' | 'multi'）, hotPct, saturated }。
+ * layers 是预算口径的读数（ENG-2b-FIX，主会话定）：max(p95, p95Multi)；层数 >= 2 的像素少于覆盖区的 multi_min_frac 或少于
+ * multi_min_pixels 时只取 p95。原因：覆盖区 p95 会被一层大而薄的面片稀释 —— 冲击的扭曲波一层盖住目标的 46%，片元多了 6 万、读数反而
+ * 从 13 降到 10；只看叠了两层以上的地方，加一张薄片不会让读数下降。hotPct[k] = 层数 > k 的像素占整张目标的百分比（k 取 hot_limits），
+ * 参考读数，不进判定。全空时各项都是 0（真读数，不是 N/A）。
  */
 export function overdrawStats( px, w, h, { stride = 1, channel = 0 } = {} ) {
 
@@ -545,28 +572,24 @@ export function overdrawStats( px, w, h, { stride = 1, channel = 0 } = {} ) {
 
 	}
 
-	let p95 = 0;
-	if ( covered ) {
+	const p95 = histQuantile( odHist, 1, covered );
+	const multiCovered = covered - odHist[ 1 ];
+	const p95Multi = histQuantile( odHist, 2, multiCovered );
+	const multiOk = multiCovered >= OVERDRAW_CONSTANTS.multi_min_pixels && multiCovered >= OVERDRAW_CONSTANTS.multi_min_frac * covered - 1e-9;
+	const layers = multiOk ? Math.max( p95, p95Multi ) : p95;
+	const hotPct = {};
+	for ( const k of OVERDRAW_CONSTANTS.hot_limits ) {
 
-		const need = Math.ceil( OVERDRAW_CONSTANTS.percentile * covered - 1e-9 );
-		let acc = 0;
-		for ( let v = 1; v < 256; v ++ ) {
-
-			acc += odHist[ v ];
-			if ( acc >= need ) {
-
-				p95 = v;
-				break;
-
-			}
-
-		}
+		let c = 0;
+		for ( let v = k + 1; v < 256; v ++ ) c += odHist[ v ];
+		hotPct[ k ] = n ? c / n * 100 : 0;
 
 	}
 
 	return {
 		w, h, covered, coveredPct: n ? covered / n * 100 : 0, fragments,
-		fragmentsPerCovered: covered ? fragments / covered : 0, max, p95, saturated: max >= OVERDRAW_CONSTANTS.max_layers
+		fragmentsPerCovered: covered ? fragments / covered : 0, max, p95, multiCovered, p95Multi, layers,
+		layersFrom: multiOk && p95Multi > p95 ? 'multi' : 'covered', hotPct, saturated: max >= OVERDRAW_CONSTANTS.max_layers
 	};
 
 }

@@ -202,7 +202,8 @@ export function smokeWispSystem( { life = [ 0.26, 0.55 ], width = [ 0.06, 0.2 ],
 		force: [ 0, 1, 0, rise ],
 		damp,
 		turbulence: turbulence || undefined,
-		// 出生那一帧不画：按距离补发的粒子由 Director 补跑行为、那一帧颜色写 0（ENG-2b）；原来的 wispBornNode 绕法去掉了
+		// 按距离补发的粒子出生那一帧由 Director 按倒推的实际年龄补跑行为（ENG-2b-FIX）：颜色是 WISP_STOPS 在那个年龄的暗红，不再是 startColor 的灰白，
+		// 所以不用再挡（原来的 wispBornNode 去掉了）。没把 WISP_STOPS 起点的 rgb 改成 0：那样头 8% 寿命整段变暗，D1 金标跟着变
 		shade: { erode: { from: - 0.35, to: 0.92, soft: 0.14, scale: 2.2 } },
 		soft,
 		softFar: 0.6

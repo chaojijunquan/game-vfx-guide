@@ -257,7 +257,7 @@ this.puff = this.addSystem( burstSystem( { life: 1.2, startSize: 0.6, material: 
 		node: ( { seed, rgb, a } ) => ( { rgb: rgb.mul( seed.mul( 0.4 ).add( 0.8 ) ), a } ) } } ), { layer: 'core', baseBurst: 8 } );
 ```
 
-**按移动距离发射（E2）**：每 0.15 m 一颗，快慢都不断档；只支持世界空间系统；瞬移后 `this.breakTrail(entry)`。路程按小数累积（不满一个间距留到下一步，慢速时档位比例照实）；要旧口径（每步 `ceil(位移 / 间距)`、在动就至少 1 颗）写 `spacingMode: 'perStep'`。补发的粒子出生那一帧按 0 岁补跑行为、那一帧不画，配方不用自己挡（ENG-2b）。
+**按移动距离发射（E2）**：每 0.15 m 一颗，快慢都不断档；只支持世界空间系统；瞬移后 `this.breakTrail(entry)`。路程按小数累积（不满一个间距留到下一步，慢速时档位比例照实）；要旧口径（每步 `ceil(位移 / 间距)`、在动就至少 1 颗）写 `spacingMode: 'perStep'`。补发的粒子出生那一帧按倒推的实际年龄补跑行为（颜色、尺寸曲线、shade 的寿命），和下一步接得上；要出生那一帧透明，写在自己的颜色曲线起点里（ENG-2b-FIX）。
 
 ```js
 this.trail = this.addSystem( rateSystem( { life: 0.5, startSize: 0.1, material: additiveMaterial( null ) } ), { layer: 'core', spacing: 0.15 } );
@@ -586,7 +586,7 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 | 2 | 实时压暗审计：Δt = 0 的相邻帧不算样本（但期间压暗变了照样记违规）；每个阶段按墙钟采满 600 ms（`PHASE_MIN_MS`，不管调用处写多少），断言里核对最短阶段 | `tests/browser/engine_check.py`、`test_engine_check.py` |
 | 3 | 宿主帧号：`beforeRender( { frameKey } )` / `setFrameKey( key )`，换号才推进压暗；没传时用 `document.timeline.currentTime`，同一个值 100 ms 没变（后台、没有 rAF）就按墙钟推进；传了 `clock` 时按时钟。`FrameGate` | `director-core.js`、`director.js` |
 | 4 | `markCanvasRender` 只标回调里最外层、当前目标为空的那次 `render`：回调里先画的离屏副视图、画布那次里面嵌套的离屏渲染都不算画布（不拷深度） | `director-core.js`；`game.html` 加 `setExtraView('nested')` |
-| 5 | 按距离发射累积小数路程（`distanceSpawnPlan`），慢速时档位比例照实；旧口径留作 `spacingMode: 'perStep'`（C02 拖尾用它保住画面）。补发的粒子出生那一帧按 0 岁补跑行为、那一帧颜色写 0（不画），C12 的 `wispBornNode` 去掉。K01 的 `VelocityDamp` 改成按传进来的 delta 算（补跑时 delta = 0，不能顺手阻尼一次） | `director.js`、`K01-quarks.js`、`C02`、`C12` |
+| 5 | 按距离发射累积小数路程（`distanceSpawnPlan`），慢速时档位比例照实；旧口径留作 `spacingMode: 'perStep'`（C02 拖尾用它保住画面）。补发的粒子出生那一帧按 0 岁补跑行为、那一帧颜色写 0（不画），C12 的 `wispBornNode` 去掉（**ENG-2b-FIX 改了**：按实际年龄补跑、不清颜色，见 §8.12）。K01 的 `VelocityDamp` 改成按传进来的 delta 算（补跑时 delta = 0，不能顺手阻尼一次） | `director.js`、`K01-quarks.js`、`C02`、`C12` |
 | 6 | `addInstanced( geometry, material, maxCount, weight )`：实例化网格，一次绘制；`count = 0` 时不画、不算 draw call，回收时释放实例缓冲。现有配方没换 | `director.js`；`game.html` `test.instanced` |
 | 7 | `onFloor: { bounce, friction }`：落地放回地面、竖直速度反向乘反弹系数（0–1）、水平乘 `friction`，事件只在第一次落地发；只支持世界空间、不能和 `kill` 一起用。扑尘速度跟着扑尘发射器相对实例的缩放（`scaleSpeed`，缺省 true；C01 碎块写 false 保住画面） | `director.js`；`game.html` `test.bounce` |
 | 8 | K01 拉伸面片改用 `streak: { seconds }`（长 ≈ 速度 × 秒数，按平均起始宽度换算）或 `{ perSpeed, aspect }`（长 = 宽 × (速度 × perSpeed + aspect)）；缺省 0.03 s（10 m/s 拖 0.3 m）。传旧名 `speedFactor` / `lengthFactor` 抛错。C01 / C02 / C12 换成新写法，换算出来的数和原来逐位相同 | `streak.js`（新）、`K01-quarks.js`、`C01` / `C02` / `C12` |
@@ -611,3 +611,30 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 - 宿主帧号：`fx.beforeRender( { frameKey: frameNo } )`。
 
 验证：`tests/engine/eng2b.test.mjs`（第 1、3、4、5、8、9、11、12、14 条的纯函数部分）、`tests/browser/test_engine_check.py`（第 2 条）、`test_lab_check.py`（第 11、13 条）先红后绿；浏览器侧 `engine_check.py` 新增 `scene-dim-framekey`、`trail-carry`、`instanced-mesh`、`floor-bounce`、`k01-streak`、`ambient-light`，`scene-dim-bind`、`main-canvas` 加了第 1、4 条的断言。
+
+### 8.12 ENG-2b-FIX（2026-12-09）：审查 P1 返修
+
+**1. 补发粒子的出生那一帧**（`director.js` `bornBehaviors`）：ENG-2b 按 0 岁补跑行为再把颜色写 0，审查指出两处错：没有颜色曲线的 `spacing` 系统颜色一直是 0（永远看不见），shade 的寿命也不对。改成按补发时倒推的实际年龄（`pt.age = (1 − f) × dt`）补跑行为、不清颜色：颜色曲线、尺寸曲线、shade 的寿命都是这个年龄的值；delta = 0（力、阻尼、湍流这一帧不积分，位置已按初速倒推）。下一步接得上：quarks 先跑行为再 `age += dt`，所以下一步颜色曲线按这一步开头的年龄，shade 按新年龄（`trail-carry` 断言了这两样）。
+
+- C12 没改 `WISP_STOPS`：烟丝出生那一帧现在画的是颜色曲线在那个年龄的暗红（rgb 0.2、alpha 接近 0），不是 startColor 的灰白，不用再挡。试过把起点 rgb 改成 0：头 8% 寿命整段变暗，D1 44 帧里 16 帧变了，金标也变了（`29bc800a`），没采用。
+- D1：金标仍是 **5e5b5b21 / 1.1719%**。44 帧对照里只有 high 档 t = 0.9 两帧（两种后端）变了：火球后面多了一条刚出生的暗红烟丝（169 个像素，最大差 46/255）。其余 42 帧逐像素不变。
+
+**2. overdraw 口径修订（原因：大面片稀释）**。ENG-2b 打开扰动通道后，冲击的扭曲波一层盖住离屏目标的 46%，覆盖区 p95 从 13 掉到 10（§8.11）。主会话定的新口径（`meters.js overdrawStats`、设计书 §3.4 / §5.1 同步改）：
+
+- `layers = max(覆盖区逐像素 p95, 层数 ≥ 2 的像素的 p95)`；层数 ≥ 2 的像素少于覆盖区的 1%、或少于 64 个（1/4 分辨率目标上的像素）时只取前者 —— 小重叠区的 p95 一两个像素就能跳好几层。阈值是 `OVERDRAW_CONSTANTS.multi_min_frac` / `multi_min_pixels`。
+- `overdraw_hot_area` = 层数超过本档 PC 上限（high 5 / med 4 / low 3，取自 `vfx_budget_check.py`）的像素占屏比，整段取最大，参考读数，不进判定。
+- 扭曲波等扰动网格照常计入片元数与覆盖率，不排除。峰值帧、HUD、逐单元拆分（`layersWithout`）都改用 `layers`。
+
+重导 `demo/engine/demos/d1.budget.json` 后的读数（`overdraw_layers` / 覆盖区 p95 / `overdraw_hot_area`）：
+
+| 档 | 火球 | 冲击 |
+|---|---|---|
+| high | **9** / 6 / 0.33% | **14** / 7 / 7.12% |
+| med | **9** / 7 / 0.44% | **12** / 7 / 7.24% |
+| low | **9** / 6 / 0.69% | **12** / 10 / 6.82% |
+
+`vfx_budget_check.py`：FAIL（P0 × 2，火球 9、冲击 14 > 5），如实。火球比 ENG-2a 的 7 高：叠了两层以上的那一块（峰值帧逐单元拆分里光团尾 `fireball.orbs` 的 hotMean 8.4）比整个覆盖区热得多，原来被覆盖区里只有 1 层的部分稀释了。
+
+**还剩的一点稀释**（如实记，口径没再改）：层数 ≥ 2 的子集也会被大面片稀释 —— 大面片盖在原来 1 层的地方，就多出一批 2 层像素进了这个子集。冲击 high 峰值帧（第 71 步）去掉扭曲波是 15 层、带着是 14 层（逐单元拆分的 `layersWithout`）。要严格「加一层只增不减」得换成按固定像素数取第 N 高的层数（加层不会让任何像素变少，第 N 高只增不减），留给主会话定。
+
+**P2**：预热时实例化网格临时 `count = 1`、预热完还原（`instanced-warmup`）；`game.html` 加 `setExtraView('inner')`，在画布那次 `render` 里面（场景 `onBeforeRender`）真嵌套画同相机离屏副视图，`main-canvas` 断言它 20 帧不拷深度、画布那次照拷；`lab_check.py` 加 `2-distortion-<档>`（high / med 开扰动通道且扭曲波网格在会画的单元里，low 都没有）；出生帧的旧断言改成新语义（年龄、尺寸、颜色、shade 寿命按倒推年龄，没有颜色曲线的系统出生是 startColor）。

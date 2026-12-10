@@ -421,7 +421,7 @@ export class VFXInstance {
 	 *   按在路径上的先后倒推年龄（越早经过的点越老），随机数走实例流；不动不发。高速时也不留缝（30 m/s、spacing 0.15 → 最大缝 <= 0.1575）。
 	 *   档位与全局上限：间距 ÷ 发射乘子（low 档间距放大到 1 / 0.3 倍）。和 baseRate 可同用（各发各的）。只支持 worldSpace 系统。
 	 *   路程累积小数（ENG-2b）：走过的路每攒够一个间距出生一颗，相邻两颗正好隔一个间距（跨步也一样），慢速时不会每步至少 1 颗，
-	 *   档位比例照实；补发的粒子出生那一帧按 0 岁补跑一次行为（尺寸曲线、shade 的寿命……），那一帧不画（颜色写 0），下一步起颜色曲线接管。
+	 *   档位比例照实；补发的粒子出生那一帧按倒推的实际年龄补跑一次行为（颜色、尺寸曲线、shade 的寿命……），和下一步接得上。
 	 * spacingMode：'carry'（缺省，上面的累积口径）| 'perStep'（旧口径：每步 ceil(位移 / 间距) 颗、最后一颗落在本步终点，只要在动每步至少 1 颗；
 	 *   只为保住已定稿画面的配方用）。
 	 * bursts：不等距爆点表 [[t, count], …]（E6）：fire(entry) 后从 0 计时，每到一个 t 在发射器处放 count × 发射乘子颗。
@@ -700,7 +700,18 @@ export class VFXInstance {
 
 		}
 
-		for ( const m of this.meshes ) m.visible = false;
+		for ( const m of this.meshes ) {
+
+			m.visible = false;
+			if ( m.userData.vfxWarmCount !== undefined ) {
+
+				m.count = m.userData.vfxWarmCount;
+				delete m.userData.vfxWarmCount;
+
+			}
+
+		}
+
 		this.onHide();
 
 	}
@@ -746,7 +757,19 @@ export class VFXInstance {
 
 		}
 
-		for ( const m of this.meshes ) m.visible = true;
+		for ( const m of this.meshes ) {
+
+			m.visible = true;
+			// 实例化网格 count = 0 时不画、管线不会编译（ENG-2b-FIX 第 3 条）：预热时临时画 1 份，_hide 里还原
+			if ( m.isInstancedMesh && m.count === 0 ) {
+
+				m.userData.vfxWarmCount = 0;
+				m.count = 1;
+
+			}
+
+		}
+
 		for ( const m of this.distortions ) m.userData.vfxWant = true; // 有扰动通道时一起编译（beforeRender 决定画不画）
 		this.onWarm();
 
@@ -2317,19 +2340,15 @@ function drawnOf( m ) {
 }
 
 /**
- * 补发的粒子（按距离发射，在 ps.update 之后放进去）出生那一帧：
- *   1. 补跑一次行为 —— 按 0 岁算（和 quarks 在 update 里自己发出的粒子一样，出生那一帧的尺寸 / shade 寿命 / 速度倍率都是 0 岁的值），
- *      delta = 0（力、阻尼、湍流、自转不走）。原来没跑，状态停在 startColor / startSize（p2-notes §8.9 第 14 条）；
- *   2. 那一帧不画（颜色写 0）：补跑后颜色是颜色曲线 0 岁的值，曲线起点 alpha 0，但预乘材质 alpha 为 0 时 rgb 照样是加法的光，
- *      照样是一串碎屑。下一步 ps.update 起颜色曲线接管。原来 C12 烟丝在着色里用 wispBornNode 挡，现在引擎统一做。
+ * 补发的粒子（按距离发射，在 ps.update 之后放进去）出生那一帧补跑一次行为：按补发时倒推的实际年龄（pt.age = (1 − f) × dt，
+ * 调用前已写好）算 —— 颜色曲线、尺寸曲线、shade 的寿命都是这个年龄的值，和下一步 ps.update 接得上；delta = 0（力、阻尼、湍流、
+ * 自转这一帧不再积分：位置已按初速倒推前移）。原来没跑，状态停在 startColor / startSize（p2-notes §8.9 第 14 条）。
+ * ENG-2b 曾按 0 岁跑并把颜色写 0，审查指出没有颜色曲线的系统会一直看不见、shade 的年龄失真（ENG-2b-FIX 改回按实际年龄、不清颜色）。
+ * 配方要出生那一帧透明，写在自己的颜色曲线里（起点的 rgb 与 alpha 都给 0）。
  */
 function bornBehaviors( ps, pt ) {
 
-	const age = pt.age;
-	pt.age = 0;
 	for ( let j = 0; j < ps.behaviors.length; j ++ ) ps.behaviors[ j ].update( pt, 0 );
-	pt.age = age;
-	pt.color.set( 0, 0, 0, 0 );
 
 }
 

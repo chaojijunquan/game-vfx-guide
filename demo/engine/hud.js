@@ -1,6 +1,6 @@
 // hud.js —— 实验室读数面板（DOM 叠层，不进画面读回）
 // 读不到的值一律显示「N/A（原因）」，不显示 0。高亮屏占比 > 8% 变黄、> 10% 变红；闪光 > 3 次/秒变红；全屏闪警报红色。
-// overdraw 两行（?meter=overdraw 或 __lab.overdraw.setLive(true) 时有数）：覆盖区 p95 > 3 层（移动上限）变黄、> 5 层（PC 上限）变红；
+// overdraw 两行（?meter=overdraw 或 __lab.overdraw.setLive(true) 时有数）：层数读数（meters.js overdrawStats 的 layers）> 3 层（移动上限）变黄、> 5 层（PC 上限）变红；
 // 读数封顶 255 层标「饱和」、变红。
 import { LAB_CONSTANTS, PROBE_CONSTANTS } from '../../code/threejs/meters.js';
 
@@ -126,10 +126,12 @@ export function overdrawHudLine( o, mode ) {
 	const r = o.readings && o.readings.total ? o.readings.total[ mode ] : null;
 	if ( ! r ) return { text: 'N/A（等待首个样本）', level: 'na' };
 	const pk = ( o.peaks && o.peaks[ mode ] ) || { p95: 0 };
-	const top = Math.max( r.p95, pk.p95 );
+	// 层数读数 = layers（max(覆盖区 p95, ≥2 层像素的 p95)，ENG-2b-FIX）；旧读数没有 layers 时退回 p95
+	const lay = ( x ) => ( x.layers ?? x.p95 ?? 0 );
+	const top = Math.max( lay( r ), lay( pk ) );
 	const sat = !! ( r.saturated || pk.saturated || pk.saturatedSeen );
 	const level = sat || top > 5 ? 'bad' : top > 3 ? 'warn' : 'ok';
-	const text = `p95 ${r.p95} 层 · 平均 ${r.fragmentsPerCovered.toFixed( 2 )} · 最大 ${r.max} · 覆盖 ${r.coveredPct.toFixed( 2 )}%（峰值 p95 ${pk.p95}）`
+	const text = `${lay( r )} 层（覆盖区 p95 ${r.p95}） · 平均 ${r.fragmentsPerCovered.toFixed( 2 )} · 最大 ${r.max} · 覆盖 ${r.coveredPct.toFixed( 2 )}%（峰值 ${lay( pk )} 层）`
 		+ ( sat ? ' · 饱和：有像素 ≥ 255 层（8 位封顶，实际更多）' : '' );
 	return { text, level };
 

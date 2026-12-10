@@ -14,6 +14,7 @@
   运行中：G.setPost(mode) 切接法（先 a 后 b 的 bloom 复现）；G.setExtraView(true | 'same' | 'samesize' | 'half') 每帧在主视图之前先渲一次：
   true = 另一台相机渲 256×256（小地图）；'same' = 主相机渲 256×256；'samesize' = 主相机渲到和画布同尺寸的副目标；'half' = 主相机渲 400×225（半分辨率主视图）；
   'nested' = 同 samesize，但画在宿主钩子 markCanvasRender 的回调里、主画布之前（G.setCanvasHook(true) 时）；
+  'inner' = 同 samesize，但画在画布那次 render 里面（场景 onBeforeRender，真嵌套）；
   G.setBackdrop(true) 在扰动面片后面放一块按屏幕 x 编码颜色的背板（量扰动位移用）
   tests/browser/engine_check.py 通过 window.__g 驱动它；页面不弹任何对话框。
 -->
@@ -185,16 +186,19 @@ class TestEmit extends VFXInstance {
 
 }
 
-// ENG-2b 第 5 条：按距离发射 —— 累积口径（缺省）与旧口径（perStep）各一个，0.5 m/s 慢速移动、间距 0.1；尺寸曲线从 0.5 倍起
+// ENG-2b 第 5 条：按距离发射 —— 累积口径（缺省）与旧口径（perStep）各一个，慢速移动、间距 0.1；尺寸曲线从 0.5 倍起、alpha 曲线从 0.5 起。
+// ENG-2b-FIX：另有一个没有颜色 / 尺寸曲线的（plain，出生就该看得见）和一个带 shade 的（shaded，uvTile 里的寿命按倒推的年龄）
 class TestTrail extends VFXInstance {
 
 	constructor( d, def ) {
 
 		super( d, def );
-		const mk = () => rateSystem( { life: 9, speed: 0, radius: 0, startSize: 0.05, material: additiveMaterial( null ),
-			size: curveKeys( [ [ 0, 0.5 ], [ 1, 1 ] ] ), color: gradient( [ [ 0, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ) } );
+		const mk = ( o = {} ) => rateSystem( Object.assign( { life: 9, speed: 0, radius: 0, startSize: 0.05, material: additiveMaterial( null ),
+			size: curveKeys( [ [ 0, 0.5 ], [ 1, 1 ] ] ), color: gradient( [ [ 0, 1, 1, 1, 0.5 ], [ 1, 1, 1, 1, 1 ] ] ) }, o ) );
 		this.carry = this.addSystem( mk(), { layer: 'core', spacing: 0.1 } );
 		this.step = this.addSystem( mk(), { layer: 'core', spacing: 0.1, spacingMode: 'perStep' } );
+		this.plain = this.addSystem( mk( { size: undefined, color: undefined } ), { layer: 'core', spacing: 0.1 } );
+		this.shaded = this.addSystem( mk( { shade: { hdr: [ [ 0, 1 ], [ 1, 1 ] ] } } ), { layer: 'core', spacing: 0.1 } );
 
 	}
 
@@ -208,7 +212,7 @@ class TestTrail extends VFXInstance {
 
 	_move() {
 
-		for ( const e of [ this.carry, this.step ] ) e.ps.emitter.position.set( - 2 + this.speed * this.t, 1.5, 0 );
+		for ( const e of [ this.carry, this.step, this.plain, this.shaded ] ) e.ps.emitter.position.set( - 2 + this.speed * this.t, 1.5, 0 );
 
 	}
 
@@ -353,7 +357,16 @@ function makePipe() {
 	return { render: () => ( canvasHook ? markCanvasRender( renderer, () => {
 
 		if ( extraView === 'nested' ) renderExtra();
-		renderer.render( scene, camera );
+		canvasPass = true;
+		try {
+
+			renderer.render( scene, camera );
+
+		} finally {
+
+			canvasPass = false;
+
+		}
 
 	} ) : renderer.render( scene, camera ) ), dispose() {} };
 
@@ -417,10 +430,31 @@ const halfRT = new THREE.RenderTarget( 400, 225, { samples: 0 } ); // 半分辨�
 const miniCam = new THREE.PerspectiveCamera( 60, 1, 0.1, 200 );
 miniCam.position.set( 0, 18, 0.01 );
 miniCam.lookAt( 0, 0, 0 );
+// G.setExtraView('inner')：真嵌套 —— 画布那次 render 里（场景的 onBeforeRender）再用主相机画一次同尺寸离屏副视图（反射 / 传送门那种），
+// 只在画布那次触发（canvasPass：钩子回调里直接画画布的那次 render；嵌套那次不再触发）。ENG-2b-FIX 第 4 条：这次离屏不算画布、不拷深度
+let innerBusy = false, canvasPass = false;
+G.innerRenders = 0;
+scene.onBeforeRender = () => {
+
+	if ( extraView !== 'inner' || innerBusy || ! canvasPass ) return;
+	innerBusy = true;
+	try {
+
+		renderExtra();
+		G.innerRenders ++;
+
+	} finally {
+
+		innerBusy = false;
+
+	}
+
+};
+
 function renderExtra() {
 
 	const prev = renderer.getRenderTarget();
-	renderer.setRenderTarget( extraView === 'samesize' || extraView === 'nested' ? sideRT : extraView === 'half' ? halfRT : extraRT );
+	renderer.setRenderTarget( extraView === 'samesize' || extraView === 'nested' || extraView === 'inner' ? sideRT : extraView === 'half' ? halfRT : extraRT );
 	renderer.render( scene, extraView === true ? miniCam : camera );
 	renderer.setRenderTarget( prev );
 
@@ -437,7 +471,7 @@ renderer.setAnimationLoop( () => {
 		// 预热期间（live = false）照样走游戏选定的管线渲染，只是不推进特效
 		if ( live && ! paused ) director.tick( dt );
 		director.beforeRender();
-		if ( extraView && extraView !== 'nested' ) renderExtra();
+		if ( extraView && extraView !== 'nested' && extraView !== 'inner' ) renderExtra();
 		pipe.render();
 
 	} else renderer.render( scene, camera );
@@ -461,6 +495,7 @@ G.renderer = renderer;
 G.scene = scene;
 G.K01 = { rateSystem, additiveMaterial, RenderMode };
 G.VFXInstance = VFXInstance;
+G.TestInstanced = TestInstanced;
 G.camera = camera;
 G.target = target;
 G.nextFrames = nextFrames;
@@ -501,10 +536,10 @@ G.setPost = ( mode ) => {
 
 G.setExtraView = ( on ) => {
 
-	extraView = [ 'same', 'samesize', 'half', 'nested' ].includes( on ) ? on : !! on;
+	extraView = [ 'same', 'samesize', 'half', 'nested', 'inner' ].includes( on ) ? on : !! on;
 	// 半分辨率主视图和场景 pass 用同样的采样数（主视图本来就该一致；软粒子的深度绑定按主视图的采样数编译）
 	if ( on === 'half' && halfRT.samples !== renderer.samples ) halfRT.samples = renderer.samples;
-	if ( ( on === 'samesize' || on === 'nested' ) && sideRT.samples !== renderer.samples ) sideRT.samples = renderer.samples; // 同尺寸副视图也同采样数：只考识别，不考采样数不一致
+	if ( ( on === 'samesize' || on === 'nested' || on === 'inner' ) && sideRT.samples !== renderer.samples ) sideRT.samples = renderer.samples; // 同尺寸副视图也同采样数：只考识别，不考采样数不一致
 
 };
 

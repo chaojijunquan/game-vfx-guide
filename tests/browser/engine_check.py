@@ -21,7 +21,8 @@ game.html 是一个最小「游戏」：自己的渲染器、场景、相机、�
   k01-tiles                   K01 转发序列帧参数（tiles / blendTiles / startTile / frameOverLife）
   hit-dir-reset / floor-y     emitHit 不传 dir 时 dir 归零；地面在 5 m 高时投射物把 floorY 传给冲击（有地环和焦痕）
   ENG-2b                      scene-dim-framekey（宿主帧号优先于时间线去重）· main-canvas 的 nested（钩子回调里先画同相机离屏副视图不拷深度）·
-                              trail-carry（按距离发射累积小数路程、补发粒子出生那一帧补跑行为且不画）· instanced-mesh（addInstanced 一次绘制）·
+                              trail-carry（按距离发射累积小数路程、补发粒子出生那一帧按倒推年龄补跑行为）· instanced-mesh（addInstanced 一次绘制）·
+                              instanced-warmup（预热时实例化网格临时 count = 1）· main-canvas 的 inner（画布那次 render 里真嵌套离屏渲染）·
                               floor-bounce（onFloor 反弹、扑尘速度跟发射器缩放）· k01-streak（拉伸面片 streak 换算、旧名报错）·
                               ambient-light（Director.ambientLight：灯增删改与 reset 立刻失效）· scene-dim-bind（自己 new 的 DimRamp 不能签发）
 
@@ -370,8 +371,9 @@ JS_DIM_FRAMEKEY = """async () => { const G = __g, d = G.director(); const post =
   nd.setFrameKey(11); busy(30); pp.render(); out.goneNext = pp.sceneDim;
   pp.dispose(); pB.dispose(); return out; }"""
 
-# ENG-2b 第 5 条：按距离发射 —— 慢速（0.47 m/s、间距 0.1）累积口径 2 s 发 9 颗、首颗离起点和相邻都正好 0.1 m；旧口径每步至少 1 颗；
-# low 档（发射乘子 0.3，间距 1/3 m）累积口径 2 颗；补发的粒子出生那一帧补跑了行为（尺寸曲线 0.5 倍）、颜色写 0（不画），下一步颜色曲线接管
+# ENG-2b 第 5 条（ENG-2b-FIX 改出生那一帧的口径）：按距离发射 —— 慢速（0.47 m/s、间距 0.1）累积口径 2 s 发 9 颗、首颗离起点和相邻都正好 0.1 m；旧口径每步至少 1 颗；
+# low 档（发射乘子 0.3，间距 1/3 m）累积口径 2 颗；补发的粒子出生那一帧按倒推的实际年龄补跑行为（颜色、尺寸曲线、shade 寿命），
+# 没有颜色曲线的系统出生就看得见
 JS_TRAIL = """() => { const G = __g, d = G.director(); G.setPaused(true); const out = {};
   // 期望颗数按 Director 实际记下的起止位置算（第一步只记位置）：floor(路程 / 间距)；首颗离起点正好一个间距、相邻正好一个间距
   // 起点 = spawn 那一刻发射器的世界位置（Director 从这里开始量路程）；0.47 m/s × 2 s = 0.94 m，避开正好整间距的边界
@@ -383,12 +385,19 @@ JS_TRAIL = """() => { const G = __g, d = G.director(); G.setPaused(true); const 
     xs.sort((a, b) => a - b); let gapErr = xs.length ? Math.abs(xs[0] - x0 - sp) : 1; for (let i = 1; i < xs.length; i++) gapErr = Math.max(gapErr, Math.abs(xs[i] - xs[i - 1] - sp));
     return { carry: ps.particleNum, want: Math.floor((x1 - x0) / sp + 1e-9), travel: +(x1 - x0).toFixed(5), perStep: inst.step.ps.particleNum, gapErr: +gapErr.toExponential(2) }; };
   out.high = run('high'); out.low = run('low'); d.setTier('high');
-  // 出生那一帧：找一步刚补发的那颗
-  d.reset(1); d.spawn('test.trail', { speed: 0.47 }); const inst = __find('test.trail'); const ps = inst.carry.ps; let n0 = ps.particleNum, k = 0;
-  while (ps.particleNum === n0 && k < 60) { d.advance(1); k++; }
-  const born = ps.particles[ps.particleNum - 1];
-  out.born = { size: +born.size.x.toFixed(5), color: [born.color.x, born.color.y, born.color.z, born.color.w], age: +born.age.toFixed(5) };
-  d.advance(1); out.next = { color: +born.color.w.toFixed(3), size: +born.size.x.toFixed(5) };
+  // 出生那一帧（ENG-2b-FIX）：找一步刚补发的那颗。年龄按出生位置倒推：f = (x − 上一步位置) / 这一步位移，age = (1 − f) × dt；
+  // 颜色、尺寸曲线、shade 的寿命都按这个年龄（t = age / life）；没有颜色曲线的系统出生就是 startColor（看得见）
+  d.reset(1); d.spawn('test.trail', { speed: 0.47 }); const inst = __find('test.trail'); const ps = inst.carry.ps; let n0 = ps.particleNum, k = 0, xa = null;
+  while (ps.particleNum === n0 && k < 60) { xa = inst.carry.lastPos ? inst.carry.lastPos.x : null; d.advance(1); k++; }
+  const xb = inst.carry.lastPos.x, dt = 1 / 60, life = 9;
+  const born = ps.particles[n0], f = (born.position.x - xa) / (xb - xa), ageWant = (1 - f) * dt, t = ageWant / life;
+  out.born = { age: born.age, ageWant, size: born.size.x, sizeWant: 0.05 * (0.5 + 0.5 * t), alpha: born.color.w, alphaWant: 0.5 + 0.5 * t };
+  const pl = inst.plain.ps.particles[inst.plain.ps.particleNum - 1]; out.plain = [pl.color.x, pl.color.y, pl.color.z, pl.color.w];
+  const sh = inst.shaded.ps.particles[inst.shaded.ps.particleNum - 1];
+  const fs = (sh.position.x - xa) / (xb - xa); out.shaded = { frac: sh.uvTile - Math.floor(sh.uvTile), fracWant: (1 - fs) * dt / life, age: sh.age };
+  // 下一步接得上（quarks 的次序：先跑行为、再 age += dt，所以颜色曲线按这一步开头的年龄、shade 按 age + delta = 新年龄）
+  d.advance(1); out.next = { age: born.age, alpha: born.color.w, alphaWant: 0.5 + 0.5 * (born.age - dt) / life,
+    shadeFrac: sh.uvTile - Math.floor(sh.uvTile), shadeWant: sh.age / life };
   d.reset(1); return out; }"""
 
 # ENG-2b 第 6 条：addInstanced —— 12 份一次绘制（draw call +1、三角形 +24），count = 0 时不画、不算；释放时实例缓冲一起释放
@@ -441,6 +450,15 @@ JS_AMBIENT = """() => { const G = __g, d = G.director(), T = G.THREE; G.setPause
   out.deepSameStep = lum(); d.reset(1); out.deepAfterReset = lum(); deep.removeFromParent(); d.reset(1); out.end = lum();
   return out; }"""
 
+# ENG-2b-FIX 第 3 条：预热时实例化网格临时 count = 1（count = 0 不画，管线不会编译），预热完还原成 0
+JS_INSTANCED_WARM = """async () => { const G = __g, d = G.director();
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  nd.register({ id: 'test.instanced', maxPool: 1, preload: 1, budget: { maxParticles: 0 }, factory: (dd, def) => new G.TestInstanced(dd, def) });
+  const seen = [];
+  await nd.warmup(() => { const inst = nd._all[0]; seen.push(inst.orbs.count); nd.beforeRender(); G.renderer.render(nd.scene, G.camera); });
+  const inst = nd._all[0]; const out = { seen, after: inst.orbs.count, visibleAfter: inst.orbs.visible };
+  nd.dispose(); return out; }"""
+
 JS_MAIN_CANVAS = """async () => { const G = __g, r = G.renderer, d = G.director(); const dir = await import('/code/threejs/director.js');
   await G.goto(1.32); await G.nextFrames(3);
   const proto = Object.getPrototypeOf(r), orig = proto.copyFramebufferToTexture; const out = { hasConst: 'MAIN_CANVAS' in dir };
@@ -451,7 +469,8 @@ JS_MAIN_CANVAS = """async () => { const G = __g, r = G.renderer, d = G.director(
   try { G.setExtraView('samesize');   // 先用主相机画同尺寸副视图，再直接画到画布
     out.auto = await run(null); out.canvas = await run(dir.MAIN_CANVAS); out.autoAgain = await run(null);
     G.setCanvasHook(true); out.hooked = await run(dir.MAIN_CANVAS);                 // 宿主钩子标明画布（首选判断）
-    G.setExtraView('nested'); out.nested = await run(dir.MAIN_CANVAS); }            // ENG-2b：钩子回调里先画同相机副视图 —— 只有画布那次算
+    G.setExtraView('nested'); out.nested = await run(dir.MAIN_CANVAS);              // ENG-2b：钩子回调里先画同相机副视图 —— 只有画布那次算
+    const i0 = G.innerRenders; G.setExtraView('inner'); out.inner = await run(dir.MAIN_CANVAS); out.inner.renders = G.innerRenders - i0; } // 真嵌套
   finally { proto.copyFramebufferToTexture = orig; G.setExtraView(false); G.setCanvasHook(false); d.setMainTarget(null); await G.nextFrames(2); }
   return out; }"""
 
@@ -656,7 +675,8 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             ok = (r.get("hasConst") and r["canvas"]["side"] == 0 and r["canvas"]["canvas"] == 20 and r["canvas"]["depthSize"] == [800, 450]
                   and r["auto"]["side"] == 20 and r["autoAgain"]["side"] == 20 and r["autoAgain"]["canvas"] == 0
                   and r["hooked"]["side"] == 0 and r["hooked"]["canvas"] == 20
-                  and r["nested"]["side"] == 0 and r["nested"]["canvas"] == 20 and not console)
+                  and r["nested"]["side"] == 0 and r["nested"]["canvas"] == 20
+                  and r["inner"]["renders"] >= 20 and r["inner"]["side"] == 0 and r["inner"]["canvas"] == 20 and not console)
             return check(f"main-canvas-{be}", ok, method, console=console[:5], **r)
         finally:
             w.close()
@@ -969,10 +989,22 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         def trail():
             r = g.ev(JS_TRAIL)
             hi, lo, b = r["high"], r["low"], r["born"]
+            sh, nx = r["shaded"], r["next"]
             ok = (hi["carry"] == hi["want"] >= 9 and hi["gapErr"] < 1e-6 and hi["perStep"] >= 110 and lo["carry"] == lo["want"] >= 2 and lo["gapErr"] < 1e-6
-                  and lo["perStep"] >= 110 and abs(b["size"] - 0.025) < 1e-5 and b["color"] == [0, 0, 0, 0] and r["next"]["color"] == 1)
+                  and lo["perStep"] >= 110
+                  # ENG-2b-FIX：出生那一帧按倒推的实际年龄补跑行为（不再按 0 岁、不再把颜色写 0）
+                  and b["ageWant"] > 1e-4 and abs(b["age"] - b["ageWant"]) < 1e-9 and abs(b["size"] - b["sizeWant"]) < 1e-9
+                  and abs(b["alpha"] - b["alphaWant"]) < 1e-9 and r["plain"] == [1, 1, 1, 1]
+                  and sh["fracWant"] > 1e-6 and abs(sh["frac"] - sh["fracWant"]) < 1e-6 and abs(nx["alpha"] - nx["alphaWant"]) < 1e-9 and abs(nx["shadeFrac"] - nx["shadeWant"]) < 1e-6)
             return check(f"trail-carry-{be}", ok, method, **r)
         guarded("trail-carry", trail)
+
+        # ENG-2b-FIX 第 3 条：预热实例化网格
+        def instanced_warm():
+            r = g.ev(JS_INSTANCED_WARM)
+            ok = len(r["seen"]) >= 3 and all(c >= 1 for c in r["seen"]) and r["after"] == 0 and r["visibleAfter"] is False
+            return check(f"instanced-warmup-{be}", ok, method, **r)
+        guarded("instanced-warmup", instanced_warm)
 
         # ENG-2b 第 6 条：实例化网格
         def instanced():

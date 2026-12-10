@@ -80,7 +80,10 @@ class D1BudgetTest(unittest.TestCase):
         self.assertEqual(od["metric"], OVERDRAW_METRIC)
         self.assertEqual(od["backend"], "WebGPU")
         imp = od["tiers"]["high"]["D1-impact"]
-        for key in ("p95", "max", "fragments_per_covered", "covered_pct", "step", "t_s", "surviving_p95"):
+        # ENG-2b-FIX：layers 是预算口径的层数读数，覆盖区 p95 改名 covered_p95（旧读数没有 layers 时按 p95 算，这里 = 6）
+        self.assertEqual(imp["layers"], 6)
+        for key in ("layers", "covered_p95", "p95_multi", "max", "fragments_per_covered", "covered_pct", "step", "t_s", "surviving_p95",
+                    "hot_area_limit", "hot_area_pct"):
             self.assertIn(key, imp)
         self.assertEqual(imp["step"], 80)
         self.assertEqual(imp["max"], 30)
@@ -123,3 +126,43 @@ class OverdrawEng2bTest(unittest.TestCase):
         i_seek, i_br = js.index("__lab.seek("), js.index("__lab.overdraw.breakdown()")
         i_sync = js.index("beforeRender()", i_seek)
         self.assertLess(i_sync, i_br)  # seek 之后、拆分之前先 beforeRender（扰动网格的可见性在 beforeRender 里设）
+
+
+def _st2(p95, layers, mx, hot):
+    return {"p95": p95, "layers": layers, "p95Multi": layers, "multiCovered": 100, "max": mx, "fragmentsPerCovered": 2.0,
+            "coveredPct": 10.0, "covered": 10, "fragments": 20, "saturated": False, "hotPct": {"3": hot[0], "4": hot[1], "5": hot[2]}}
+
+
+class OverdrawLayersFixTest(unittest.TestCase):
+    """ENG-2b-FIX 第 2 条：峰值帧按 layers 挑，overdraw_layers 填 layers；另报 overdraw_hot_area（本档上限以上的像素占屏比，取整段最大）。"""
+
+    def _frames(self):
+        # 第 10 步：覆盖区 p95 13、layers 13；第 20 步：一张大薄片把 p95 稀释到 10，但 layers 14（更热）
+        a = {"step": 10, "t": 10 / 60, "groups": {"D1-impact": {"rasterized": _st2(13, 13, 25, (6.0, 4.0, 2.0)), "surviving": _st2(7, 7, 9, (0, 0, 0))}},
+             "total": {"rasterized": _st2(13, 13, 25, (6.0, 4.0, 2.0)), "surviving": _st2(7, 7, 9, (0, 0, 0))}}
+        b = {"step": 20, "t": 20 / 60, "groups": {"D1-impact": {"rasterized": _st2(10, 14, 25, (5.0, 3.0, 2.5)), "surviving": _st2(8, 8, 9, (0, 0, 0))}},
+             "total": {"rasterized": _st2(10, 14, 25, (5.0, 3.0, 2.5)), "surviving": _st2(8, 8, 9, (0, 0, 0))}}
+        return [a, b]
+
+    def test_peak_frame_and_budget_use_layers(self):
+        pk = overdraw_peaks(self._frames())
+        self.assertEqual(pk["D1-impact"]["step"], 20)
+        self.assertEqual(pk["D1-impact"]["layers"], 14)
+        self.assertEqual(pk["D1-impact"]["p95"], 10)
+        self.assertEqual(pk["D1-impact"]["hotPct"], {"3": 6.0, "4": 4.0, "5": 2.5})  # 每个阈值取整段最大
+
+    def test_budget_reports_layers_and_hot_area_for_the_tier_limit(self):
+        gpu = {"available": True, "backend": "WebGPU", "scale": 0.5, "size": [480, 270], "everySteps": 1, "untilStep": 20,
+               "frames": self._frames(), "breakdown": {}}
+        budgets = {t: _budget(t) for t in ("high", "med", "low")}
+        out = d1_budget(budgets, {t: gpu for t in ("high", "med", "low")}, "test")
+        fx = {e["id"]: e for e in out["effects"]}
+        self.assertEqual(fx["D1-impact"]["overdraw_layers"], 14)
+        self.assertEqual(fx["D1-impact"]["overdraw_hot_area"], 2.5)  # high 档上限 5 层：层数 > 5 的像素占屏 2.5%
+        row = out["_meta"]["overdraw"]["tiers"]
+        self.assertEqual(row["med"]["D1-impact"]["hot_area_pct"], 4.0)  # med 上限 4
+        self.assertEqual(row["low"]["D1-impact"]["hot_area_pct"], 6.0)  # low 上限 3
+        self.assertEqual(row["high"]["D1-impact"]["covered_p95"], 10)
+        self.assertEqual(out["_meta"]["tiers"]["low"]["D1-impact"]["overdraw_layers"], 14)
+        self.assertIn("p95", out["_meta"]["overdraw"]["metric"])
+        self.assertIn(">= 2", out["_meta"]["overdraw"]["metric"])

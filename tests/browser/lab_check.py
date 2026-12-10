@@ -7,6 +7,7 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   1 load      两种后端都能播 D1：__lab 就绪、后端名对、console 无 error / warning、无 pageerror；各截一张图
   2 tiers     high / med / low 各跑两个循环（按模拟时间 7.4 s），读 meter 峰值：
               高亮 <= 10%（> 8% 记 warn）、闪光 <= 3 次/秒、全屏警报 0；同时记 draw call、粒子峰值、平均帧
+              2-distortion-<档>：high / med 管线开扰动通道、t=1.2 时扭曲波网格在这一帧会画的单元里；low 两样都没有
   3 determinism  同一 URL（?fx=D1&t=1.2&seed=7&paused=1&hud=0）加载两次，读回哈希相同、逐像素差 0
   4 parity    同参数 WebGPU 与 WebGL2 读回：平均绝对差 <= 6/255、高亮差 <= 1 个百分点（另测命中帧 t=1.25）
   5 reduced   命中帧 t=1.25：?reduced=flash 的平均亮度和峰值块相对亮度都低于默认
@@ -82,14 +83,16 @@ JS_WAIT_SIM = """async (simT) => {
 
 # D1 预算导出用（--budget-out）：overdraw 用 GPU 诊断模式实测（code/threejs/overdraw.js，设计书 §3.4 / §5.1）。
 # 按固定步从 0 走到全部特效回收（上限 900 步），每一步把特效单独画进 1/4 分辨率离屏目标数层数，按特效组（D1-fireball / D1-impact）各量一份；
-# 预算口径 = 覆盖区逐像素层数的 p95（rasterized），overdraw_layers 取整段里最大的那一帧的 p95。之后在每组的峰值帧逐单元拆开（breakdown）。
+# 预算口径 = 层数读数 layers（rasterized；max(覆盖区逐像素 p95, 层数 >= 2 的像素的 p95)，ENG-2b-FIX），overdraw_layers 取整段里最大的那一帧的 layers。
+# 之后在每组的峰值帧逐单元拆开（breakdown）。
 JS_OVERDRAW_GPU = """async (o) => {
   const od = __lab.overdraw, d = __lab.director;
   if (!(await od.init())) return { available: false, backend: __lab.backend, error: od.error };
   __lab.seek(0);
   const frames = []; let started = false;
-  const slim = (st) => ({ p95: st.p95, max: st.max, fragmentsPerCovered: +st.fragmentsPerCovered.toFixed(4), coveredPct: +st.coveredPct.toFixed(4),
-    covered: st.covered, fragments: st.fragments, saturated: st.saturated });
+  const slim = (st) => ({ layers: st.layers, p95: st.p95, p95Multi: st.p95Multi, multiCovered: st.multiCovered, layersFrom: st.layersFrom,
+    max: st.max, fragmentsPerCovered: +st.fragmentsPerCovered.toFixed(4), coveredPct: +st.coveredPct.toFixed(4),
+    covered: st.covered, fragments: st.fragments, saturated: st.saturated, hotPct: Object.fromEntries(Object.entries(st.hotPct).map(([k, v]) => [k, +v.toFixed(4)])) });
   const pair = (g) => ({ rasterized: slim(g.rasterized), surviving: slim(g.surviving) });
   let w = 0, h = 0, shared = new Set(), unsupported = new Set(), discard = 0;
   for (let s = 0; s <= o.maxStep; s += o.every) {
@@ -113,13 +116,19 @@ JS_OVERDRAW_BREAKDOWN = """async (steps) => {
     __lab.director.beforeRender(); // seek 只推模拟；扰动网格等的可见性在 beforeRender 里定，拆分前先同步（和正常出图那一帧一样）
     const b = await __lab.overdraw.breakdown();
     const g = b && b.groups[name];
-    out[name] = g ? { step: b.step, t: b.t, p95: g.p95, max: g.max, fragmentsPerCovered: g.fragmentsPerCovered, coveredPct: g.coveredPct,
+    out[name] = g ? { step: b.step, t: b.t, layers: g.layers, p95: g.p95, p95Multi: g.p95Multi, max: g.max, fragmentsPerCovered: g.fragmentsPerCovered, coveredPct: g.coveredPct,
       hotPixels: g.hotPixels, sumCheckMaxAbsDiff: g.sumCheck.maxAbsDiff, units: g.units } : null;
   }
   return out;
 }"""
 
-OVERDRAW_METRIC = ("覆盖区逐像素层数的 p95（rasterized 计数，最近秩；source-notes/skill-content-plan.md §5.1），取整段特效里最大的那一帧；"
+# 第 10 条（ENG-2b）的直接断言：管线开关 + 扭曲波网格在这一帧真会画的单元里（Director.renderUnits，beforeRender 定可见性）
+JS_DISTORTION_ON = """() => { __lab.director.beforeRender(); const opt = __lab.pipeOptions();
+  const waves = __lab.director.renderUnits().filter((u) => /wave/i.test(u.name));
+  return { distortion: opt.distortion === true, wave: waves.length > 0, waveUnits: waves.length, units: waves.map((u) => u.name), t: __lab.director.time }; }"""
+
+OVERDRAW_METRIC = ("层数读数 = max(覆盖区逐像素层数的 p95, 层数 >= 2 的像素的 p95)（rasterized 计数，最近秩；层数 >= 2 的像素少于覆盖区 1% 或少于 64 个"
+                   "时只取覆盖区 p95；source-notes/skill-content-plan.md §5.1，ENG-2b-FIX 修订：只取覆盖区 p95 会被一层大而薄的面片稀释），取整段特效里最大的那一帧；"
                    "量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道")
 OVERDRAW_FILLED = ("overdraw_layers = " + OVERDRAW_METRIC + "。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），"
                    "明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）")
@@ -127,10 +136,24 @@ OVERDRAW_FILLED = ("overdraw_layers = " + OVERDRAW_METRIC + "。GPU 诊断模式
 MOBILE_LIMITS = {"draw_calls": 15, "emitters": 4, "overdraw_layers": 3}
 
 
-def overdraw_peaks(frames: list[dict]) -> dict:
-    """逐帧 overdraw 读数 → 每组（及 scene = 全部特效）rasterized p95 最大的那一帧。
+def _pc_overdraw_limits() -> dict[str, int]:
+    """PC 三档的 overdraw 上限，照 skills/game-vfx-budget/scripts/vfx_budget_check.py 的 DEFAULT_LIMITS（overdraw_hot_area 按它算）。"""
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "skills" / "game-vfx-budget" / "scripts" / "vfx_budget_check.py"
+    spec = importlib.util.spec_from_file_location("_vfx_budget_check", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return {t: int(v["max_overdraw_layers"]) for t, v in mod.DEFAULT_LIMITS["pc"].items()}
 
-    p95 相同时取单像素最大值更大的那一帧，再相同取最早的。peakMax 是整段里单像素最大值的最大值（不一定在 p95 峰值那一帧）。
+
+PC_OVERDRAW_LIMITS = _pc_overdraw_limits()
+
+
+def overdraw_peaks(frames: list[dict]) -> dict:
+    """逐帧 overdraw 读数 → 每组（及 scene = 全部特效）rasterized 层数读数 layers 最大的那一帧（旧读数没有 layers 时按 p95）。
+
+    layers 相同时取单像素最大值更大的那一帧，再相同取最早的。peakMax 是整段里单像素最大值的最大值（不一定在峰值那一帧）；
+    hotPct 每个阈值各取整段最大（层数超过 3 / 4 / 5 层的像素占屏比，参考读数）。
     saturated：整段里任何一帧读数封顶（有像素 >= 255 层，rasterized 或 surviving）—— 8 位通道数不上去，那几帧的 p95 可能偏低，峰值帧也可能挑错。
     """
     out: dict = {}
@@ -138,22 +161,36 @@ def overdraw_peaks(frames: list[dict]) -> dict:
         items = list((f.get("groups") or {}).items()) + [("scene", f["total"])]
         for name, g in items:
             r, sv = g["rasterized"], g["surviving"]
+            lay, slay = r.get("layers", r["p95"]), sv.get("layers", sv["p95"])
             cur = out.get(name)
             peak_max = max(cur["peakMax"], r["max"]) if cur else r["max"]
             sat = bool(cur and cur["saturated"]) or bool(r.get("saturated")) or bool(sv.get("saturated"))
-            if cur is None or (r["p95"], r["max"]) > (cur["p95"], cur["max"]):
-                out[name] = {"p95": r["p95"], "max": r["max"], "fragmentsPerCovered": r["fragmentsPerCovered"], "coveredPct": r["coveredPct"],
-                             "step": f["step"], "t": f["t"], "survivingP95": sv["p95"], "survivingMax": sv["max"],
+            hot = dict(cur["hotPct"]) if cur else {}
+            for k, v in (r.get("hotPct") or {}).items():
+                hot[str(k)] = max(hot.get(str(k), 0), v)
+            if cur is None or (lay, r["max"]) > (cur["layers"], cur["max"]):
+                out[name] = {"layers": lay, "p95": r["p95"], "p95Multi": r.get("p95Multi"), "max": r["max"],
+                             "fragmentsPerCovered": r["fragmentsPerCovered"], "coveredPct": r["coveredPct"],
+                             "step": f["step"], "t": f["t"], "survivingLayers": slay, "survivingP95": sv["p95"], "survivingMax": sv["max"],
                              "survivingFragmentsPerCovered": sv["fragmentsPerCovered"]}
             out[name]["peakMax"] = peak_max
             out[name]["saturated"] = sat
+            out[name]["hotPct"] = hot
     return out
 
 
-def _od_row(pk: dict) -> dict:
-    return {"p95": pk["p95"], "max": pk["max"], "fragments_per_covered": round(pk["fragmentsPerCovered"], 3), "covered_pct": round(pk["coveredPct"], 3),
-            "step": pk["step"], "t_s": round(pk["t"], 4), "surviving_p95": pk["survivingP95"], "surviving_max": pk["survivingMax"],
-            "peak_max": pk["peakMax"], "saturated": pk["saturated"]}
+def _hot_area(pk: dict, tier: str):
+    """overdraw_hot_area：层数超过本档 PC 上限的像素占屏比（%，整段最大），参考读数，不进判定。没量到返回 None。"""
+    v = (pk.get("hotPct") or {}).get(str(PC_OVERDRAW_LIMITS.get(tier, 5)))
+    return round(v, 4) if isinstance(v, (int, float)) else None
+
+
+def _od_row(pk: dict, tier: str) -> dict:
+    return {"layers": pk["layers"], "covered_p95": pk["p95"], "p95_multi": pk.get("p95Multi"), "max": pk["max"],
+            "fragments_per_covered": round(pk["fragmentsPerCovered"], 3), "covered_pct": round(pk["coveredPct"], 3),
+            "step": pk["step"], "t_s": round(pk["t"], 4), "surviving_layers": pk["survivingLayers"], "surviving_p95": pk["survivingP95"],
+            "surviving_max": pk["survivingMax"], "peak_max": pk["peakMax"], "saturated": pk["saturated"],
+            "hot_area_limit": PC_OVERDRAW_LIMITS.get(tier, 5), "hot_area_pct": _hot_area(pk, tier)}
 
 
 def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high") -> dict:
@@ -165,8 +202,10 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
     pk = peaks.get(tier)
     for fx in out["effects"]:
         fx.pop("overdraw_layers", None)
+        fx.pop("overdraw_hot_area", None)
         if pk and fx["id"] in pk:
-            fx["overdraw_layers"] = pk[fx["id"]]["p95"]
+            fx["overdraw_layers"] = pk[fx["id"]]["layers"]
+            fx["overdraw_hot_area"] = _hot_area(pk[fx["id"]], tier)
     out["scene"].pop("overdraw_layers", None)
     od = overdraw.get(tier) or {}
     if pk:
@@ -178,7 +217,7 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
             "size": od.get("size"),
             "every_steps": od.get("everySteps"),
             "until_step": od.get("untilStep"),
-            "tiers": {t: {name: _od_row(v) for name, v in p.items()} for t, p in peaks.items()},
+            "tiers": {t: {name: _od_row(v, t) for name, v in p.items()} for t, p in peaks.items()},
             "shared_batches": od.get("sharedBatches", []),
             "unsupported": od.get("unsupported", []),
             "discard_materials": od.get("discard", 0),
@@ -187,8 +226,10 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
             "saturated": sorted(name for name, v in pk.items() if v["saturated"]),
             "note": ("surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、"
                      "预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，"
-                     "特效之间、特效与场景之间都不做深度剔除。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= p95 的像素上平均贡献几层，"
-                     "p95Without = 去掉它之后本组的 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"),
+                     "特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；"
+                     "hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。"
+                     "breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，"
+                     "layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"),
         }
     else:
         why = od.get("error") or "没有量"
@@ -201,7 +242,8 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
                for fx in b["effects"]}
         for fid, v in row.items():
             if peaks.get(t) and fid in peaks[t]:
-                v["overdraw_layers"] = peaks[t][fid]["p95"]
+                v["overdraw_layers"] = peaks[t][fid]["layers"]
+                v["overdraw_hot_area"] = _hot_area(peaks[t][fid], t)
         row["scene"] = {k: b["scene"].get(k) for k in ("global_particles", "frame_draw_calls", "bright_coverage_pct", "peak_concurrent_effects")}
         row["peak_flashes_per_s"] = b["_meta"].get("peak_flashes_per_s")
         tiers[t] = row
@@ -514,6 +556,16 @@ def run(args) -> dict:
                             g["breakdown"] = page.evaluate(JS_OVERDRAW_BREAKDOWN, {k: v["step"] for k, v in pk.items() if k != "scene"})
                         overdraw[tier] = g
                 guarded(f"2-tier-{tier}", tiers)
+
+            # ENG-2b 第 10 条的直接断言（ENG-2b-FIX 第 5 条）：D1 管线 high / med 开扰动通道、命中后扭曲波网格真在画的单元里；low 都没有
+            for tier in ("high", "med", "low"):
+                def distortion_on(tier=tier):
+                    lab.open(f"fx=D1&tier={tier}&seed=1&t=1.2&paused=1&hud=0{fq(primary)}")
+                    r = page.evaluate(JS_DISTORTION_ON)
+                    want = tier != "low"
+                    ok = r["distortion"] is want and r["wave"] is want and r["waveUnits"] == (1 if want else 0) and not lab.console
+                    results.append(check(f"2-distortion-{tier}", ok, method, console=list(lab.console), **r))
+                guarded(f"2-distortion-{tier}", distortion_on)
             if args.budget_out and len(budgets) == 3:
                 by = (f"python tests/browser/lab_check.py --budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
                       f"?fx=D1&tier=high|med|low&meter=full&seed=1{fq(primary)}，每档两个完整循环（模拟 {CYCLE_SIM_S} s）；"

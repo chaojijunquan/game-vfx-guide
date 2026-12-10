@@ -3,7 +3,8 @@
 // 量法（设计书 source-notes/skill-content-plan.md §3.4「overdraw（诊断模式）」行，照 sparcoon）：
 //   把特效材质的输出临时换成常量 1/255、混合换成 One + One（加法），只画特效（Director.renderUnits：这一帧真会画的网格与 quarks 批），
 //   渲到 1/4 分辨率（宽高各 1/2）的 RGBA8 离屏目标，读回 R 通道 = 每像素层数，求 covered / (w·h)、fragments / covered、max，
-//   以及预算口径的「覆盖区域内逐像素层数的 p95」（§5.1；统计在 meters.js overdrawStats）。
+//   以及预算口径的层数读数 layers = max(覆盖区逐像素 p95, 层数 >= 2 的像素的 p95)（§5.1，ENG-2b-FIX 修订：只取覆盖区 p95 会被一层大而薄的
+//   面片稀释；层数 >= 2 的像素太少时只取前者），另报 hotPct（层数超过 3 / 4 / 5 层的像素占屏比，参考）。统计在 meters.js overdrawStats。
 //   两种计数：
 //     rasterized —— 光栅化出来的全部片元（填充成本），不管透明度；预算 JSON 的 overdraw_layers 用它
 //     surviving  —— 走完材质原着色（含 discard / alphaTest）后输出看得见的片元：按材质原来的混合方式比（meters.js survivingRule，ENG-2b）：
@@ -37,7 +38,8 @@ function emptyPeaks() {
 
 	const p = {};
 	// saturated：峰值那一帧读数封顶（有像素 >= 255 层，8 位通道数不上去，p95 可能偏低）；saturatedSeen：采过的样本里出现过封顶
-	for ( const m of OVERDRAW_MODES ) p[ m ] = { p95: 0, max: 0, fragmentsPerCovered: 0, coveredPct: 0, step: null, t: null, saturated: false, saturatedSeen: false };
+	// 峰值帧按 layers（预算口径的层数读数，meters.js overdrawStats）挑，layers 相同取单像素最大值更大的
+	for ( const m of OVERDRAW_MODES ) p[ m ] = { layers: 0, p95: 0, max: 0, fragmentsPerCovered: 0, coveredPct: 0, step: null, t: null, saturated: false, saturatedSeen: false };
 	p.samples = 0;
 	return p;
 
@@ -353,7 +355,7 @@ export class OverdrawMeter {
 		for ( const mode of OVERDRAW_MODES ) {
 
 			const s = out.total[ mode ], p = pk[ mode ];
-			if ( s.p95 > p.p95 || ( s.p95 === p.p95 && s.max > p.max ) ) Object.assign( p, { p95: s.p95, max: s.max, fragmentsPerCovered: s.fragmentsPerCovered, coveredPct: s.coveredPct, step: out.step, t: out.t, saturated: !! s.saturated } );
+			if ( s.layers > p.layers || ( s.layers === p.layers && s.max > p.max ) ) Object.assign( p, { layers: s.layers, p95: s.p95, max: s.max, fragmentsPerCovered: s.fragmentsPerCovered, coveredPct: s.coveredPct, step: out.step, t: out.t, saturated: !! s.saturated } );
 			if ( s.saturated ) p.saturatedSeen = true;
 
 		}
@@ -363,8 +365,9 @@ export class OverdrawMeter {
 	/**
 	 * 逐单元拆开量当前这一帧（rasterized）：每个网格 / 批单独画一张层数图。离屏目标没有深度缓冲、混合是加法，
 	 * 所以各单元的层数图逐像素相加正好等于整组一起画的结果（sumCheck 核对这一点）。
-	 * 每组返回 { p95, max, sumCheck: { maxAbsDiff }, units: [{ name, kind, fragments, coveredPct, max, hotMean, p95Without }] }，
-	 * hotMean = 这个单元在本组「层数 >= p95」的热点像素上平均贡献几层；p95Without = 去掉它之后本组的 p95。按 hotMean 从大到小排。
+	 * 每组返回 { layers, p95, p95Multi, max, sumCheck: { maxAbsDiff }, units: [{ name, kind, fragments, coveredPct, max, hotMean, layersWithout, p95Without }] }，
+	 * hotMean = 这个单元在本组「层数 >= layers」的热点像素上平均贡献几层；layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95。
+	 * 按 hotMean 从大到小排。
 	 */
 	breakdown( { director, camera, groups } ) {
 
@@ -410,7 +413,7 @@ export class OverdrawMeter {
 			for ( let p = 0, j = 0; p < n; p ++, j += 4 ) maxAbsDiff = Math.max( maxAbsDiff, Math.abs( gpx[ j ] - sum[ p ] ) );
 			const st = overdrawStats( sum, this.w, this.h );
 			const hot = [];
-			if ( st.p95 > 0 ) for ( let p = 0; p < n; p ++ ) if ( sum[ p ] >= st.p95 ) hot.push( p );
+			if ( st.layers > 0 ) for ( let p = 0; p < n; p ++ ) if ( sum[ p ] >= st.layers ) hot.push( p );
 			const without = new Uint8Array( n );
 			const rows = idx.map( ( i ) => {
 
@@ -418,14 +421,14 @@ export class OverdrawMeter {
 				let hs = 0;
 				for ( const p of hot ) hs += m[ p ];
 				for ( let p = 0; p < n; p ++ ) without[ p ] = sum[ p ] - Math.min( sum[ p ], m[ p ] );
-				const own = overdrawStats( m, this.w, this.h );
+				const own = overdrawStats( m, this.w, this.h ), rest = overdrawStats( without, this.w, this.h );
 				return {
 					name: ok[ i ].name, kind: ok[ i ].kind, fragments: own.fragments, coveredPct: +own.coveredPct.toFixed( 3 ), max: own.max,
-					hotMean: hot.length ? +( hs / hot.length ).toFixed( 3 ) : 0, p95Without: overdrawStats( without, this.w, this.h ).p95
+					hotMean: hot.length ? +( hs / hot.length ).toFixed( 3 ) : 0, layersWithout: rest.layers, p95Without: rest.p95
 				};
 
 			} ).sort( ( a, b ) => b.hotMean - a.hotMean || b.fragments - a.fragments );
-			out.groups[ name ] = { p95: st.p95, max: st.max, fragmentsPerCovered: +st.fragmentsPerCovered.toFixed( 3 ), coveredPct: +st.coveredPct.toFixed( 3 ),
+			out.groups[ name ] = { layers: st.layers, p95: st.p95, p95Multi: st.p95Multi, max: st.max, fragmentsPerCovered: +st.fragmentsPerCovered.toFixed( 3 ), coveredPct: +st.coveredPct.toFixed( 3 ),
 				hotPixels: hot.length, sumCheck: { maxAbsDiff }, units: rows };
 
 		}
