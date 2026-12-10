@@ -486,15 +486,17 @@ GOLDEN_FLIGHT_BRIGHT = 0.3472
 D2_QS = "fx=D2&seed=7&paused=1&hud=0"
 D2_CYCLE_SIM_S = 6.2  # 两轮三连（每轮 3 s）
 # 全段金标（WebGPU，?fx=D2&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：first 命中后 / link 挥砍中 / final 命中帧之后（Smash 白环、色差脉冲）/
-# 花瓣飞出 / 尾巴消散。和 D1 的两条金标一样，画面有意改动时重录并在这里写明原因。
+# 碎片飞出 / 尾巴消散。和 D1 的两条金标一样，画面有意改动时重录并在这里写明原因。
 D2_GOLDEN_TIMES = (0.2, 0.5, 0.9, 1.05, 1.3)
 D2_GOLDEN: dict[str, tuple[str, float]] = {
-    # 2026-12-09 ART-D2 首次录制（Chrome 稳定版 headless，WebGPU）
-    "0.2": ("84630597", 0.8518),
-    "0.5": ("fd09d722", 1.1393),
-    "0.9": ("d9428758", 2.4143),
-    "1.05": ("60bf1a8f", 2.0562),
-    "1.3": ("927610a2", 0.312),
+    # 2026-12-09 ART-D2-FIX 重录（Chrome 稳定版 headless，WebGPU）。画面有意改动：刀头收尖（贴图里的弧形前缘）、月牙两头收得更长更尖、
+    # 拖尾寿命 0.36 → 0.24 s（终结击 0.432 → 0.252 s）、Smash 的 6 片尖叶换成不等边的冰蓝碎片。
+    # 首次录制（ART-D2，dec5399）的值：84630597 / fd09d722 / d9428758 / 60bf1a8f / 927610a2
+    "0.2": ("f537a091", 0.803),
+    "0.5": ("10c28ae7", 1.0552),
+    "0.9": ("7a6e7cb7", 2.2163),
+    "1.05": ("ca66c046", 1.3129),
+    "1.3": ("3dcd7630", 0.0244),
 }
 D2_PARITY_TIMES = (0.5, 0.9)
 
@@ -535,6 +537,31 @@ JS_D2_RUN = """async (o) => {
     strips: (d.strips('slash') || []).map((x) => x.name), lint: m ? m.lint.map((x) => x.code) : null,
     layerRoles: m ? [...new Set(m.layers.map((l) => l.role))] : [], tier: d.tier, backend: __lab.backend, pipeCa: __lab.pipeOptions().ca === true,
     profile: [P(0), P(0.1), P(0.4), P(0.9), P(1)].map((v) => +v.toFixed(3)), flashTimes: null, active: d.kernel.activeCount };
+}"""
+
+
+# 色差脉冲播到一半切开关（ART-D2-FIX 第 4 条）：走到终结击命中后两步（脉冲在场），先确认读数 > 0；
+# 再按 o.cut 切一下 —— 'motion' 打开减动、'low' 切到 low 档 —— 当场读 chromaValue() 必须是 0；切回来以后也不接着播剩下的半截。
+JS_D2_CHROMA_CUT = """async (o) => {
+  const d = __lab.director;
+  __lab.seek(0);
+  let before = 0, at = -1;
+  for (let s = 1; s <= 90; s++) {
+    await __vfx.step(1);
+    const v = d.chromaValue();
+    if (v > 0.2) { before = v; at = s; break; }
+  }
+  if (at < 0) return { before: 0, at };
+  await __vfx.step(1);
+  const mid = d.chromaValue();
+  if (o.cut === 'motion') d.setSafety({ reducedMotion: true }); else d.setTier('low');
+  const cut = d.chromaValue();
+  await __vfx.step(1);
+  const next = d.chromaValue();
+  if (o.cut === 'motion') d.setSafety({ reducedMotion: false }); else d.setTier('high');
+  const back = d.chromaValue();
+  await __vfx.step(1);
+  return { at, before: +before.toFixed(3), mid: +mid.toFixed(3), cut, next, back, after: d.chromaValue(), cancelled: d.chromaPulse.stats.cancelled, console: null };
 }"""
 
 
@@ -634,6 +661,16 @@ def run_d2(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             results.append(check(f"11-d2-run-{tag}", ok, method, console=list(lab.console), **r))
         guarded(f"11-d2-run-{tag}", structure)
 
+    # 色差脉冲中途切到减动 / low 档：当帧归零，切回来不续播
+    for cut in ("motion", "low"):
+        def chroma_cut(cut=cut):
+            lab.open(f"fx=D2&tier=high&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off{fq(primary)}")
+            r = page.evaluate(JS_D2_CHROMA_CUT, {"cut": cut})
+            ok = (r.get("at", -1) > 0 and r["before"] > 0.2 and r["mid"] > 0.1 and r["cut"] == 0 and r["next"] == 0 and r["back"] == 0 and r["after"] == 0
+                  and r["cancelled"] == 1 and not lab.console)
+            results.append(check(f"11-d2-chroma-cut-{cut}", ok, method, console=list(lab.console), **{k: v for k, v in r.items() if k != "console"}))
+        guarded(f"11-d2-chroma-cut-{cut}", chroma_cut)
+
     # 确定性 + 全段金标：同一页 seek 两遍、换一页再来一遍，哈希都相同；WebGPU 下对照金标
     def det():
         lab.open(D2_QS + fq(primary))
@@ -679,12 +716,27 @@ def run_d2(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "arc_cover_limit_pct": D2_ARC_LIMIT_PCT,
             "arc_cover_note": ("单次刀光弧屏占（设计书 §3.2 D2 期望 <= 5%）：逐步走完一套三连，每一步把别的实例（另外两刀、Smash）藏起来，只留这一刀（三条带 + 星芒；"
                                "火花在共用的粒子批里藏不掉，算在里面），读 overdraw 诊断模式 surviving 计数的覆盖率（输出看得见的像素占离屏目标的比例），"
-                               "每刀取整段里最大的那一步。combo_peak 是不藏任何东西时整套三连的峰值（终结击的刀光 + Smash 白环与花瓣 + 火花同屏），不是单刀的数。"
+                               "每刀取整段里最大的那一步。combo_peak 是不藏任何东西时整套三连的峰值（终结击的刀光 + Smash 白环与碎片 + 火花同屏），不是单刀的数。"
                                "相机是实验室默认机位（侧面中景）"),
             "hits": {k: v["hits"] for k, v in runs.items() if k in ("high", "hitfeel-off")},
             "chroma_peak": {k: v["chroma"] for k, v in runs.items()},
             "flash_note": "flash_times_ms = 示范实测的三次 hit 事件时刻（demo.flashTimes()，每次命中向 Director 申请一次局部闪光）；起手的剑尖星芒是很小的局部亮点，不计",
+            # 预算脚本只认 effects[] 里的通用字段（粒子 / 发射器 / overdraw / draw call / 后处理 pass / 贴图 / 闪光 / 高亮），没有「条带」这一项：
+            # 三条刀光带各是一个网格，算在 draw_calls 和 overdraw_layers 里（都是实测）；色差是管线里的一个全屏 pass，算在 post_passes 里。
+            "post_passes": {t: (b["effects"][0].get("post_passes") if b.get("effects") else None) for t, b in budgets.items()},
+            "strips": {t: [x.get("name") for x in (b["effects"][0].get("strips") or [])] if b.get("effects") else None for t, b in budgets.items()},
+            "budget_note": ("post_passes 按「项」算：管线里打开的全屏 pass（pipe.passCount：扰动采样、选择性 bloom 各 1 项）+ 色差 1 项"
+                            "（色差并在合成那一步里、不另开全屏 pass，pipe.passCount 不算它，导出时补记，lab.js）；low 档不开 bloom 和色差。"
+                            "手机对照 low 档的读数，mobile / high 的上限是 2。strips = 这一档真建出来的刀光带（low 只有 body）。draw_calls_max 按同一时刻两刀在场算"
+                            "（示范 groupMeta.instances，lab.js），所以 draw_calls（实测峰值）<= draw_calls_max；预算脚本没有顶点数 / 条带数的上限项，"
+                            "刀光带的列数另记在 lab_check 的 11-d2-run-* 里（high 约 680 列 × 3 条 × 2 刀）"),
         }
+        shape = {t: {"draw_calls": b["effects"][0].get("draw_calls"), "draw_calls_max": b["effects"][0].get("draw_calls_max"),
+                     "post_passes": b["effects"][0].get("post_passes"), "strips": len(b["effects"][0].get("strips") or [])} for t, b in budgets.items()}
+        shape_ok = (all(v["draw_calls"] is not None and v["draw_calls_max"] is not None and v["draw_calls"] <= v["draw_calls_max"] for v in shape.values())
+                    and shape["high"]["post_passes"] == 3 and shape["med"]["post_passes"] == 3 and shape["low"]["post_passes"] <= 2
+                    and shape["high"]["strips"] == 3 and shape["med"]["strips"] == 3 and shape["low"]["strips"] == 1)
+        results.append(check("11-d2-budget-shape", shape_ok, method, **shape))
         Path(args.d2_budget_out).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
         out["d2_budget_out"] = args.d2_budget_out
 

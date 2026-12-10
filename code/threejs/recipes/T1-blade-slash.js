@@ -10,14 +10,16 @@
 //   赛璐璐（vfx-matrix §S3）：硬边、2–3 档色阶、只让细亮线进 bloom。
 // 刀光的形状分两处定：
 //   沿弧（哪里粗哪里细）靠几何：每个采样的带宽 = 层宽 × slashProfile(挥砍进度)，起刀处从一个尖长出来、命中前后最宽、收刀处再收成一个尖 ——
-//     两头都是尖的月牙，不会留一条垂直于刀路的平头（收尾三件套里的「头切」用这个代替）。
+//     两头都是尖的月牙（收尾三件套里的「头切」用这个代替）。
+//   挥到一半时的带头（含顿帧冻住的那几帧）靠贴图：年龄最小的那一段只画贴着刀尖的一根细尖，往后沿一道弧开到满宽（slash.py HEAD_DEG，SLASH.headDeg）——
+//     带头是一只往里弯的角，前缘是近白的刀锋，不是一条垂直于刀路的平边（ART-D2-FIX：原来挥砍途中带头是剪出来的一道直边）。
 //   随时间（怎么消散）靠贴图：u = 年龄，靠刀根的行先熄、靠刀尖的行留得久，行与行长短不齐，整条月牙往刀尖一侧收成几道细羽再没掉；
-//     最后 tailOut 秒整体淡出（延尾），不会啪地消失。
+//     最后 tailOut 秒整体淡出（延尾），不会啪地消失。拖尾寿命照 N5 模板的 0.24 s（三刀 × 0.9 / 1.0 / 1.05），顿帧冻住的时间另算。
 // 时钟（设计书顿帧分层）：挥砍时间和三条带子走 sparks 时钟（顿帧期间刀停在目标身上、带子不长也不淡）；星芒、命中闪光、光源走 core 时钟
 //   （顿帧期间照常播完）；火花是 sparks 层（顿帧结束一起飞出）。
 // 贴图要先加载：await loadAtlasSet( 贴图目录, { tier } )（atlas.js；slash_body，high / med 档另有 slash_glow / slash_edge）。
 // low 档：只画 body 一层，不画 inner 柔光和 gold，也不发色差脉冲（贴图按 low 加载时根本不建这两条带；运行中切到 low 时停止给它们写点）——
-//   三连时两刀交叠，body + inner 两层叠两刀再加命中闪就是 5 层，low 档的 overdraw 上限是 3。
+//   三连时两刀交叠，body + inner 两层叠两刀就是 4 层（ART-D2-FIX 缩短拖尾后重测：low 加回 inner 读数 4，不加 3），low 档的 overdraw 上限是 3。
 // 画法参数和纯函数（SLASH、slashProfile、slashStepDeg、slashSteps、swingHit）在 slash-core.js，这里再导出。
 import { Sprite, SpriteNodeMaterial, AdditiveBlending, Vector3, Quaternion, Color } from 'three/webgpu';
 import { uniform, uv, vec2, vec3, float, mix, smoothstep } from 'three/tsl';
@@ -155,8 +157,8 @@ export class BladeSlashInstance extends VFXInstance {
 		this.glintSize = 0;
 		this.glinted = false;
 		this.flash = 0;
-		// 这一刀的层寿命与亮度（终结击更亮、留得略久）
-		const lifeK = this.role === 'final' ? 1.2 : this.role === 'first' ? 0.9 : 1;
+		// 这一刀的层寿命与亮度（SLASH.roles 的 life / gain：终结击更亮、留得略久）
+		const lifeK = this.R.life;
 		for ( const [ r, L ] of this._layers() ) {
 
 			r.life = L.life * lifeK;
@@ -269,7 +271,7 @@ export class BladeSlashInstance extends VFXInstance {
 		this.sparks.ps.emitter.position.copy( this._hit );
 		this.sparks.ps.emitter.quaternion.copy( this._q.setFromUnitVectors( AXIS_Z, this._dir ) );
 		this.fire( this.sparks, R.sparks * this.power );
-		if ( R.smash ) this.child( 'smash', { position: this._hit, power: this.power, flash: this.flash, scale: this.spawnScale } );
+		if ( R.smash ) this.child( 'smash', { position: this._hit, power: this.power, dir: this._dir, flash: this.flash, scale: this.spawnScale } );
 		else if ( this.flash > 0 ) this._showGlint( this._hit, K.hitFlash.size * this.sp * S * ( 0.5 + 0.5 * this.flash ), K.hitFlash.life, 2.2 * this.flash + 0.4 );
 		if ( this.flash > 0 ) {
 
@@ -351,7 +353,7 @@ export function bladeSlashDef( { id = 'slash', maxPool = 4, preload = 3, smash =
 		layerList: SLASH_LAYER_LIST,
 		layerLint: { dark: false }, // 冰 / 光元素的刀光没有暗层（layer-lint.js：冰、光这类传 dark: false）
 		budget: { maxParticles: 40 },
-		timeline: { first: SLASH.windup * SLASH.glint.at, last: SLASH.windup + SLASH.sweep, end: SLASH.windup + SLASH.sweep + SLASH.layers.body.life * 1.2 },
+		timeline: { first: SLASH.windup * SLASH.glint.at, last: SLASH.windup + SLASH.sweep, end: SLASH.windup + SLASH.sweep + SLASH.layers.body.life * SLASH.roles.final.life },
 		flashes: [ SLASH.windup + 0.05 ],
 		hitstop: { core: 'realtime', sparks: 'freeze', ambient: 0.05 },
 		factory: ( director, def ) => new BladeSlashInstance( director, def )

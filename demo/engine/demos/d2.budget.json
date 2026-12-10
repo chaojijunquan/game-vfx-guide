@@ -7,10 +7,10 @@
       "particles": 29,
       "emitters": 1,
       "draw_calls": 8,
-      "draw_calls_max": 6,
-      "post_passes": 2,
+      "draw_calls_max": 10,
+      "post_passes": 3,
       "texture_kb": 1561,
-      "duration_ms": 850,
+      "duration_ms": 683,
       "flash_times_ms": [
         167,
         433,
@@ -37,18 +37,18 @@
           "kind": "ribbon"
         }
       ],
-      "bright_coverage_pct": 2.474,
+      "bright_coverage_pct": 2.211,
       "fullscreen_flash": false,
-      "overdraw_layers": 5,
-      "overdraw_hot_area": 0.0625
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.0633
     }
   ],
   "scene": {
     "peak_concurrent_effects": 3,
     "global_particles": 29,
     "frame_draw_calls": 38,
-    "gpu_frame_ms": 0.102,
-    "bright_coverage_pct": 2.474
+    "gpu_frame_ms": 0.471,
+    "bright_coverage_pct": 2.211
   },
   "accessibility": {
     "reduced_flash": true,
@@ -117,90 +117,90 @@
         270
       ],
       "every_steps": 1,
-      "until_step": 91,
+      "until_step": 89,
       "tiers": {
         "high": {
           "D2-combo": {
-            "layers": 5,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 5,
-            "covered_p95": 5,
-            "p95_multi": 5,
-            "max": 11,
-            "fragments_per_covered": 1.993,
-            "covered_pct": 4.133,
-            "step": 27,
-            "t_s": 0.45,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 12,
+            "fragments_per_covered": 1.575,
+            "covered_pct": 14.52,
+            "step": 59,
+            "t_s": 0.9833,
             "surviving_layers": 3,
             "surviving_p95": 3,
-            "surviving_max": 4,
+            "surviving_max": 11,
             "peak_max": 25,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0625
+            "hot_area_pct": 0.0633
           },
           "scene": {
-            "layers": 5,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 5,
-            "covered_p95": 5,
-            "p95_multi": 5,
-            "max": 11,
-            "fragments_per_covered": 1.993,
-            "covered_pct": 4.133,
-            "step": 27,
-            "t_s": 0.45,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 12,
+            "fragments_per_covered": 1.575,
+            "covered_pct": 14.52,
+            "step": 59,
+            "t_s": 0.9833,
             "surviving_layers": 3,
             "surviving_p95": 3,
-            "surviving_max": 4,
+            "surviving_max": 11,
             "peak_max": 25,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0625
+            "hot_area_pct": 0.0633
           }
         },
         "med": {
           "D2-combo": {
-            "layers": 5,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 5,
-            "covered_p95": 5,
-            "p95_multi": 5,
-            "max": 8,
-            "fragments_per_covered": 1.98,
-            "covered_pct": 4.127,
-            "step": 27,
-            "t_s": 0.45,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 10,
+            "fragments_per_covered": 1.562,
+            "covered_pct": 14.52,
+            "step": 59,
+            "t_s": 0.9833,
             "surviving_layers": 3,
-            "surviving_p95": 3,
-            "surviving_max": 4,
+            "surviving_p95": 2,
+            "surviving_max": 9,
             "peak_max": 15,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.216
+            "hot_area_pct": 0.0671
           },
           "scene": {
-            "layers": 5,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 5,
-            "covered_p95": 5,
-            "p95_multi": 5,
-            "max": 8,
-            "fragments_per_covered": 1.98,
-            "covered_pct": 4.127,
-            "step": 27,
-            "t_s": 0.45,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 10,
+            "fragments_per_covered": 1.562,
+            "covered_pct": 14.52,
+            "step": 59,
+            "t_s": 0.9833,
             "surviving_layers": 3,
-            "surviving_p95": 3,
-            "surviving_max": 4,
+            "surviving_p95": 2,
+            "surviving_max": 9,
             "peak_max": 15,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.216
+            "hot_area_pct": 0.0671
           }
         },
         "low": {
@@ -211,11 +211,11 @@
             "layers_multi": 3,
             "covered_p95": 3,
             "p95_multi": 3,
-            "max": 9,
-            "fragments_per_covered": 1.341,
-            "covered_pct": 14.501,
-            "step": 52,
-            "t_s": 0.8667,
+            "max": 4,
+            "fragments_per_covered": 1.505,
+            "covered_pct": 2.586,
+            "step": 27,
+            "t_s": 0.45,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 2,
@@ -231,11 +231,11 @@
             "layers_multi": 3,
             "covered_p95": 3,
             "p95_multi": 3,
-            "max": 9,
-            "fragments_per_covered": 1.341,
-            "covered_pct": 14.501,
-            "step": 52,
-            "t_s": 0.8667,
+            "max": 4,
+            "fragments_per_covered": 1.505,
+            "covered_pct": 2.586,
+            "step": 27,
+            "t_s": 0.45,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 2,
@@ -251,96 +251,66 @@
       "discard_materials": 0,
       "breakdown": {
         "D2-combo": {
-          "step": 27,
-          "t": 0.45,
-          "layers": 5,
-          "p95": 5,
-          "p95Multi": 5,
-          "max": 11,
-          "fragmentsPerCovered": 1.993,
-          "coveredPct": 4.133,
-          "hotPixels": 294,
+          "step": 59,
+          "t": 0.9833,
+          "layers": 4,
+          "p95": 3,
+          "p95Multi": 3,
+          "max": 12,
+          "fragmentsPerCovered": 1.575,
+          "coveredPct": 14.52,
+          "hotPixels": 205,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
-              "name": "slash.body",
-              "kind": "mesh",
-              "fragments": 2115,
-              "coveredPct": 1.632,
-              "max": 1,
-              "hotMean": 1,
-              "layersWithout": 4,
-              "p95Without": 4
-            },
-            {
-              "name": "slash.glint",
-              "kind": "mesh",
-              "fragments": 1296,
-              "coveredPct": 1,
-              "max": 1,
-              "hotMean": 1,
-              "layersWithout": 4,
-              "p95Without": 4
-            },
-            {
-              "name": "slash.body",
-              "kind": "mesh",
-              "fragments": 3623,
-              "coveredPct": 2.796,
-              "max": 1,
-              "hotMean": 0.844,
-              "layersWithout": 4,
-              "p95Without": 4
-            },
-            {
-              "name": "slash.inner",
-              "kind": "mesh",
-              "fragments": 1237,
-              "coveredPct": 0.954,
-              "max": 1,
-              "hotMean": 0.84,
-              "layersWithout": 4,
-              "p95Without": 4
-            },
-            {
-              "name": "batch0[slash.sparks, slash.sparks]",
+              "name": "batch0[slash.sparks]",
               "kind": "batch",
-              "fragments": 212,
-              "coveredPct": 0.073,
-              "max": 8,
-              "hotMean": 0.561,
-              "layersWithout": 5,
-              "p95Without": 4
+              "fragments": 551,
+              "coveredPct": 0.159,
+              "max": 9,
+              "hotMean": 2.683,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "smash.quad",
+              "kind": "mesh",
+              "fragments": 16384,
+              "coveredPct": 12.642,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 3,
+              "p95Without": 2
+            },
+            {
+              "name": "slash.body",
+              "kind": "mesh",
+              "fragments": 6665,
+              "coveredPct": 5.143,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 3,
+              "p95Without": 2
             },
             {
               "name": "slash.inner",
               "kind": "mesh",
-              "fragments": 1293,
-              "coveredPct": 0.998,
+              "fragments": 3911,
+              "coveredPct": 3.018,
               "max": 1,
-              "hotMean": 0.534,
+              "hotMean": 0.907,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "slash.gold",
+              "kind": "mesh",
+              "fragments": 2128,
+              "coveredPct": 1.642,
+              "max": 1,
+              "hotMean": 0.078,
               "layersWithout": 4,
-              "p95Without": 4
-            },
-            {
-              "name": "slash.gold",
-              "kind": "mesh",
-              "fragments": 149,
-              "coveredPct": 0.115,
-              "max": 1,
-              "hotMean": 0.306,
-              "layersWithout": 5,
-              "p95Without": 4
-            },
-            {
-              "name": "slash.gold",
-              "kind": "mesh",
-              "fragments": 750,
-              "coveredPct": 0.579,
-              "max": 1,
-              "hotMean": 0.16,
-              "layersWithout": 5,
-              "p95Without": 5
+              "p95Without": 3
             }
           ]
         }
@@ -354,17 +324,17 @@
           "particles": 29,
           "emitters": 1,
           "draw_calls": 8,
-          "draw_calls_max": 6,
+          "draw_calls_max": 10,
           "texture_kb": 1561,
-          "duration_ms": 850,
-          "bright_coverage_pct": 2.474,
-          "overdraw_layers": 5,
-          "overdraw_hot_area": 0.0625
+          "duration_ms": 683,
+          "bright_coverage_pct": 2.211,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0633
         },
         "scene": {
           "global_particles": 29,
           "frame_draw_calls": 38,
-          "bright_coverage_pct": 2.474,
+          "bright_coverage_pct": 2.211,
           "peak_concurrent_effects": 3
         },
         "peak_flashes_per_s": 0
@@ -374,17 +344,17 @@
           "particles": 17,
           "emitters": 1,
           "draw_calls": 8,
-          "draw_calls_max": 6,
+          "draw_calls_max": 10,
           "texture_kb": 409,
-          "duration_ms": 850,
-          "bright_coverage_pct": 2.479,
-          "overdraw_layers": 5,
-          "overdraw_hot_area": 0.216
+          "duration_ms": 683,
+          "bright_coverage_pct": 2.214,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0671
         },
         "scene": {
           "global_particles": 17,
           "frame_draw_calls": 38,
-          "bright_coverage_pct": 2.479,
+          "bright_coverage_pct": 2.214,
           "peak_concurrent_effects": 3
         },
         "peak_flashes_per_s": 0
@@ -394,17 +364,17 @@
           "particles": 9,
           "emitters": 1,
           "draw_calls": 4,
-          "draw_calls_max": 4,
+          "draw_calls_max": 6,
           "texture_kb": 344,
-          "duration_ms": 850,
-          "bright_coverage_pct": 1.801,
+          "duration_ms": 683,
+          "bright_coverage_pct": 1.788,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0463
         },
         "scene": {
           "global_particles": 9,
           "frame_draw_calls": 18,
-          "bright_coverage_pct": 1.801,
+          "bright_coverage_pct": 1.788,
           "peak_concurrent_effects": 3
         },
         "peak_flashes_per_s": 0
@@ -426,84 +396,84 @@
         "high": {
           "arcs": {
             "first": {
-              "covered_pct": 2.26,
+              "covered_pct": 1.978,
               "step": 16,
               "t_s": 0.2667,
               "layers": 2
             },
             "link": {
-              "covered_pct": 2.809,
+              "covered_pct": 2.461,
               "step": 32,
               "t_s": 0.5333,
               "layers": 2
             },
             "final": {
-              "covered_pct": 4.718,
-              "step": 59,
-              "t_s": 0.9833,
-              "layers": 3
+              "covered_pct": 4.073,
+              "step": 63,
+              "t_s": 1.05,
+              "layers": 2
             }
           },
           "combo_peak": {
-            "covered_pct": 5.268,
-            "step": 59
+            "covered_pct": 4.623,
+            "step": 60
           }
         },
         "med": {
           "arcs": {
             "first": {
-              "covered_pct": 2.248,
+              "covered_pct": 1.968,
               "step": 15,
               "t_s": 0.25,
               "layers": 2
             },
             "link": {
-              "covered_pct": 2.788,
+              "covered_pct": 2.437,
               "step": 32,
               "t_s": 0.5333,
               "layers": 2
             },
             "final": {
-              "covered_pct": 4.715,
-              "step": 59,
-              "t_s": 0.9833,
-              "layers": 3
+              "covered_pct": 4.022,
+              "step": 63,
+              "t_s": 1.05,
+              "layers": 2
             }
           },
           "combo_peak": {
-            "covered_pct": 5.264,
-            "step": 59
+            "covered_pct": 4.616,
+            "step": 60
           }
         },
         "low": {
           "arcs": {
             "first": {
-              "covered_pct": 2.186,
-              "step": 15,
-              "t_s": 0.25,
+              "covered_pct": 1.925,
+              "step": 16,
+              "t_s": 0.2667,
               "layers": 1
             },
             "link": {
-              "covered_pct": 2.687,
+              "covered_pct": 2.366,
               "step": 32,
               "t_s": 0.5333,
               "layers": 1
             },
             "final": {
-              "covered_pct": 4.568,
-              "step": 59,
-              "t_s": 0.9833,
+              "covered_pct": 3.923,
+              "step": 63,
+              "t_s": 1.05,
               "layers": 1
             }
           },
           "combo_peak": {
-            "covered_pct": 5.123,
-            "step": 59
+            "covered_pct": 4.529,
+            "step": 60
           }
         }
       },
       "arc_cover_limit_pct": 5.0,
-      "arc_cover_note": "单次刀光弧屏占（设计书 §3.2 D2 期望 <= 5%）：逐步走完一套三连，每一步把别的实例（另外两刀、Smash）藏起来，只留这一刀（三条带 + 星芒；火花在共用的粒子批里藏不掉，算在里面），读 overdraw 诊断模式 surviving 计数的覆盖率（输出看得见的像素占离屏目标的比例），每刀取整段里最大的那一步。combo_peak 是不藏任何东西时整套三连的峰值（终结击的刀光 + Smash 白环与花瓣 + 火花同屏），不是单刀的数。相机是实验室默认机位（侧面中景）",
+      "arc_cover_note": "单次刀光弧屏占（设计书 §3.2 D2 期望 <= 5%）：逐步走完一套三连，每一步把别的实例（另外两刀、Smash）藏起来，只留这一刀（三条带 + 星芒；火花在共用的粒子批里藏不掉，算在里面），读 overdraw 诊断模式 surviving 计数的覆盖率（输出看得见的像素占离屏目标的比例），每刀取整段里最大的那一步。combo_peak 是不藏任何东西时整套三连的峰值（终结击的刀光 + Smash 白环与碎片 + 火花同屏），不是单刀的数。相机是实验室默认机位（侧面中景）",
       "hits": {
         "high": [
           {
@@ -570,7 +540,28 @@
         "reduced-motion": 0,
         "hitfeel-off": 0.344
       },
-      "flash_note": "flash_times_ms = 示范实测的三次 hit 事件时刻（demo.flashTimes()，每次命中向 Director 申请一次局部闪光）；起手的剑尖星芒是很小的局部亮点，不计"
+      "flash_note": "flash_times_ms = 示范实测的三次 hit 事件时刻（demo.flashTimes()，每次命中向 Director 申请一次局部闪光）；起手的剑尖星芒是很小的局部亮点，不计",
+      "post_passes": {
+        "high": 3,
+        "med": 3,
+        "low": 0
+      },
+      "strips": {
+        "high": [
+          "body",
+          "inner",
+          "gold"
+        ],
+        "med": [
+          "body",
+          "inner",
+          "gold"
+        ],
+        "low": [
+          "body"
+        ]
+      },
+      "budget_note": "post_passes 按「项」算：管线里打开的全屏 pass（pipe.passCount：扰动采样、选择性 bloom 各 1 项）+ 色差 1 项（色差并在合成那一步里、不另开全屏 pass，pipe.passCount 不算它，导出时补记，lab.js）；low 档不开 bloom 和色差。手机对照 low 档的读数，mobile / high 的上限是 2。strips = 这一档真建出来的刀光带（low 只有 body）。draw_calls_max 按同一时刻两刀在场算（示范 groupMeta.instances，lab.js），所以 draw_calls（实测峰值）<= draw_calls_max；预算脚本没有顶点数 / 条带数的上限项，刀光带的列数另记在 lab_check 的 11-d2-run-* 里（high 约 680 列 × 3 条 × 2 刀）"
     }
   }
 }

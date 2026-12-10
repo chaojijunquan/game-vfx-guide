@@ -430,6 +430,10 @@ async function main() {
 			const gm = metaOf( key );
 			const ids = demoUsed.effectIds[ key ].filter( ( id ) => director.defs.has( id ) );
 			const g = director.footprintGroup( groupName( key ) );
+			// 结构上限：Director 按「每个预设一个实例」算；一个预设同时有几个实例在场的示范（D2 连招：前一刀的尾巴还在、后一刀已经起手）
+			// 在 groupMeta 里写 instances: { 预设 id: 同时在场的个数 }，多出来的实例各加一份网格数（粒子批是共用的，不加）。
+			// 不写就是 1（D1），数字不变。这样 draw_calls（实测峰值）<= draw_calls_max 在 D2 里也成立（ART-D2-FIX 第 6 条）
+			const extraMeshes = ids.reduce( ( n, id ) => n + Math.max( 0, ( ( gm.instances && gm.instances[ id ] ) || 1 ) - 1 ) * ( ( director.footprint( id ) || {} ).meshes || 0 ), 0 );
 			const flashes = new Set();
 			for ( const id of ids ) if ( inTier( id ) ) for ( const f of director.defs.get( id ).flashes || [] ) flashes.add( Math.round( f * 1000 ) );
 			const probe = {
@@ -437,9 +441,11 @@ async function main() {
 				start_ms: gm.start === 'hit' ? hitMs : 0,
 				// 示范自己量了闪光时刻（一个预设连放几次的连招，D2）就用它的；否则用各预设声明的 flashes
 				flash_times_ms: typeof demo.flashTimes === 'function' ? demo.flashTimes( key ) : [ ...flashes ].sort( ( a, b ) => a - b ),
-				post_passes: gm.post ? pipe.passCount : 0, // 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）
+				// 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）。色差（P02）并在合成那一步里、不另开全屏 pass，pipe.passCount 不算它；
+				// 预算口径按「项」算（vfx_budget_check.py 把色差列为一项后处理），所以开了 ca 的示范这里加 1（D1 不开 ca，数字不变）
+				post_passes: gm.post ? pipe.passCount + ( pipe.options.ca === true ? 1 : 0 ) : 0,
 				particles: state.groupParticles[ key ] || 0,
-				group: { drawCalls: g.drawCalls, drawCallsMax: g.drawCallsMax },
+				group: { drawCalls: g.drawCalls, drawCallsMax: g.drawCallsMax + extraMeshes },
 				defs: ids.map( probeDef )
 			};
 			// 层清单与静态检查（E8，Director.layerManifest）：按组里第一个预设（主特效）；layer_count 按 role 去重，layer_lint 是问题代码

@@ -3,7 +3,8 @@
 //       K01 quarks 批（命中火花）· 瞬时光源（光池）· 贴图清单 demo/assets/vfx-tex/（slash_body / slash_glow / slash_edge，代码生成）
 // 关键参数（设计书 §3.2 D2 行；出处 G2 §1.1 rollshade slash、G2 §1.7 XSXB-Slash、G4 §1.1 tslfx Smash）：
 //   每一刀起手 0.12 s、挥砍 0.18 s、sweep 190°；三层 body 0.8 m / inner 0.5 m / gold 0.22 m（× √力量）；
-//   终结击带 Smash 6 片 0.5 s 和色差脉冲 0.4（0.12 s）；hit 事件的 role = first / link / final。
+//   拖尾寿命照 N5 模板的 trail 0.24 s：三刀 0.216 / 0.24 / 0.252 s（顿帧冻住的时间另算）；带头是收尖的（贴图里画的一道弧形前缘），两头都收成角；
+//   终结击带 Smash（6 片不等边的冰蓝碎片，顺着刀的走向甩成扇面，0.5 s）和色差脉冲 0.4（0.12 s）；hit 事件的 role = first / link / final。
 // 节奏（三刀不一样）：
 //   first  轻快：斜劈（上后 → 下前），力量 0.8，刀尖半径 1.4 m；顿帧建议 40 ms
 //   link   衔接：first 一收刀就起手，反手上撩（下前 → 上后），力量 1.0，半径 1.5 m；顿帧建议 12 ms（连击段 30%）
@@ -70,7 +71,8 @@ export const D2 = {
 	post: { ca: true }, // 管线要开 P02 色差（low 档不开，lab.js pipelineOptions）
 	effectIds: { combo: [ 'slash', 'smash' ] },
 	// 预算 JSON 里这一组怎么记（lab.js budgetJson）：从本轮开始算、整帧管线记在它上面、高亮取整段峰值、闪光时刻用实测的 hit 时刻
-	groupMeta: { combo: { start: 0, post: true, bright: 'all' } },
+	// instances：同一时刻最多两刀在场（一刀从起手到尾巴散完约 0.55 s，三刀相隔 0.3 / 0.36 s）—— 预算 JSON 的 draw_calls_max 按两个 slash 实例算
+	groupMeta: { combo: { start: 0, post: true, bright: 'all', instances: { slash: 2 } } },
 
 	/** setup 之前调：按档位加载贴图（档位在加载时定，运行中切档不换贴图）。 */
 	async preload( { tier } ) {

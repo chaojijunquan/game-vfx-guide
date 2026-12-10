@@ -315,7 +315,8 @@ export const CHROMA_MAX_SECONDS = 0.15;
  * 色差脉冲（P02，D2）：受击那一下的一次性脉冲，强度从放行值线性降到 0。只有这一种用法（不做常驻色差）。
  * request(now, strength, seconds, { reducedMotion })：强度夹到 CHROMA_MAX、时长夹到 CHROMA_MAX_SECONDS；
  * 减动模式一律返回 0（色差会造成眩晕感）；在场的脉冲此刻还比新请求强时保留在场的那个。返回放行的强度。
- * value(now)：此刻的强度（按模拟时间算，同 seed 同曲线；now 早于起点或过了时长都是 0）。
+ * value(now, allowed = true)：此刻的强度（按模拟时间算，同 seed 同曲线；now 早于起点或过了时长都是 0）；allowed 为假时一律 0。
+ * cancel()：丢掉在场的脉冲（切到不让出的状态时调，切回来也不会接着播剩下的半截）。
  */
 export class ChromaPulse {
 
@@ -323,7 +324,7 @@ export class ChromaPulse {
 
 		this.maxStrength = maxStrength;
 		this.maxSeconds = maxSeconds;
-		this.stats = { allowed: 0, denied: 0, clamped: 0 };
+		this.stats = { allowed: 0, denied: 0, clamped: 0, cancelled: 0 };
 		this.reset();
 
 	}
@@ -357,13 +358,30 @@ export class ChromaPulse {
 
 	}
 
-	value( now ) {
+	value( now, allowed = true ) {
 
-		if ( ! ( this.seconds > 0 ) ) return 0;
+		if ( ! allowed || ! ( this.seconds > 0 ) ) return 0;
 		const x = ( now - this.t0 ) / this.seconds;
 		return x < 0 || x >= 1 ? 0 : this.strength * ( 1 - x );
 
 	}
+
+	cancel() {
+
+		if ( this.seconds > 0 ) this.stats.cancelled ++;
+		this.reset();
+
+	}
+
+}
+
+/**
+ * 色差脉冲此刻让不让出：low 档和减动模式都不出。申请时拦一次（requestChroma），读值时再拦一次（chromaValue）——
+ * 脉冲播到一半才切到 low 档或打开减动的，当帧就要归零，不能等它自己播完（ART-D2 审查 P2）。
+ */
+export function chromaAllowed( { tier, reducedMotion } ) {
+
+	return tier !== 'low' && ! reducedMotion;
 
 }
 

@@ -44,7 +44,7 @@
 import { Group, Mesh, InstancedMesh, DynamicDrawUsage, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer, RenderMode } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, ChromaPulse, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate, syncReadFramebuffer } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, ChromaPulse, chromaAllowed, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate, syncReadFramebuffer } from './director-core.js';
 import { textureKB } from './textures.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
@@ -1773,10 +1773,13 @@ export class VFXDirector {
 
 	}
 
-	/** 当前色差强度 0..0.6（按模拟时间线性衰减；顿帧期间模拟时间照走，脉冲照常播完）。 */
+	/**
+	 * 当前色差强度 0..0.6（按模拟时间线性衰减；顿帧期间模拟时间照走，脉冲照常播完）。
+	 * low 档或减动模式下一律 0：脉冲播到一半才切档 / 开减动的，这一帧起就读到 0（setTier / setSafety 同时把在场的脉冲丢掉）。
+	 */
 	chromaValue() {
 
-		return this.chromaPulse.value( this.time );
+		return this.chromaPulse.value( this.time, chromaAllowed( this ) );
 
 	}
 
@@ -2012,6 +2015,7 @@ export class VFXDirector {
 			inst.onTier( tier );
 
 		}
+		if ( ! chromaAllowed( this ) ) this.chromaPulse.cancel(); // 色差脉冲播到一半切到 low 档：立刻停
 		this._emit( 'tier', { tier, auto: this.auto, change } );
 
 	}
@@ -2020,6 +2024,7 @@ export class VFXDirector {
 
 		this.reducedFlash = !! reducedFlash;
 		this.reducedMotion = !! reducedMotion;
+		if ( ! chromaAllowed( this ) ) this.chromaPulse.cancel(); // 色差脉冲播到一半开了减动：立刻停
 
 	}
 
