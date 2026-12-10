@@ -24,6 +24,7 @@ GEN = HERE / "gen"
 OUT = ROOT / "source-notes" / "asset-sources.md"
 
 BAKE = "本仓烘焙器生成（`source-notes/art-tex/baker.js` 流体模拟 + 体渲染，预设 `{preset}`，64 帧、每格 128 px，线性预乘空间整数倍盒式缩小）；命令见下文「重新生成」；`pack.py` 原样拷贝"
+CODE = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/slash.py` `{fn}`（{what}；{ss} 倍超采样后线性空间盒式平均，随机数是整数哈希），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
 AI = "AI 生成：Google Gemini API `gemini-nano-banana-3`，2026-12-09，含 SynthID 隐形水印，经后处理"
 # 运行时贴图 → 来源。inputs 是 gen/prompts.json 里的生成名。
 RUNTIME = {
@@ -40,6 +41,11 @@ RUNTIME = {
     "decal_128.png": (["c5_scorch_01", "c5_scorch_02"], "`pack.py` `decal`：同上，缩到 128"),
     "tiles_256.png": (["c1_tile_00", "c1_tile_02"], "`pack.py` `tiles`：各按 2%–98% 分位归一，合包成数据贴图（R 细密卷曲湍流 · G 柔和分形团块 · B R 的 64 px 低频版），缩到 256"),
     "tiles_128.png": (["c1_tile_00", "c1_tile_02"], "`pack.py` `tiles`：同上，缩到 128"),
+    "slash_body_1024.png": CODE.format(fn="body(1024, 256)", what="D2 刀光带刀身：近白 / 本色 / 深色三档硬边色阶 + 细亮丝 + 深蓝描边，轮廓是每行各自的熄灭年龄（u = 年龄、v = 刀根到刀尖）", ss=4),
+    "slash_body_512.png": CODE.format(fn="body(512, 128)", what="同上，med / low 档用的小图", ss=4),
+    "slash_edge_512.png": CODE.format(fn="edge(512, 64)", what="D2 刀尖亮线：一条主线 + 两根细丝，由粗收尖", ss=4),
+    "slash_edge_256.png": CODE.format(fn="edge(256, 32)", what="同上，med 档用的小图", ss=4),
+    "slash_glow_128.png": CODE.format(fn="glow(128, 32)", what="D2 内层柔光（high / med 档）：刀头亮、往两侧淡出的软带，每一行跟着刀身那一行的熄灭年龄提前收到 0", ss=4),
 }
 # 后处理函数的一句话说明（gen/proc_stage1.py）
 STEP_NOTE = {

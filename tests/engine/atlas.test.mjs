@@ -134,7 +134,7 @@ test( 'png-data：不支持的格式当场报错并写明是哪一项（16 位�
 
 } );
 
-test( '清单：每档列出的文件都在仓里，尺寸是 2 的幂的正方形，图集能被格数整除；仓里没有清单之外的 PNG', () => {
+test( '清单：每档列出的文件都在仓里，尺寸是 2 的幂的正方形（刀光带贴图 kind = ribbon 是长条，两边各自是 2 的幂），图集能被格数整除；仓里没有清单之外的 PNG', () => {
 
 	const used = new Set();
 	for ( const tier of ATLAS_TIERS ) {
@@ -143,8 +143,10 @@ test( '清单：每档列出的文件都在仓里，尺寸是 2 的幂的正方�
 
 			used.add( file );
 			const h = parsePng( readFileSync( join( TEX, file ) ) );
-			assert.equal( h.width, h.height, `${ file } 不是正方形` );
-			assert.equal( h.width & ( h.width - 1 ), 0, `${ file } 边长不是 2 的幂` );
+			if ( info.kind === 'ribbon' ) assert.ok( h.width > h.height && ! info.grid, `${ file }：刀光带贴图是横向长条（u = 年龄），不分格` );
+			else assert.equal( h.width, h.height, `${ file } 不是正方形` );
+			assert.equal( h.width & ( h.width - 1 ), 0, `${ file } 宽不是 2 的幂` );
+			assert.equal( h.height & ( h.height - 1 ), 0, `${ file } 高不是 2 的幂` );
 			assert.equal( h.colorType, 6, `${ file } 不是 RGBA` );
 			if ( info.grid ) {
 
@@ -166,9 +168,10 @@ test( '清单：每档列出的文件都在仓里，尺寸是 2 的幂的正方�
 test( '清单：low 档不加载烘焙爆炸和尘团（纯单帧），改用烟团单帧；high / med 相反', () => {
 
 	const names = ( tier ) => atlasFiles( manifest, tier ).map( ( e ) => e.name ).sort();
-	assert.deepEqual( names( 'high' ), [ 'decal', 'dust_burst', 'ember', 'explosion', 'fire_ball', 'fire_burst', 'fire_loop', 'tiles' ] );
+	assert.deepEqual( names( 'high' ), [ 'decal', 'dust_burst', 'ember', 'explosion', 'fire_ball', 'fire_burst', 'fire_loop', 'slash_body', 'slash_edge', 'slash_glow', 'tiles' ] );
 	assert.deepEqual( names( 'med' ), names( 'high' ) );
-	assert.deepEqual( names( 'low' ), [ 'decal', 'ember', 'fire_ball', 'fire_burst', 'fire_loop', 'smoke_puff', 'tiles' ] );
+	// low：刀光只留刀身一张（不画柔光层和金线，T1-blade-slash.js）
+	assert.deepEqual( names( 'low' ), [ 'decal', 'ember', 'fire_ball', 'fire_burst', 'fire_loop', 'slash_body', 'smoke_puff', 'tiles' ] );
 	assert.equal( manifest.textures.explosion.track.length, 64 );
 	assert.ok( manifest.textures.fire_burst.rms_radius > 0.1 && manifest.textures.dust_burst.base > 0.5 );
 

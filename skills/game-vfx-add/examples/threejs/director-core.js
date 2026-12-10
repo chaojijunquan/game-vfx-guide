@@ -307,6 +307,66 @@ export class PulseGuard {
 
 }
 
+/** 色差脉冲（P02）的上限：强度 0.6、时长 0.15 s（vfx-matrix §6.3 P02：受击脉冲 0.3–0.6，≤150 ms）。 */
+export const CHROMA_MAX = 0.6;
+export const CHROMA_MAX_SECONDS = 0.15;
+
+/**
+ * 色差脉冲（P02，D2）：受击那一下的一次性脉冲，强度从放行值线性降到 0。只有这一种用法（不做常驻色差）。
+ * request(now, strength, seconds, { reducedMotion })：强度夹到 CHROMA_MAX、时长夹到 CHROMA_MAX_SECONDS；
+ * 减动模式一律返回 0（色差会造成眩晕感）；在场的脉冲此刻还比新请求强时保留在场的那个。返回放行的强度。
+ * value(now)：此刻的强度（按模拟时间算，同 seed 同曲线；now 早于起点或过了时长都是 0）。
+ */
+export class ChromaPulse {
+
+	constructor( { maxStrength = CHROMA_MAX, maxSeconds = CHROMA_MAX_SECONDS } = {} ) {
+
+		this.maxStrength = maxStrength;
+		this.maxSeconds = maxSeconds;
+		this.stats = { allowed: 0, denied: 0, clamped: 0 };
+		this.reset();
+
+	}
+
+	reset() {
+
+		this.t0 = 0;
+		this.strength = 0;
+		this.seconds = 0;
+
+	}
+
+	request( now, strength, seconds = 0.12, { reducedMotion = false } = {} ) {
+
+		if ( ! ( strength > 0 ) || ! ( seconds > 0 ) ) return 0;
+		if ( reducedMotion ) {
+
+			this.stats.denied ++;
+			return 0;
+
+		}
+
+		const k = Math.min( strength, this.maxStrength ), d = Math.min( seconds, this.maxSeconds );
+		if ( k < strength || d < seconds ) this.stats.clamped ++;
+		if ( this.value( now ) >= k ) return k; // 在场的更强：不打断
+		this.t0 = now;
+		this.strength = k;
+		this.seconds = d;
+		this.stats.allowed ++;
+		return k;
+
+	}
+
+	value( now ) {
+
+		if ( ! ( this.seconds > 0 ) ) return 0;
+		const x = ( now - this.t0 ) / this.seconds;
+		return x < 0 || x >= 1 ? 0 : this.strength * ( 1 - x );
+
+	}
+
+}
+
 // ---------------------------------------------------------------------------
 // E2 按移动距离发射（p2-notes §4.3：quarks 的 emissionOverDistance 不在线段上插值，照样成串）
 // ---------------------------------------------------------------------------

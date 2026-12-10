@@ -1,6 +1,6 @@
 # art-tex —— 特效贴图的来源：流体烘焙器 + 单帧后处理
 
-这里是 `demo/assets/vfx-tex/`（D1 用的运行时贴图）怎么来的全部脚本与输入。贴图本身的来源、尺寸、sha1 登记在 `source-notes/asset-sources.md`。
+这里是 `demo/assets/vfx-tex/`（D1、D2 用的运行时贴图）怎么来的全部脚本与输入。贴图本身的来源、尺寸、sha1 登记在 `source-notes/asset-sources.md`。
 
 ## 文件
 
@@ -13,6 +13,7 @@
 | `edge_stats.py` | 量图集每帧离格边 4 px 的 alpha 峰值与包围盒（格边要留透明，不然相邻格渗色） |
 | `gen/*.png` | AI 生成图后处理后的母版（10 张，`pack.py` 的输入）；`gen/prompts.json` 是它们的生成记录（模型、日期、提示词、后处理步骤） |
 | `gen/proc_stage1.py` | 生成图的后处理脚本，原样留档。它读的原始输出目录没有进仓，只作步骤说明 |
+| `slash.py` | D2 刀光带的三张贴图（刀身、刀尖亮线、柔光），全是代码画的：numpy、4 倍超采样、整数哈希随机，逐字节可复现；由 `pack.py` 调用 |
 | `pack.py` | 把烘焙图集和母版处理成运行时贴图，写 `demo/assets/vfx-tex/` 与 `manifest.json`；`--check` 只核对逐字节一致 |
 | `register.py` | 生成 / 核对 `source-notes/asset-sources.md` |
 

@@ -15,6 +15,6 @@
 
 ## 贴图
 
-贴图配方（`recipes/C01b-impact-atlas.js`、`recipes/C02b-projectile-atlas.js`）用到的贴图不在本目录，也不镜像进技能包（约 1.2 MB）：
+贴图配方（`recipes/C01b-impact-atlas.js`、`recipes/C02b-projectile-atlas.js`、`recipes/T1-blade-slash.js`）用到的贴图不在本目录，也不镜像进技能包（约 1.2 MB）：
 真源是 `demo/assets/vfx-tex/`（清单 `manifest.json`），由 `atlas.js` 的 `loadAtlasSet(目录, { tier })` 在注册预设之前加载。
 每张贴图的来源、尺寸、sha1 登记在 `source-notes/asset-sources.md`；怎么重新生成见 `source-notes/art-tex/README.md`。

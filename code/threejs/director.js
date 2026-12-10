@@ -9,7 +9,7 @@
 //       trackFootprint(groups) / footprintGroup(name)（几个预设合成一个特效组的足迹）· parts(id) / textures(id)（预算 JSON 实读）·
 //       footprintLive()（最近一步特效真会画的 draw call）· renderUnits()（这一帧真会画的网格与批，overdraw 诊断用）· layerManifest(id)（层清单 + 检查）
 //       strips(id)（条带清单：刀光带 / 尾迹带，ENG-3）
-//       requestFlash / requestPulse / requestDim（闪光、整屏提亮、场景压暗都经守卫）· dimValue() · light() → LightHandle · releaseLight(h)
+//       requestFlash / requestPulse / requestDim（闪光、整屏提亮、场景压暗都经守卫）· requestChroma / chromaValue（P02 色差脉冲）· dimValue() · light() → LightHandle · releaseLight(h)
 // 实例（VFXInstance）：addSystem(ps, { layer, baseRate, baseBurst, sortEvery, spacing, spacingMode, bursts, onDeath, onFloor, rateCurve }) · addMesh · addInstanced ·
 //       addDistortion / showDistortion · fire(entry) · child(name, params)（def.children）· emitSweep(entry, { points, count, duration }) · breakTrail
 //       条带（ENG-3）：尾迹带 = K01 trailSystem() 建的系统，照常 addSystem；刀光带 = ribbon.js 的 BladeRibbon，addMesh(ribbon.mesh) 登记
@@ -44,7 +44,7 @@
 import { Group, Mesh, InstancedMesh, DynamicDrawUsage, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer, RenderMode } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate, syncReadFramebuffer } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, ChromaPulse, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate, syncReadFramebuffer } from './director-core.js';
 import { textureKB } from './textures.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
@@ -897,6 +897,8 @@ export class VFXDirector {
 		this.reducedMotion = !! this.o.reducedMotion;
 		this.flashLimiter = new FlashLimiter();
 		this.pulseGuard = new PulseGuard();
+		this.chromaPulse = new ChromaPulse(); // P02 色差脉冲：值在 Director 这一处，带 ca 开关的管线渲染时读（_bindChroma）
+		this._chromaRead = () => this.chromaValue();
 		this.dimGuard = new DimGuard(); // E9 场景压暗：和整屏提亮同在 Director 这一处调度
 		this._dimRamp = new DimRamp(); // 「显示中的压暗值」全局只有这一份；各管线渲染时只读它（_bindDim），自己不存暗度
 		this._stepMode = false; // step() / advance() / setStepMode(true)：步进 / 取证模式，压暗随模拟时间走；tick() 回到实时模式（墙钟）
@@ -1644,6 +1646,7 @@ export class VFXDirector {
 		const next = pipe || null;
 		// 压暗：管线渲染时只读本 Director 的显示值（全局一份），自己不存暗度。旧管线保持绑定 —— 游戏还在渲它、或之后切回它，都显示同一个值
 		if ( next && typeof next._bindDim === 'function' ) next._bindDim( this._dimRead );
+		if ( next && typeof next._bindChroma === 'function' ) next._bindChroma( this._chromaRead ); // P02：管线开了 ca 才有这个入口
 		this._pipe = next;
 
 		this._pipeMainTarget = next && next.scenePass && next.scenePass.renderTarget ? next.scenePass.renderTarget : null;
@@ -1756,6 +1759,24 @@ export class VFXDirector {
 	requestPulse( delta ) {
 
 		return this.pulseGuard.request( this.time, delta, { reducedFlash: this.reducedFlash } );
+
+	}
+
+	/**
+	 * 色差脉冲请求（P02，受击那一下）：strength 夹到 0.6、seconds 夹到 0.15；减动模式与 low 档返回 0。返回放行的强度。
+	 * 要管线开了 ca 才看得见（buildPipeline({ ca: true }) + usePipeline）；接法 a / b 读 chromaValue() 自己做。
+	 */
+	requestChroma( strength, seconds = 0.12 ) {
+
+		if ( this.tier === 'low' ) return 0;
+		return this.chromaPulse.request( this.time, strength, seconds, { reducedMotion: this.reducedMotion } );
+
+	}
+
+	/** 当前色差强度 0..0.6（按模拟时间线性衰减；顿帧期间模拟时间照走，脉冲照常播完）。 */
+	chromaValue() {
+
+		return this.chromaPulse.value( this.time );
 
 	}
 
@@ -2027,6 +2048,7 @@ export class VFXDirector {
 		this._ambient.invalidate(); // 换灯后 reset、同一步命中也不复用旧的环境光（ART-D1 第 8 版审查 P2）
 		this.flashLimiter.reset();
 		this.pulseGuard.reset();
+		this.chromaPulse.reset();
 		this.dimGuard.reset(); // 只清目标；显示值按限速回到 0（reset 不能一帧回亮）。离屏取证要立即归零用 resetDim({ immediate: true })
 		for ( const l of this._lights ) this.releaseLight( l );
 		withNativeRandom( this._batchBound );

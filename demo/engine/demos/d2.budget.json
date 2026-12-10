@@ -1,0 +1,576 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D2-combo",
+      "particles": 29,
+      "emitters": 1,
+      "draw_calls": 8,
+      "draw_calls_max": 6,
+      "post_passes": 2,
+      "texture_kb": 1561,
+      "duration_ms": 850,
+      "flash_times_ms": [
+        167,
+        433,
+        850
+      ],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 5,
+      "layer_lint": [],
+      "strips": [
+        {
+          "def": "slash",
+          "name": "body",
+          "kind": "ribbon"
+        },
+        {
+          "def": "slash",
+          "name": "inner",
+          "kind": "ribbon"
+        },
+        {
+          "def": "slash",
+          "name": "gold",
+          "kind": "ribbon"
+        }
+      ],
+      "bright_coverage_pct": 2.474,
+      "fullscreen_flash": false,
+      "overdraw_layers": 5,
+      "overdraw_hot_area": 0.0625
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 3,
+    "global_particles": 29,
+    "frame_draw_calls": 38,
+    "gpu_frame_ms": 0.102,
+    "bright_coverage_pct": 2.474
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 373,
+    "peak_flashes_per_s": 0,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 38,
+      "vfx_peak": 8,
+      "non_vfx_peak": 30,
+      "no_effect_peak": 24
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D2-combo = slash（sparks 爆发 12；网格 4 个（含刀光带 3 条）） + smash（纯网格 1 个），本档峰值 29 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D2-combo": [
+        {
+          "key": "atlas:slash_body_1024.png",
+          "kb": 1366,
+          "defs": [
+            "slash"
+          ]
+        },
+        {
+          "key": "atlas:slash_glow_128.png",
+          "kb": 22,
+          "defs": [
+            "slash"
+          ]
+        },
+        {
+          "key": "atlas:slash_edge_512.png",
+          "kb": 171,
+          "defs": [
+            "slash"
+          ]
+        },
+        {
+          "key": "radial:16:1:false",
+          "kb": 2,
+          "defs": [
+            "slash"
+          ]
+        }
+      ]
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 1,
+      "until_step": 91,
+      "tiers": {
+        "high": {
+          "D2-combo": {
+            "layers": 5,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 5,
+            "covered_p95": 5,
+            "p95_multi": 5,
+            "max": 11,
+            "fragments_per_covered": 1.993,
+            "covered_pct": 4.133,
+            "step": 27,
+            "t_s": 0.45,
+            "surviving_layers": 3,
+            "surviving_p95": 3,
+            "surviving_max": 4,
+            "peak_max": 25,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0.0625
+          },
+          "scene": {
+            "layers": 5,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 5,
+            "covered_p95": 5,
+            "p95_multi": 5,
+            "max": 11,
+            "fragments_per_covered": 1.993,
+            "covered_pct": 4.133,
+            "step": 27,
+            "t_s": 0.45,
+            "surviving_layers": 3,
+            "surviving_p95": 3,
+            "surviving_max": 4,
+            "peak_max": 25,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0.0625
+          }
+        },
+        "med": {
+          "D2-combo": {
+            "layers": 5,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 5,
+            "covered_p95": 5,
+            "p95_multi": 5,
+            "max": 8,
+            "fragments_per_covered": 1.98,
+            "covered_pct": 4.127,
+            "step": 27,
+            "t_s": 0.45,
+            "surviving_layers": 3,
+            "surviving_p95": 3,
+            "surviving_max": 4,
+            "peak_max": 15,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0.216
+          },
+          "scene": {
+            "layers": 5,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 5,
+            "covered_p95": 5,
+            "p95_multi": 5,
+            "max": 8,
+            "fragments_per_covered": 1.98,
+            "covered_pct": 4.127,
+            "step": 27,
+            "t_s": 0.45,
+            "surviving_layers": 3,
+            "surviving_p95": 3,
+            "surviving_max": 4,
+            "peak_max": 15,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0.216
+          }
+        },
+        "low": {
+          "D2-combo": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 9,
+            "fragments_per_covered": 1.341,
+            "covered_pct": 14.501,
+            "step": 52,
+            "t_s": 0.8667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 2,
+            "peak_max": 9,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0463
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 9,
+            "fragments_per_covered": 1.341,
+            "covered_pct": 14.501,
+            "step": 52,
+            "t_s": 0.8667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 2,
+            "peak_max": 9,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0463
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 0,
+      "breakdown": {
+        "D2-combo": {
+          "step": 27,
+          "t": 0.45,
+          "layers": 5,
+          "p95": 5,
+          "p95Multi": 5,
+          "max": 11,
+          "fragmentsPerCovered": 1.993,
+          "coveredPct": 4.133,
+          "hotPixels": 294,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "slash.body",
+              "kind": "mesh",
+              "fragments": 2115,
+              "coveredPct": 1.632,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 4,
+              "p95Without": 4
+            },
+            {
+              "name": "slash.glint",
+              "kind": "mesh",
+              "fragments": 1296,
+              "coveredPct": 1,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 4,
+              "p95Without": 4
+            },
+            {
+              "name": "slash.body",
+              "kind": "mesh",
+              "fragments": 3623,
+              "coveredPct": 2.796,
+              "max": 1,
+              "hotMean": 0.844,
+              "layersWithout": 4,
+              "p95Without": 4
+            },
+            {
+              "name": "slash.inner",
+              "kind": "mesh",
+              "fragments": 1237,
+              "coveredPct": 0.954,
+              "max": 1,
+              "hotMean": 0.84,
+              "layersWithout": 4,
+              "p95Without": 4
+            },
+            {
+              "name": "batch0[slash.sparks, slash.sparks]",
+              "kind": "batch",
+              "fragments": 212,
+              "coveredPct": 0.073,
+              "max": 8,
+              "hotMean": 0.561,
+              "layersWithout": 5,
+              "p95Without": 4
+            },
+            {
+              "name": "slash.inner",
+              "kind": "mesh",
+              "fragments": 1293,
+              "coveredPct": 0.998,
+              "max": 1,
+              "hotMean": 0.534,
+              "layersWithout": 4,
+              "p95Without": 4
+            },
+            {
+              "name": "slash.gold",
+              "kind": "mesh",
+              "fragments": 149,
+              "coveredPct": 0.115,
+              "max": 1,
+              "hotMean": 0.306,
+              "layersWithout": 5,
+              "p95Without": 4
+            },
+            {
+              "name": "slash.gold",
+              "kind": "mesh",
+              "fragments": 750,
+              "coveredPct": 0.579,
+              "max": 1,
+              "hotMean": 0.16,
+              "layersWithout": 5,
+              "p95Without": 5
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D2-combo": {
+          "particles": 29,
+          "emitters": 1,
+          "draw_calls": 8,
+          "draw_calls_max": 6,
+          "texture_kb": 1561,
+          "duration_ms": 850,
+          "bright_coverage_pct": 2.474,
+          "overdraw_layers": 5,
+          "overdraw_hot_area": 0.0625
+        },
+        "scene": {
+          "global_particles": 29,
+          "frame_draw_calls": 38,
+          "bright_coverage_pct": 2.474,
+          "peak_concurrent_effects": 3
+        },
+        "peak_flashes_per_s": 0
+      },
+      "med": {
+        "D2-combo": {
+          "particles": 17,
+          "emitters": 1,
+          "draw_calls": 8,
+          "draw_calls_max": 6,
+          "texture_kb": 409,
+          "duration_ms": 850,
+          "bright_coverage_pct": 2.479,
+          "overdraw_layers": 5,
+          "overdraw_hot_area": 0.216
+        },
+        "scene": {
+          "global_particles": 17,
+          "frame_draw_calls": 38,
+          "bright_coverage_pct": 2.479,
+          "peak_concurrent_effects": 3
+        },
+        "peak_flashes_per_s": 0
+      },
+      "low": {
+        "D2-combo": {
+          "particles": 9,
+          "emitters": 1,
+          "draw_calls": 4,
+          "draw_calls_max": 4,
+          "texture_kb": 344,
+          "duration_ms": 850,
+          "bright_coverage_pct": 1.801,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0463
+        },
+        "scene": {
+          "global_particles": 9,
+          "frame_draw_calls": 18,
+          "bright_coverage_pct": 1.801,
+          "peak_concurrent_effects": 3
+        },
+        "peak_flashes_per_s": 0
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "手机用 low 档（只画刀身一层：不画柔光层和 gold 层、不发色差脉冲、没有 bloom、刀身贴图取小图、细分段数减半、火花约三成）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {}
+    },
+    "exported_by": "python tests/browser/lab_check.py --d2-budget-out，2026-12-09，Playwright 无头（channel=chrome），?fx=D2&tier=high|med|low&meter=full&seed=1，每档两轮完整三连（模拟 6.2 s）；overdraw：?meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量",
+    "d2": {
+      "arc_cover": {
+        "high": {
+          "arcs": {
+            "first": {
+              "covered_pct": 2.26,
+              "step": 16,
+              "t_s": 0.2667,
+              "layers": 2
+            },
+            "link": {
+              "covered_pct": 2.809,
+              "step": 32,
+              "t_s": 0.5333,
+              "layers": 2
+            },
+            "final": {
+              "covered_pct": 4.718,
+              "step": 59,
+              "t_s": 0.9833,
+              "layers": 3
+            }
+          },
+          "combo_peak": {
+            "covered_pct": 5.268,
+            "step": 59
+          }
+        },
+        "med": {
+          "arcs": {
+            "first": {
+              "covered_pct": 2.248,
+              "step": 15,
+              "t_s": 0.25,
+              "layers": 2
+            },
+            "link": {
+              "covered_pct": 2.788,
+              "step": 32,
+              "t_s": 0.5333,
+              "layers": 2
+            },
+            "final": {
+              "covered_pct": 4.715,
+              "step": 59,
+              "t_s": 0.9833,
+              "layers": 3
+            }
+          },
+          "combo_peak": {
+            "covered_pct": 5.264,
+            "step": 59
+          }
+        },
+        "low": {
+          "arcs": {
+            "first": {
+              "covered_pct": 2.186,
+              "step": 15,
+              "t_s": 0.25,
+              "layers": 1
+            },
+            "link": {
+              "covered_pct": 2.687,
+              "step": 32,
+              "t_s": 0.5333,
+              "layers": 1
+            },
+            "final": {
+              "covered_pct": 4.568,
+              "step": 59,
+              "t_s": 0.9833,
+              "layers": 1
+            }
+          },
+          "combo_peak": {
+            "covered_pct": 5.123,
+            "step": 59
+          }
+        }
+      },
+      "arc_cover_limit_pct": 5.0,
+      "arc_cover_note": "单次刀光弧屏占（设计书 §3.2 D2 期望 <= 5%）：逐步走完一套三连，每一步把别的实例（另外两刀、Smash）藏起来，只留这一刀（三条带 + 星芒；火花在共用的粒子批里藏不掉，算在里面），读 overdraw 诊断模式 surviving 计数的覆盖率（输出看得见的像素占离屏目标的比例），每刀取整段里最大的那一步。combo_peak 是不藏任何东西时整套三连的峰值（终结击的刀光 + Smash 白环与花瓣 + 火花同屏），不是单刀的数。相机是实验室默认机位（侧面中景）",
+      "hits": {
+        "high": [
+          {
+            "t": 0.1667,
+            "role": "first",
+            "index": 0,
+            "power": 0.8,
+            "hitStop": 0.04,
+            "shake": 0.24,
+            "source": "slash"
+          },
+          {
+            "t": 0.4333,
+            "role": "link",
+            "index": 1,
+            "power": 1,
+            "hitStop": 0.012,
+            "shake": 0.12,
+            "source": "slash"
+          },
+          {
+            "t": 0.85,
+            "role": "final",
+            "index": 2,
+            "power": 1.5,
+            "hitStop": 0.085,
+            "shake": 0.45,
+            "source": "slash"
+          }
+        ],
+        "hitfeel-off": [
+          {
+            "t": 0.1667,
+            "role": "first",
+            "index": 0,
+            "power": 0.8,
+            "hitStop": 0.04,
+            "shake": 0.24,
+            "source": "slash"
+          },
+          {
+            "t": 0.4333,
+            "role": "link",
+            "index": 1,
+            "power": 1,
+            "hitStop": 0.012,
+            "shake": 0.12,
+            "source": "slash"
+          },
+          {
+            "t": 0.85,
+            "role": "final",
+            "index": 2,
+            "power": 1.5,
+            "hitStop": 0.085,
+            "shake": 0.45,
+            "source": "slash"
+          }
+        ]
+      },
+      "chroma_peak": {
+        "high": 0.344,
+        "low": 0,
+        "reduced-motion": 0,
+        "hitfeel-off": 0.344
+      },
+      "flash_note": "flash_times_ms = 示范实测的三次 hit 事件时刻（demo.flashTimes()，每次命中向 Director 申请一次局部闪光）；起手的剑尖星芒是很小的局部亮点，不计"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 {
 	"version": 1,
-	"note": "运行时贴图清单（pack.py 生成，勿手改）。color = srgb：RGB 是 sRGB 编码的线性预乘色、A 线性；color = display：字节同 srgb，交给粒子着色解码；color = data：线性数据。行序：PNG 第 0 行在上。来源登记见 source-notes/asset-sources.md。",
+	"note": "运行时贴图清单（pack.py 生成，勿手改）。color = srgb：RGB 是 sRGB 编码的线性预乘色、A 线性；color = display：字节同 srgb，交给粒子着色解码；color = data：线性数据。带 alpha = straight 的（刀光带贴图）RGB 是直通色、不预乘。行序：PNG 第 0 行在上。来源登记见 source-notes/asset-sources.md。",
 	"textures": {
 		"fire_loop": {
 			"kind": "flipbook",
@@ -437,6 +437,39 @@
 				"high": "tiles_256.png",
 				"med": "tiles_256.png",
 				"low": "tiles_128.png"
+			}
+		},
+		"slash_body": {
+			"kind": "ribbon",
+			"color": "srgb",
+			"alpha": "straight",
+			"wrap": "clamp",
+			"files": {
+				"high": "slash_body_1024.png",
+				"med": "slash_body_512.png",
+				"low": "slash_body_512.png"
+			}
+		},
+		"slash_edge": {
+			"kind": "ribbon",
+			"color": "srgb",
+			"alpha": "straight",
+			"wrap": "clamp",
+			"files": {
+				"high": "slash_edge_512.png",
+				"med": "slash_edge_256.png",
+				"low": null
+			}
+		},
+		"slash_glow": {
+			"kind": "ribbon",
+			"color": "srgb",
+			"alpha": "straight",
+			"wrap": "clamp",
+			"files": {
+				"high": "slash_glow_128.png",
+				"med": "slash_glow_128.png",
+				"low": null
 			}
 		}
 	}

@@ -121,14 +121,17 @@ function fromBase64( b64 ) {
 
 }
 
-function pipelineOptions( tier, meterOn ) {
+function pipelineOptions( tier, meterOn, post = null ) {
 
 	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT）与扰动，改物体级发光。
 	// 扰动通道（distortion.js）high / med 档开：D1 冲击的扭曲波（C01 wave，0–0.4 s）要它才画（ENG-2b 第 10 条；原来只给能力验证示范开，
 	// D1 页面和接触表都看不到冲击波。打开后 D1 金标随之更新，见 tests/browser/lab_check.py GOLDEN_HASH 旁的说明）
 	if ( tier === 'low' ) return { bloom: false, vfxMask: meterOn };
 	// bloom 强度 / 半径 / 阈值 / 预夹用 post.js 的 BLOOM_DEFAULTS（0.35 / 0.25 / 0.8 / 9，P2C-ENG-1 E4；原来写死 0.6 / 0.3 / 0.7）
-	return { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: true };
+	const opts = { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: true };
+	// 示范声明了 post.ca 才开色差通道（P02，D2 的终结击；low 档不开）。没声明的示范（D1）管线开关与原来逐项相同
+	if ( post && post.ca ) opts.ca = true;
+	return opts;
 
 }
 
@@ -151,7 +154,7 @@ async function main() {
 	$( 'view' ).appendChild( renderer.domElement );
 	await renderer.init();
 
-	const stage = createStage( { bg: P.bg, aspect: W / H, melee: P.melee } );
+	const stage = createStage( { bg: P.bg, aspect: W / H, melee: P.melee || demoUsed.melee === true } ); // 近战示范（D2）自带近战站位
 	if ( P.cam ) {
 
 		applyCamera( stage, P.cam );
@@ -184,7 +187,7 @@ async function main() {
 	} );
 
 	const meterOn = P.meter !== 'off';
-	let pipe = buildPipeline( renderer, scene, camera, pipelineOptions( director.tier, meterOn ) );
+	let pipe = buildPipeline( renderer, scene, camera, pipelineOptions( director.tier, meterOn, demoUsed.post ) );
 	director.usePipeline( pipe ); // 接法 c：本引擎管线，特效材质挂 MRT（emissive / vfxMask）
 	const meter = new VfxMeter( renderer );
 	let meterReason = '';
@@ -232,7 +235,7 @@ async function main() {
 		state.tierReason = change ? change.reason : '';
 		overdraw.resetPeaks();
 		pipe.dispose();
-		pipe = buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn ) );
+		pipe = buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn, demoUsed.post ) );
 		director.usePipeline( pipe ); // low 档关 bloom 但仍有 vfxMask（读数开时），两种情况 MRT 都在；读数关 + low 档时才没有 MRT
 		renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, PIXEL_RATIO_CAP[ tier ] ) );
 		renderer.setSize( W, H, false );
@@ -418,17 +421,23 @@ async function main() {
 
 		};
 
+		// 每个特效组怎么记：示范可以写 groupMeta[key] = { start: 0 | 'hit'（从本轮开始还是从命中算）, post（整帧管线记在这一组上）,
+		// bright: 'pre' | 'post' | 'all'（高亮读数取命中前 / 命中后 / 整段的峰值） }；没写的照 D1 的约定（impact 组从命中算、带管线）
+		const metaOf = ( key ) => ( demoUsed.groupMeta && demoUsed.groupMeta[ key ] )
+			|| ( key === 'impact' ? { start: 'hit', post: true, bright: 'post' } : { start: 0, post: false, bright: 'pre' } );
 		const effects = groupKeys.map( ( key ) => {
 
+			const gm = metaOf( key );
 			const ids = demoUsed.effectIds[ key ].filter( ( id ) => director.defs.has( id ) );
 			const g = director.footprintGroup( groupName( key ) );
 			const flashes = new Set();
 			for ( const id of ids ) if ( inTier( id ) ) for ( const f of director.defs.get( id ).flashes || [] ) flashes.add( Math.round( f * 1000 ) );
 			const probe = {
 				id: groupName( key ),
-				start_ms: key === 'impact' ? hitMs : 0,
-				flash_times_ms: [ ...flashes ].sort( ( a, b ) => a - b ),
-				post_passes: key === 'impact' ? pipe.passCount : 0, // 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）
+				start_ms: gm.start === 'hit' ? hitMs : 0,
+				// 示范自己量了闪光时刻（一个预设连放几次的连招，D2）就用它的；否则用各预设声明的 flashes
+				flash_times_ms: typeof demo.flashTimes === 'function' ? demo.flashTimes( key ) : [ ...flashes ].sort( ( a, b ) => a - b ),
+				post_passes: gm.post ? pipe.passCount : 0, // 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）
 				particles: state.groupParticles[ key ] || 0,
 				group: { drawCalls: g.drawCalls, drawCallsMax: g.drawCallsMax },
 				defs: ids.map( probeDef )
@@ -448,8 +457,9 @@ async function main() {
 
 			if ( meterOk ) {
 
-				probe.bright_coverage_pct = +( key === 'fireball' ? pk.brightFireball : pk.brightImpact ).toFixed( 3 );
-				probe.fullscreen_flash = key === 'fireball' ? false : mp.alarms > 0;
+				const bright = gm.bright === 'pre' ? pk.brightFireball : gm.bright === 'all' ? Math.max( pk.brightFireball, pk.brightImpact ) : pk.brightImpact;
+				probe.bright_coverage_pct = +bright.toFixed( 3 );
+				probe.fullscreen_flash = gm.bright === 'pre' ? false : mp.alarms > 0;
 
 			}
 
@@ -577,6 +587,7 @@ async function main() {
 		last = now;
 		if ( dtMs > 0 && dtMs < 250 ) cpuEma = cpuEma === null ? dtMs : cpuEma + 0.1 * ( dtMs - cpuEma );
 		if ( ! state.paused && ! state.stepping ) director.tick( dtMs / 1000 );
+		if ( demo.sync ) demo.sync(); // 示范里跟着特效走的普通物体（D2 的刀）：渲染前按这一步的结果摆好
 		hitfeel.apply( camera, stage.cameraBase );
 		director.beforeRender();
 		pipe.render();
@@ -696,6 +707,7 @@ async function main() {
 		try {
 
 			for ( let i = 0; i < count; i ++ ) director.step();
+			if ( demo.sync ) demo.sync();
 			hitfeel.apply( camera, stage.cameraBase );
 			director.beforeRender();
 			const drawn = pipe.render();
@@ -720,6 +732,7 @@ async function main() {
 		try {
 
 			hitfeel.lockCamera = true;
+			if ( demo.sync ) demo.sync();
 			hitfeel.apply( camera, stage.cameraBase );
 			director.beforeRender();
 			const drawn = pipe.render();

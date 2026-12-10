@@ -19,6 +19,9 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   10 overdraw overdraw 诊断模式（code/threejs/overdraw.js，ENG-2a），两种后端：初始化自测（已知 2 / 1 / 40 层）通过；命中帧两种计数都有读数
               （p95 > 0，不是 0 也不是 N/A）、逐单元相加 = 整组一起画；开关诊断模式前后画面逐像素一致、全部特效材质的混合状态一致；
               HUD 两行有数，标成不可用后显示 N/A（不显示 0）；两种后端 rasterized 的 p95 / 最大值相同
+  11 d2       D2「三连刀光」：两种后端加载；三档红线（高亮、闪光、全屏警报）；hit 事件 role = first / link / final、色差脉冲峰值、
+              刀光带列数与相邻段夹角、low 档只画刀身一条带也不发色差、减动模式不发色差、hitfeel=off 时顿帧 0 步；
+              同一页 seek 两遍与重新加载的读回哈希一致，WebGPU 下对照全段金标（5 个时刻）；两种后端对照
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
 比对一律用页面里的读回数据（__lab.capture / __lab.compare），不靠截图。
@@ -30,6 +33,7 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   python tests/browser/lab_check.py --strict              # 有 skip 也算失败
   python tests/browser/lab_check.py --only-sheet          # 只导出 D1 接触表（美术迭代用）
   python tests/browser/lab_check.py --budget-out <文件>   # 另把 high 档实测预算 JSON 写出来（附 med / low 档读数、overdraw 层数实测）
+  python tests/browser/lab_check.py --only-d2 --d2-budget-out <文件>   # 只跑 D2 那一项并导出 D2 预算 JSON（demo/engine/demos/d2.budget.json）
   python tests/browser/lab_check.py --budget-out <文件> --budget-tier-dir <目录>  # 另把三档各一份预算 JSON 写进目录（d1.budget.<档>.json）
 
 另外导出 D1 接触表 d1-contact-sheet.png（生命周期内按模拟时间均匀取 12 帧，3 列 × 4 行，宽 1278），存截图目录。
@@ -198,8 +202,12 @@ def _od_row(pk: dict, tier: str) -> dict:
             "hot_area_limit": PC_OVERDRAW_LIMITS.get(tier, 5), "hot_area_pct": _hot_area(pk, tier)}
 
 
-def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high") -> dict:
-    """tier 档的预算 JSON + 三档读数。budgets：{档: __lab.budgetJson()}；overdraw：{档: JS_OVERDRAW_GPU 的结果（可带 breakdown）}。"""
+D1_MOBILE_NOTE = "手机用 low 档（没有 bloom 与扭曲、贴图取小图、爆炸用纯单帧不加载烘焙图集、不画尘团、粒子约三成）。"
+D2_MOBILE_NOTE = "手机用 low 档（只画刀身一层：不画柔光层和 gold 层、不发色差脉冲、没有 bloom、刀身贴图取小图、细分段数减半、火花约三成）。"
+
+
+def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high", mobile_note: str = D1_MOBILE_NOTE) -> dict:
+    """tier 档的预算 JSON + 三档读数（D1、D2 共用）。budgets：{档: __lab.budgetJson()}；overdraw：{档: JS_OVERDRAW_GPU 的结果（可带 breakdown）}。"""
     out = json.loads(json.dumps(budgets[tier]))
     meta = out["_meta"]
     meta.pop("overdraw_bbox_upper_bound_not_budget_metric", None)
@@ -260,7 +268,7 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
                 for fid, v in low.items() if isinstance(v, dict) and "draw_calls" in v}
         meta["mobile_tier"] = {
             "tier": "low",
-            "note": ("手机用 low 档（没有 bloom 与扭曲、贴图取小图、爆炸用纯单帧不加载烘焙图集、不画尘团、粒子约三成）。本文件的顶层数字是 " + tier + " 档；low 档读数在 tiers.low，"
+            "note": (mobile_note + "本文件的顶层数字是 " + tier + " 档；low 档读数在 tiers.low，"
                      "按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数"),
             "limits": MOBILE_LIMITS,
             "over_limit": {k: v for k, v in over.items() if v},
@@ -472,6 +480,215 @@ GOLDEN_FLIGHT_HASH = "ce1703f7"
 GOLDEN_FLIGHT_BRIGHT = 0.3472
 
 
+# ---------------------------------------------------------------------------
+# D2「三连刀光」（ART-D2）：T1 三层刀光带 + M11 Smash + P02 色差脉冲
+# ---------------------------------------------------------------------------
+D2_QS = "fx=D2&seed=7&paused=1&hud=0"
+D2_CYCLE_SIM_S = 6.2  # 两轮三连（每轮 3 s）
+# 全段金标（WebGPU，?fx=D2&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：first 命中后 / link 挥砍中 / final 命中帧之后（Smash 白环、色差脉冲）/
+# 花瓣飞出 / 尾巴消散。和 D1 的两条金标一样，画面有意改动时重录并在这里写明原因。
+D2_GOLDEN_TIMES = (0.2, 0.5, 0.9, 1.05, 1.3)
+D2_GOLDEN: dict[str, tuple[str, float]] = {
+    # 2026-12-09 ART-D2 首次录制（Chrome 稳定版 headless，WebGPU）
+    "0.2": ("84630597", 0.8518),
+    "0.5": ("fd09d722", 1.1393),
+    "0.9": ("d9428758", 2.4143),
+    "1.05": ("60bf1a8f", 2.0562),
+    "1.3": ("927610a2", 0.312),
+}
+D2_PARITY_TIMES = (0.5, 0.9)
+
+JS_D2_SEEK_CAPTURE = """async (ts) => {
+  const out = [];
+  for (const t of ts) {
+    __lab.seek(t);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const c = await __lab.capture('d2-' + t);
+    out.push({ t, hash: c.hash, brightPct: c.brightPct, backend: c.backend, tier: c.tier, time: c.time });
+  }
+  return out;
+}"""
+
+# 结构与事件：从 0 逐步走完一套三连，记 hit 事件、色差强度峰值、刀光带的列数与相邻段夹角、顿帧步数、层清单
+JS_D2_RUN = """async (o) => {
+  const d = __lab.director, hits = [];
+  d.on('hit', (e) => hits.push({ t: +e.t.toFixed(4), role: e.role, index: e.index, power: e.power, hitStop: e.hitStop, shake: +e.shake.toFixed(3), source: e.source }));
+  __lab.seek(0);
+  let chroma = 0, turn = 0, cols = 0, goldCols = 0, dc = 0, stops = 0, hasGold = false;
+  for (let s = 0; s < o.steps; s++) {
+    await __vfx.step(1);
+    chroma = Math.max(chroma, d.chromaValue());
+    if (__lab.hitfeel().hitStopActive) stops++;
+    dc = Math.max(dc, d.footprintLive().drawCalls);
+    for (const inst of d._all) {
+      if (inst.def.id !== 'slash') continue;
+      hasGold = hasGold || !!inst.gold;
+      if (!inst.slot || !inst.slot.active) continue;
+      if (inst.body.columns >= 3) { turn = Math.max(turn, inst.body.turn(1).max); cols = Math.max(cols, inst.body.columns); }
+      if (inst.gold) goldCols = Math.max(goldCols, inst.gold.columns);
+    }
+  }
+  const m = d.layerManifest('slash');
+  const mod = await import('/code/threejs/recipes/T1-blade-slash.js');
+  const P = mod.slashProfile;
+  return { hits, chroma: +chroma.toFixed(3), turn: +turn.toFixed(2), cols, goldCols, hasGold, drawCalls: dc, stopSteps: stops,
+    strips: (d.strips('slash') || []).map((x) => x.name), lint: m ? m.lint.map((x) => x.code) : null,
+    layerRoles: m ? [...new Set(m.layers.map((l) => l.role))] : [], tier: d.tier, backend: __lab.backend, pipeCa: __lab.pipeOptions().ca === true,
+    profile: [P(0), P(0.1), P(0.4), P(0.9), P(1)].map((v) => +v.toFixed(3)), flashTimes: null, active: d.kernel.activeCount };
+}"""
+
+
+# 单次刀光弧的屏占比：逐步走完一套三连，每一步对每个在场的 slash 实例单独量一次 —— 把别的实例（另外两刀、Smash）整组藏起来，
+# 读 overdraw 诊断 surviving 计数的覆盖率（输出看得见的像素占离屏目标的比例），量完恢复。火花在共用的粒子批里藏不掉，算在里面（几个像素）。
+JS_D2_ARC = """async (o) => {
+  const od = __lab.overdraw, d = __lab.director;
+  if (!(await od.init())) return { available: false, backend: __lab.backend, error: od.error };
+  __lab.seek(0);
+  const best = {}; let started = false, all = 0, allStep = 0;
+  for (let s = 1; s <= o.maxStep; s++) {
+    await __vfx.step(1);
+    const live = d._all.filter((i) => i.slot && i.slot.active);
+    const slashes = live.filter((i) => i.def.id === 'slash');
+    if (!live.length) { if (started) break; continue; }
+    started = true;
+    const whole = await od.measure({ groups: false });
+    if (whole.total.surviving.coveredPct > all) { all = whole.total.surviving.coveredPct; allStep = whole.step; }
+    for (const me of slashes) {
+      const saved = live.map((i) => i.group.visible);
+      live.forEach((i) => { if (i !== me) i.group.visible = false; });
+      const m = await od.measure({ groups: false });
+      live.forEach((i, k) => { i.group.visible = saved[k]; });
+      const role = me.params.role, pct = m.total.surviving.coveredPct;
+      if (!best[role] || pct > best[role].covered_pct) best[role] = { covered_pct: +pct.toFixed(3), step: m.step, t_s: m.t, layers: m.total.surviving.layers };
+    }
+  }
+  return { available: true, backend: __lab.backend, tier: d.tier, arcs: best, combo_peak: { covered_pct: +all.toFixed(3), step: allStep } };
+}"""
+D2_ARC_LIMIT_PCT = 5.0  # 设计书 §3.2 D2 行：单次刀光弧屏占 <= 5%
+
+
+def run_d2(lab: "Lab", page, have: list[str], primary: str | None, fq, method: str, results: list[dict], guarded, args, out: dict) -> None:
+    """D2 的浏览器检查：加载、三档红线、hit 事件与结构、确定性与全段金标、两种后端对照；--d2-budget-out 时另导出预算 JSON。"""
+    if not primary:
+        results.append(check("11-d2", None, method, reason="没有可用后端"))
+        return
+    for be in have:
+        def load(be=be):
+            info_ = lab.open(f"fx=D2&tier=high&meter=full&seed=1{fq(be)}")
+            page.wait_for_timeout(1200)
+            actual = page.evaluate("() => __vfx.actual()")
+            ok = actual["demo"] == "D2" and info_["backend"] == ("WebGPU" if be == "webgpu" else "WebGL2") and not lab.console
+            results.append(check(f"11-d2-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], console=list(lab.console)))
+        guarded(f"11-d2-load-{be}", load)
+
+    budgets, overdraw, arcs = {}, {}, {}
+    for tier in ("high", "med", "low"):
+        def tiers(tier=tier):
+            lab.open(f"fx=D2&tier={tier}&meter=full&seed=1{fq(primary)}")
+            r = page.evaluate(JS_WAIT_SIM, D2_CYCLE_SIM_S)
+            ok = (r["peakBrightPct"] <= RED["bright_pct"] and r["peakFlashesPerS"] <= RED["flashes_per_s"]
+                  and r["alarms"] == 0 and r["meterSamples"] > 0 and not lab.console)
+            results.append(check(f"11-d2-tier-{tier}", ok, method, warn=r["peakBrightPct"] > RED["bright_warn_pct"], console=list(lab.console), **r))
+            if args.d2_budget_out:
+                budgets[tier] = page.evaluate("() => __lab.budgetJson()")
+                lab.open(f"fx=D2&tier={tier}&seed=1&meter=overdraw&paused=1&once=1&evidence=1&hud=0{fq(primary)}")
+                g = page.evaluate(JS_OVERDRAW_GPU, {"every": 1, "maxStep": 900})
+                if g.get("available"):
+                    pk = overdraw_peaks(g["frames"])
+                    g["breakdown"] = page.evaluate(JS_OVERDRAW_BREAKDOWN, {k: v["step"] for k, v in pk.items() if k != "scene"})
+                overdraw[tier] = g
+        guarded(f"11-d2-tier-{tier}", tiers)
+
+        def arc(tier=tier):
+            lab.open(f"fx=D2&tier={tier}&seed=1&meter=overdraw&paused=1&once=1&evidence=1&hud=0{fq(primary)}")
+            r = page.evaluate(JS_D2_ARC, {"maxStep": 200})
+            arcs[tier] = r
+            if not r.get("available"):
+                results.append(check(f"11-d2-arc-{tier}", None, method, reason="overdraw 诊断模式不可用：" + str(r.get("error"))))
+                return
+            got = r["arcs"]
+            ok = sorted(got) == ["final", "first", "link"] and all(v["covered_pct"] <= D2_ARC_LIMIT_PCT for v in got.values()) and not lab.console
+            results.append(check(f"11-d2-arc-{tier}", ok, method, limit_pct=D2_ARC_LIMIT_PCT, console=list(lab.console), **r))
+        guarded(f"11-d2-arc-{tier}", arc)
+
+    # hit 事件（role = first / link / final）、色差脉冲、刀光带结构；low 档与减动模式的裁剪
+    runs: dict = {}
+    for tag, qs in (("high", "tier=high"), ("low", "tier=low"), ("reduced-motion", "tier=high&reduced=motion"), ("hitfeel-off", "tier=high&hitfeel=off")):
+        def structure(tag=tag, qs=qs):
+            lab.open(f"fx=D2&{qs}&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off{fq(primary)}")
+            r = page.evaluate(JS_D2_RUN, {"steps": 120})
+            runs[tag] = r
+            roles = [h["role"] for h in r["hits"]]
+            ts = [h["t"] for h in r["hits"]]
+            common = (roles == ["first", "link", "final"] and [h["index"] for h in r["hits"]] == [0, 1, 2] and all(h["source"] == "slash" for h in r["hits"])
+                      and ts == sorted(ts) and ts[-1] - ts[0] <= 0.75 and r["lint"] == [] and r["cols"] >= 150
+                      and r["turn"] <= 6.0 and r["profile"][0] == 0 and r["profile"][4] == 0 and r["profile"][2] == 1 and not lab.console)
+            if tag == "high":
+                ok = common and r["strips"] == ["body", "inner", "gold"] and r["goldCols"] > 0 and 0.3 < r["chroma"] <= 0.4 and r["pipeCa"] and r["stopSteps"] > 0
+            elif tag == "low":
+                ok = common and r["strips"] == ["body"] and not r["hasGold"] and r["chroma"] == 0 and not r["pipeCa"]
+            elif tag == "reduced-motion":
+                ok = common and r["chroma"] == 0 and r["goldCols"] > 0
+            else:  # hitfeel=off：事件照发，顿帧 0 步
+                ok = common and r["stopSteps"] == 0 and 0.3 < r["chroma"] <= 0.4
+            results.append(check(f"11-d2-run-{tag}", ok, method, console=list(lab.console), **r))
+        guarded(f"11-d2-run-{tag}", structure)
+
+    # 确定性 + 全段金标：同一页 seek 两遍、换一页再来一遍，哈希都相同；WebGPU 下对照金标
+    def det():
+        lab.open(D2_QS + fq(primary))
+        a = page.evaluate(JS_D2_SEEK_CAPTURE, list(D2_GOLDEN_TIMES))
+        b = page.evaluate(JS_D2_SEEK_CAPTURE, list(D2_GOLDEN_TIMES))
+        lab.open(D2_QS + fq(primary) + "&r=2")
+        c = page.evaluate(JS_D2_SEEK_CAPTURE, list(D2_GOLDEN_TIMES))
+        lab.open(D2_QS + f"&t={D2_GOLDEN_TIMES[2]}" + fq(primary))
+        d = lab.capture("d2-load")
+        ha, hb, hc = [x["hash"] for x in a], [x["hash"] for x in b], [x["hash"] for x in c]
+        ok = ha == hb == hc and d["hash"] == ha[2] and len(set(ha)) == len(ha) and not lab.console
+        results.append(check("11-d2-determinism", ok, method, backend=a[0]["backend"], seekA=ha, seekB=hb, reload=hc, loadAtT=d["hash"], console=list(lab.console)))
+        out["d2_frames"] = {str(x["t"]): [x["hash"], x["brightPct"]] for x in a}
+        if a[0]["backend"] == "WebGPU":
+            got = {str(x["t"]): (x["hash"], float(x["brightPct"])) for x in a}
+            good = bool(D2_GOLDEN) and all(k in got and got[k][0] == v[0] and abs(got[k][1] - v[1]) < 5e-5 for k, v in D2_GOLDEN.items()) and len(D2_GOLDEN) == len(D2_GOLDEN_TIMES)
+            results.append(check("11-d2-golden", good, method, backend="WebGPU", got={k: list(v) for k, v in got.items()}, golden={k: list(v) for k, v in D2_GOLDEN.items()}))
+        else:
+            results.append(check("11-d2-golden", None, method, backend=a[0]["backend"], reason="主后端不是 WebGPU，跳过 D2 全段金标对照"))
+    guarded("11-d2-determinism", det)
+
+    if "webgpu" in have and "webgl" in have:
+        for t in D2_PARITY_TIMES:
+            def parity(t=t):
+                lab.open(D2_QS + f"&t={t}")
+                lab.capture(f"d2-par-gpu-{t}")
+                lab.open(D2_QS + f"&t={t}&forceWebGL=1")
+                lab.capture(f"d2-par-gl-{t}")
+                c = lab.compare(f"d2-par-gpu-{t}", f"d2-par-gl-{t}")
+                ok = "error" not in c and c["meanAbsDiff"] <= RED["parity_mad"] and c["brightPctDiff"] <= RED["parity_bright_pp"]
+                results.append(check(f"11-d2-parity-t{t}", ok, method, compare=c))
+            guarded(f"11-d2-parity-t{t}", parity)
+    else:
+        results.append(check("11-d2-parity", None, method, reason="需要两种后端都可用"))
+
+    if args.d2_budget_out and len(budgets) == 3:
+        by = (f"python tests/browser/lab_check.py --d2-budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
+              f"?fx=D2&tier=high|med|low&meter=full&seed=1{fq(primary)}，每档两轮完整三连（模拟 {D2_CYCLE_SIM_S} s）；"
+              f"overdraw：?meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量")
+        doc = d1_budget(budgets, overdraw, by, "high", D2_MOBILE_NOTE)
+        doc["_meta"]["d2"] = {
+            "arc_cover": {t: {"arcs": r.get("arcs"), "combo_peak": r.get("combo_peak")} for t, r in arcs.items() if r.get("available")},
+            "arc_cover_limit_pct": D2_ARC_LIMIT_PCT,
+            "arc_cover_note": ("单次刀光弧屏占（设计书 §3.2 D2 期望 <= 5%）：逐步走完一套三连，每一步把别的实例（另外两刀、Smash）藏起来，只留这一刀（三条带 + 星芒；"
+                               "火花在共用的粒子批里藏不掉，算在里面），读 overdraw 诊断模式 surviving 计数的覆盖率（输出看得见的像素占离屏目标的比例），"
+                               "每刀取整段里最大的那一步。combo_peak 是不藏任何东西时整套三连的峰值（终结击的刀光 + Smash 白环与花瓣 + 火花同屏），不是单刀的数。"
+                               "相机是实验室默认机位（侧面中景）"),
+            "hits": {k: v["hits"] for k, v in runs.items() if k in ("high", "hitfeel-off")},
+            "chroma_peak": {k: v["chroma"] for k, v in runs.items()},
+            "flash_note": "flash_times_ms = 示范实测的三次 hit 事件时刻（demo.flashTimes()，每次命中向 Director 申请一次局部闪光）；起手的剑尖星芒是很小的局部亮点，不计",
+        }
+        Path(args.d2_budget_out).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        out["d2_budget_out"] = args.d2_budget_out
+
+
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
     for be in want:
         def caps(be=be):
@@ -544,6 +761,11 @@ def run(args) -> dict:
         if args.only_caps:
             ctx.close()
             run_caps(browser, base, want, method, results, guarded)
+            return out
+
+        if args.only_d2:
+            run_d2(lab, page, have, primary, fq, method, results, guarded, args, out)
+            ctx.close()
             return out
 
         if args.only_sheet:
@@ -843,6 +1065,10 @@ def run(args) -> dict:
                                       shiftFree=free[4], shiftLock=locked[4], shiftStill=still[4], console=errs))
             guarded("8-shake-crop", shake_crop)
 
+        # 11 D2「三连刀光」
+        if not args.skip_d2:
+            run_d2(lab, page, have, primary, fq, method, results, guarded, args, out)
+
         # 10 overdraw 诊断模式（两种后端）
         od_by_be: dict = {}
         for be in have:
@@ -916,6 +1142,9 @@ def main() -> int:
     ap.add_argument("--budget-out", help="把 high 档两轮实测的 __lab.budgetJson() 写到这个路径（vfx_budget_check.py 的输入格式；_meta 里附三档读数与手机档对照；overdraw 用 GPU 诊断模式实测）")
     ap.add_argument("--budget-tier-dir", help="和 --budget-out 一起用：另把三档各一份预算 JSON 写进这个目录（d1.budget.high|med|low.json）")
     ap.add_argument("--only-sheet", action="store_true", help="只导出接触表，跳过六项检查（美术迭代用）")
+    ap.add_argument("--d2-budget-out", help="把 D2 high 档实测预算 JSON 写到这个路径（demo/engine/demos/d2.budget.json；附三档读数、overdraw 实测、单刀屏占比）")
+    ap.add_argument("--skip-d2", action="store_true", help="跳过第 11 项 D2 检查")
+    ap.add_argument("--only-d2", action="store_true", help="只跑第 1 项加载和第 11 项 D2 检查（美术迭代、录金标、导出 D2 预算用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
     ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")
     args = ap.parse_args()

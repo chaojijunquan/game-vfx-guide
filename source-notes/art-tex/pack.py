@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import bake as B  # noqa: E402  只用 sRGB 编解码、抖动量化、盒式缩小
+import slash as SL  # noqa: E402  D2 刀光带的三张贴图（全程序化）
 
 GEN = HERE / "gen"
 DST = ROOT / "demo" / "assets" / "vfx-tex"
@@ -211,6 +212,8 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
     files["decal_128.png"] = png(decal(128))
     files["tiles_256.png"] = png(tiles(256))
     files["tiles_128.png"] = png(tiles(128))
+    for name, arr in SL.build().items():  # D2 刀光带：代码生成，不依赖 gen/ 里的母版
+        files[name] = png(arr)
     rows = np.nonzero(dust[..., 3].max(1) > 0.05)[0]
     track = None
     if baked is not None:
@@ -220,7 +223,7 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
     T = lambda high, med, low: {"high": high, "med": med, "low": low}
     manifest = {
         "version": 1,
-        "note": "运行时贴图清单（pack.py 生成，勿手改）。color = srgb：RGB 是 sRGB 编码的线性预乘色、A 线性；color = display：字节同 srgb，交给粒子着色解码；color = data：线性数据。行序：PNG 第 0 行在上。来源登记见 source-notes/asset-sources.md。",
+        "note": "运行时贴图清单（pack.py 生成，勿手改）。color = srgb：RGB 是 sRGB 编码的线性预乘色、A 线性；color = display：字节同 srgb，交给粒子着色解码；color = data：线性数据。带 alpha = straight 的（刀光带贴图）RGB 是直通色、不预乘。行序：PNG 第 0 行在上。来源登记见 source-notes/asset-sources.md。",
         "textures": {
             "fire_loop": {"kind": "flipbook", "color": "srgb", "wrap": "clamp", "grid": [8, 8], "frames": 64, "fps": 30, "loop": True,
                           "files": T("fire_loop_8x8_512.png", "fire_loop_8x8_512.png", "fire_loop_8x8_256.png")},
@@ -238,6 +241,13 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
                       "files": T("decal_256.png", "decal_256.png", "decal_128.png")},
             "tiles": {"kind": "data", "color": "data", "wrap": "repeat", "channels": "R 细密卷曲湍流 · G 柔和分形团块 · B R 的低频版（做 UV 扭曲）· A 255",
                       "files": T("tiles_256.png", "tiles_256.png", "tiles_128.png")},
+            # D2 刀光带（slash.py，BladeRibbon 的 map：u = 年龄比例、v = 刀根 → 刀尖）。alpha = straight：RGB 是直通色（不预乘），BladeRibbon 自己乘透明度
+            "slash_body": {"kind": "ribbon", "color": "srgb", "alpha": "straight", "wrap": "clamp",
+                           "files": T("slash_body_1024.png", "slash_body_512.png", "slash_body_512.png")},
+            "slash_edge": {"kind": "ribbon", "color": "srgb", "alpha": "straight", "wrap": "clamp",
+                           "files": T("slash_edge_512.png", "slash_edge_256.png", None)},
+            "slash_glow": {"kind": "ribbon", "color": "srgb", "alpha": "straight", "wrap": "clamp",
+                           "files": T("slash_glow_128.png", "slash_glow_128.png", None)},
         },
     }
     return files, manifest

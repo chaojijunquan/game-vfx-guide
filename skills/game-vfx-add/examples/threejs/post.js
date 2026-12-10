@@ -15,14 +15,16 @@
 //
 // 开关编号对应设计书 §3.1：bloom = P01S、shockwave = P04、ca = P02、pixel = P06、retro = P13、outline = P05、afterImage = P09。
 // 已做实：bloom、vfxMask、distortion（= shockwave，P2C-ENG-1 E3：第四路 distortion 附件，扰动网格写采样偏移，合成时偏移采样并夹到
-// 720p 30 px，见 distortion.js）。其余开关接口已留好，打开会直接抛错并写明「P2c 实现」，不会静默忽略。
+// 720p 30 px，见 distortion.js）、ca（P02 色差脉冲，ART-D2：场景色的 R / B 两路沿径向各偏移采样一次，不加全屏 pass；强度由 Director 持有
+// —— director.requestChroma(强度, 秒)，管线渲染时读；不开 ca 时节点图与原来逐节点相同）。
+// 其余开关接口已留好，打开会直接抛错并写明「P2c 实现」，不会静默忽略。
 //
 // 只用裸模块名 import（three/webgpu、three/tsl、three/addons/…），由 importmap 或打包器解析。
 import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending } from 'three/webgpu';
 import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, screenUV, screenSize, uniform } from 'three/tsl';
 import { bloom as bloomNodeFn } from 'three/addons/tsl/display/BloomNode.js';
 import { distortionMrtOf, DISTORTION_MAX, distortionGain } from './distortion.js';
-import { DIM_MAX, isDimReader, markCanvasRender } from './director-core.js';
+import { DIM_MAX, CHROMA_MAX, isDimReader, markCanvasRender } from './director-core.js';
 
 export { markCanvasRender };
 
@@ -33,9 +35,10 @@ export const BLOOM_PRECLAMP = 9;
 export const BLOOM_DEFAULTS = Object.freeze( { strength: 0.35, radius: 0.25, threshold: 0.8, resolutionScale: 1, preClamp: BLOOM_PRECLAMP } );
 // 辉光贡献超过这个亮度的像素也算特效像素（bloom 光晕在 vfxMask 之外，自定；与 meters.js LAB_CONSTANTS.bloom_mask_lum 一致）
 export const BLOOM_MASK_LUM = 0.05;
+/** 色差脉冲的偏移系数：偏移（uv）= 离屏幕中心的 uv 距离 × 强度 × CHROMA_UV。强度上限见 director-core.js CHROMA_MAX。自定。 */
+export const CHROMA_UV = 0.06;
 
 const TODO_P2C = {
-	ca: 'P02 色差脉冲（D2）',
 	pixel: 'P06 像素化管线（D7）',
 	retro: 'P13 retroPass（S9 对照，?retro=1）',
 	outline: 'P05 后处理描边（D8）',
@@ -47,7 +50,7 @@ const TODO_P2C = {
  * @param {import('three/webgpu').Scene} scene
  * @param {import('three/webgpu').Camera} camera
  * @param {{ bloom?: false|{strength?:number,radius?:number,threshold?:number,resolutionScale?:number},
- *           vfxMask?: boolean, distortion?: boolean, shockwave?: boolean（= distortion）, ca?: boolean, pixel?: boolean, retro?: boolean,
+ *           vfxMask?: boolean, distortion?: boolean, shockwave?: boolean（= distortion）, ca?: boolean（P02 色差脉冲）, pixel?: boolean, retro?: boolean,
  *           outline?: boolean, afterImage?: boolean }} options
  * @returns {{ pipeline: RenderPipeline, scenePass: any, bloomNode: any, colorNode: any, maskNode: any,
  *             passCount: number, mrt: boolean, options: object, render: () => void, dispose: () => void }}
@@ -88,6 +91,7 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 	}
 
 	let color = scenePass.getTextureNode( 'output' );
+	let sceneUV = screenUV; // 场景色的采样坐标（开了扰动时是偏移过的）
 	if ( opts.distortion ) {
 
 		// 扰动：按 distortion 附件偏移采样（屏高单位，x 向右、y 向上），长度夹到 DISTORTION_MAX × distortionGain（720p 30 px；
@@ -95,8 +99,23 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 		const d = scenePass.getTextureNode( 'distortion' ).xy;
 		const lim = float( DISTORTION_MAX ).mul( distortionGain );
 		const off = d.mul( min( float( 1 ), lim.div( max( d.length(), 1e-6 ) ) ) );
-		color = color.sample( screenUV.add( vec2( off.x.mul( screenSize.y.div( screenSize.x ) ), off.y.negate() ) ) );
+		sceneUV = screenUV.add( vec2( off.x.mul( screenSize.y.div( screenSize.x ) ), off.y.negate() ) );
+		color = color.sample( sceneUV );
 		passCount += 1;
+
+	}
+
+	// 色差脉冲（P02）：R / B 两路沿「离屏幕中心的方向」各偏移采样一次（R 往外、B 往里），G 不动；偏移 = 离中心的 uv 距离 × 强度 × CHROMA_UV。
+	// 强度 0.4 时屏幕角上约 1.2% 屏宽（720p 约 15 px），中心为 0。只动场景色这一路：辉光加在后面、不偏移；压暗照旧按中心像素的 vfxMask。
+	// 强度为 0 时三路取同一点，画面与不开 ca 相同。不加全屏 pass（多两次贴图采样），不计入 passCount。
+	let chromaU = null, chromaRead = null; // 不开 ca 时一个节点都不多建
+	if ( opts.ca ) {
+
+		chromaU = uniform( 0 );
+		const base = color; // 场景色（开了扰动时已经是偏移过的采样）
+		const off = screenUV.sub( 0.5 ).mul( chromaU.mul( CHROMA_UV ) );
+		const src = scenePass.getTextureNode( 'output' );
+		color = vec4( src.sample( sceneUV.add( off ) ).r, base.g, src.sample( sceneUV.sub( off ) ).b, base.a );
 
 	}
 
@@ -145,9 +164,23 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 			dimRead = fn;
 
 		},
+		/** 上一次 render() 用的色差强度（只读；值来自绑定的 Director，没开 ca 时恒为 0）。 */
+		get chroma() {
+
+			return chromaU ? chromaU.value : 0;
+
+		},
+		/** 内部：Director.usePipeline 专用，交进读色差强度的函数。没开 ca 的管线没有这个入口的效果（读了也不用）。 */
+		_bindChroma( fn ) {
+
+			if ( typeof fn !== 'function' ) throw new TypeError( '_bindChroma 要一个返回当前色差强度的函数' );
+			chromaRead = fn;
+
+		},
 		render: () => {
 
 			dimU.value = dimRead ? Math.min( DIM_MAX, Math.max( 0, Number( dimRead() ) || 0 ) ) : 0;
+			if ( chromaU ) chromaU.value = chromaRead ? Math.min( CHROMA_MAX, Math.max( 0, Number( chromaRead() ) || 0 ) ) : 0;
 			return pipeline.render();
 
 		},
