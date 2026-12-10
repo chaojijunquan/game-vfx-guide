@@ -16,6 +16,9 @@
   'nested' = 同 samesize，但画在宿主钩子 markCanvasRender 的回调里、主画布之前（G.setCanvasHook(true) 时）；
   'inner' = 同 samesize，但画在画布那次 render 里面（场景 onBeforeRender，真嵌套）；
   G.setBackdrop(true) 在扰动面片后面放一块按屏幕 x 编码颜色的背板（量扰动位移用）
+  ENG-3 条带几何验证（纯色，不做美术）：test.qtrail（K01 trailSystem 的 quarks 尾迹带，一把带重力的火花各拖 0.25 s）、
+  test.blade（ribbon.js 刀光带三连：起手 0.12 s、挥砍 0.18 s、sweep 190°，外加一条容量 6 的带子专测环形缓冲绕回）；
+  G.overdraw(groups) 用 overdraw.js 量这一帧（第 N 高口径），G.ribbonCount() 是没释放的刀光带数
   tests/browser/engine_check.py 通过 window.__g 驱动它；页面不弹任何对话框。
 -->
 <script type="importmap">
@@ -45,8 +48,10 @@ import { impactDef, embersDef } from '/code/threejs/recipes/C01-impact.js';
 import { scorchDef } from '/code/threejs/recipes/M15-ground-scorch.js';
 import { VFXInstance } from '/code/threejs/director.js';
 import { shockwaveMaterial, distortionGain } from '/code/threejs/distortion.js';
-import { rateSystem, additiveMaterial, gradient, curveKeys, RenderMode } from '/code/threejs/recipes/K01-quarks.js';
+import { rateSystem, additiveMaterial, gradient, curveKeys, RenderMode, trailSystem, ConeEmitter } from '/code/threejs/recipes/K01-quarks.js';
 import { screenUV, screenSize, vec3, float } from 'three/tsl';
+import { BladeRibbon, swingSampler, ribbonCount } from '/code/threejs/ribbon.js';
+import { OverdrawMeter } from '/code/threejs/overdraw.js';
 
 // 扰动网格测试预设（E3）：接法 a / b、以及不带 distortion 的接法 c 都不应画它
 class TestDistort extends VFXInstance {
@@ -295,6 +300,91 @@ class TestInstanced extends VFXInstance {
 
 }
 
+// ENG-3：尾迹带（K01 trailSystem）—— 一把 6 颗的火花（锥形 0.5 rad、5 m/s、重力 9.8），每颗拖 0.25 s（15 段）的带子：
+// 宽度沿带长收到 0、透明度收到 0.3；纯绿色。部件名 trail（层清单 parts 认领）
+class TestQTrail extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		this.trail = this.addSystem( trailSystem( { life: 1.1, speed: 5, startSize: 0.14, length: { seconds: 0.25 }, width: [ [ 0, 1 ], [ 1, 0 ] ], alpha: [ [ 0, 1 ], [ 1, 0.3 ] ],
+			shape: new ConeEmitter( { radius: 0, angle: 0.5 } ), material: additiveMaterial( null ), tint: [ 0.25, 1, 0.35, 1 ], force: [ 0, - 1, 0, 9.8 ], burst: true, duration: 3 } ),
+		{ layer: 'core', baseBurst: 6 } );
+
+	}
+
+	start() {
+
+		const em = this.trail.ps.emitter;
+		em.position.set( - 3, 0.5, 0 );
+		em.rotation.set( - Math.PI / 2.6, 0.5, 0 ); // 锥轴（发射器 +Z）朝右上
+		this.fire( this.trail );
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		return this.t < 1.6;
+
+	}
+
+}
+
+// ENG-3：刀光带三连（ribbon.js BladeRibbon + swingSampler）。每一刀：起手 0.12 s、挥砍 0.18 s（outCubic）、收尾 0.1 s，sweep 190°，
+// 相隔 BLADE_GAP 秒；三条带子宽 0.8 / 0.5 / 0.22 m（D2 设计书的三层宽度，这里一刀一层），寿命 0.45 s，宽度随年龄收到 0.25、刀尖一侧高亮。
+// wrap：跟第二刀同一个挥砍、容量只有 6 的带子（寿命 2 s，环形缓冲必然绕回，只留最新 6 个采样）。纯色。
+const BLADE_GAP = 0.4;
+const BLADE_SWINGS = [
+	{ center: [ - 2.6, 1.3, 0 ], normal: [ 0, 0, 1 ], zero: [ 1, 0, 0 ], from: 140, to: - 50, radii: [ 0.6, 1.4 ] }, // 斜劈（左上 → 右下）
+	{ center: [ 0, 1.2, 0 ], normal: [ 0.15, 1, 0.35 ], zero: [ 1, 0, 0 ], from: - 95, to: 95, radii: [ 0.9, 1.4 ] }, // 横扫（略倾斜）
+	{ center: [ 2.6, 1.3, 0 ], normal: [ 0, 0, 1 ], zero: [ 1, 0, 0 ], from: - 60, to: 130, radii: [ 1.0, 1.22 ] } // 上撩
+];
+class TestBlade extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		const mk = ( name, color, o = {} ) => new BladeRibbon( Object.assign( { name, capacity: 40, life: 0.45, color, intensity: 1.5,
+			width: [ [ 0, 1 ], [ 1, 0.25 ] ], edge: { width: 0.2, boost: 1 } }, o ) );
+		this.hit1 = mk( 'hit1', [ 1, 0.25, 0.2 ] );
+		this.hit2 = mk( 'hit2', [ 0.2, 0.55, 1 ] );
+		this.hit3 = mk( 'hit3', [ 1, 0.85, 0.2 ] );
+		this.wrap = mk( 'wrap', [ 0.7, 0.2, 1 ], { capacity: 6, life: 2, subdivisions: 4, edge: null } );
+		for ( const r of [ this.hit1, this.hit2, this.hit3, this.wrap ] ) this.addMesh( r.mesh, 1 );
+		this._a = new THREE.Vector3();
+		this._b = new THREE.Vector3();
+
+	}
+
+	start() {
+
+		this.swings = BLADE_SWINGS.map( ( s ) => swingSampler( Object.assign( { windup: 0.12, sweep: 0.18, recover: 0.1 }, s ) ) );
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		const rib = [ this.hit1, this.hit2, this.hit3 ];
+		for ( let k = 0; k < 3; k ++ ) {
+
+			const [ r0, r1 ] = BLADE_SWINGS[ k ].radii;
+			const st = this.swings[ k ].sample( this.t - k * BLADE_GAP, r0, r1, this._a, this._b );
+			rib[ k ].update( dt.core, st.sampling ? this._a : null, st.sampling ? this._b : null );
+
+		}
+
+		const st = this.swings[ 1 ].sample( this.t - BLADE_GAP, 0.4, 0.7, this._a, this._b );
+		this.wrap.update( dt.core, st.sampling ? this._a : null, st.sampling ? this._b : null );
+		return this.t < 2.2;
+
+	}
+
+}
+
 const qs = new URLSearchParams( location.search );
 const forceWebGL = qs.get( 'forceWebGL' ) === '1';
 let postMode = qs.get( 'post' ) || 'none';
@@ -395,6 +485,15 @@ async function init( seed = 1 ) {
 	director.register( { id: 'test.trail', maxPool: 1, preload: 1, budget: { maxParticles: 400 }, factory: ( d, def ) => new TestTrail( d, def ) } );
 	director.register( { id: 'test.bounce', maxPool: 1, preload: 1, budget: { maxParticles: 40 }, factory: ( d, def ) => new TestBounce( d, def ) } );
 	director.register( { id: 'test.instanced', maxPool: 1, preload: 1, budget: { maxParticles: 0 }, factory: ( d, def ) => new TestInstanced( d, def ) } );
+	director.register( { id: 'test.qtrail', maxPool: 1, preload: 1, budget: { maxParticles: 40 }, factory: ( d, def ) => new TestQTrail( d, def ), layerLint: { fragment: true },
+		layerList: [ { id: 'trail', role: 'sparks', start: 0, life: 1.35, blend: 'additive', hdr: 1, parts: 'trail' } ] } );
+	// wrap 故意不写进层清单：层清单检查要报 STRIP_UNLISTED（engine_check strip-ribbon 核对）
+	director.register( { id: 'test.blade', maxPool: 1, preload: 1, budget: { maxParticles: 0 }, factory: ( d, def ) => new TestBlade( d, def ), layerLint: { fragment: true },
+		layerList: [
+			{ id: 'hit1', role: 'body', start: 0.12, life: 0.65, blend: 'additive', hdr: 3, parts: 'hit1' },
+			{ id: 'hit2', role: 'body', start: 0.52, life: 0.65, blend: 'additive', hdr: 3, parts: [ 'hit2' ] },
+			{ id: 'hit3', role: 'core', start: 0.92, life: 0.65, blend: 'additive', hdr: 3, parts: [ 'hit3' ] }
+		] } );
 	director.on( 'hit', ( e ) => hits.push( { t: e.t, role: e.role, power: e.power, shake: e.shake, hitStop: e.hitStop, source: e.source, dir: e.dir.toArray() } ) );
 	attachPipe();
 	const t0 = performance.now();
@@ -413,6 +512,13 @@ async function init( seed = 1 ) {
 function disposeAll() {
 
 	live = false;
+	if ( odMeter ) {
+
+		odMeter.dispose();
+		odMeter = null;
+
+	}
+
 	director.dispose();
 	pipe.dispose();
 	director = null;
@@ -493,7 +599,32 @@ G.pipe = () => pipe;
 G.hits = hits;
 G.renderer = renderer;
 G.scene = scene;
-G.K01 = { rateSystem, additiveMaterial, RenderMode };
+G.K01 = { rateSystem, additiveMaterial, RenderMode, trailSystem };
+G.BladeRibbon = BladeRibbon;
+G.swingSampler = swingSampler;
+G.ribbonCount = ribbonCount;
+G.BLADE_GAP = BLADE_GAP;
+// overdraw 诊断（overdraw.js，预算口径 = 第 N 高像素层数）：量这一帧，返回总的与各组的 rasterized 读数
+let odMeter = null;
+G.overdraw = async ( groups = null ) => {
+
+	if ( ! odMeter ) {
+
+		odMeter = new OverdrawMeter( renderer );
+		await odMeter.init();
+
+	}
+
+	if ( ! odMeter.available ) return { available: false, error: odMeter.error };
+	director.beforeRender();
+	const r = await odMeter.measure( { director, camera, groups } );
+	if ( ! r ) return { available: false, error: odMeter.error };
+	const slim = ( st ) => st && { layers: st.layers, layersFrom: st.layersFrom, nth: st.nth, p95: st.p95, max: st.max, coveredPct: +st.coveredPct.toFixed( 3 ) };
+	const out = { available: true, units: r.units, unsupported: r.unsupported, discard: r.discard, w: r.w, h: r.h, total: slim( r.total.rasterized ), groups: {} };
+	for ( const k of Object.keys( r.groups || {} ) ) out.groups[ k ] = { rasterized: slim( r.groups[ k ].rasterized ), surviving: slim( r.groups[ k ].surviving ) };
+	return out;
+
+};
 G.VFXInstance = VFXInstance;
 G.TestInstanced = TestInstanced;
 G.camera = camera;

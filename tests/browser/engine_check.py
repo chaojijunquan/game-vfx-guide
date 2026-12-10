@@ -25,6 +25,13 @@ game.html 是一个最小「游戏」：自己的渲染器、场景、相机、�
                               instanced-warmup（预热时实例化网格临时 count = 1）· main-canvas 的 inner（画布那次 render 里真嵌套离屏渲染）·
                               floor-bounce（onFloor 反弹、扑尘速度跟发射器缩放）· k01-streak（拉伸面片 streak 换算、旧名报错）·
                               ambient-light（Director.ambientLight：灯增删改与 reset 立刻失效）· scene-dim-bind（自己 new 的 DimRamp 不能签发）
+  ENG-3                       strip-trail（K01 trailSystem 的 quarks 尾迹带：WebGPUTrailBatch 两后端都用、带长 = 段数、沿带长的宽度 / 透明度、
+                              重放摘要与画面哈希一致、一次 draw call、overdraw 第 N 高读数、层清单认领、没点时批不画）·
+                              strip-ribbon（ribbon.js 刀光带三连：每刀挥砍收住时的采样数 / 列数、细分后相邻段夹角 <= 8°（low 档 <= 18°）、
+                              环形缓冲绕回、重放摘要与画面哈希一致、draw call / 渲染单元 / overdraw / 高亮屏占比、层清单 STRIP_UNLISTED、播完清空）·
+                              strip-release（Director 释放后刀光带计数回零、几何体与材质都 dispose、尾迹批几何体 dispose）·
+                              strip-backends（两个后端的几何摘要、列数、draw call 逐值相同，overdraw 层数差 <= 1、亮像素数差 <= 10%）·
+                              strip-console（条带检查那个页面 console 0 条 error / warning）
 
 用法：python tests/browser/engine_check.py [--backend both|webgpu|webgl] [--channel chrome] [--only 名字,名字]
 退出码：0 全部通过；1 有失败项；2 环境问题（没装 playwright、浏览器或服务器起不来）。
@@ -41,6 +48,12 @@ from _harness import ConsoleLog, EnvError, browser_session, check, failed, fresh
 MAX_FRAME_AFTER_WARMUP_MS = 50.0  # 60 Hz 下掉一帧是 33 ms、可以接受；超过 50 ms（连掉两帧以上）玩家看得出卡顿
 LEAK_BYTES_TOL = 0.01  # 贴图字节允许 1% 浮动（同尺寸重建应完全一致；留 1% 给驱动侧对齐）
 HIT_T = 0.7 + 10.21 / 18  # game.html 默认弹道：(-5,1.5,0) → (5,1,-2)
+# ENG-3 刀光带：每刀挥砍收住那一步（起手最后一步到收尾第一步共 12 个采样：起手 0.12 s、挥砍 0.18 s、60 Hz）与几何验证时刻
+BLADE_END_STEPS = [18, 18 + 24, 18 + 48]  # game.html BLADE_GAP = 0.4 s = 24 步
+BLADE_T_STEPS = 63  # 1.05 s：第一刀已淡没，第二刀在淡出、第三刀挥到一大半，wrap 带子在
+TRAIL_T_STEPS = 30
+TURN_LIMIT_DEG = {"high": 8.0, "low": 18.0}  # 细分后相邻段夹角上限（tests/engine/eng3.test.mjs 同值）
+STRIP_READINGS: dict[str, dict] = {}  # 各后端的条带读数，strip-backends 对照
 
 JS_DIGEST = """window.__digest = (inst) => { let h = 0x811c9dc5, n = 0;
   const mix = (v) => { const q = Math.round(v * 1e5) | 0; for (let k = 0; k < 4; k++) h = Math.imul(h ^ ((q >>> (k * 8)) & 255), 0x01000193) >>> 0; };
@@ -429,6 +442,67 @@ JS_BOUNCE = """() => { const G = __g, d = G.director(); G.setPaused(true); const
   out.rejects = [rejects({}, { bounce: 0.5, kill: true }), rejects({}, { bounce: 1.5 }), rejects({ worldSpace: false }, { bounce: 0.5 })];
   d.reset(1); return out; }"""
 
+# ENG-3：尾迹带（K01 trailSystem → quarks RenderMode.Trail）
+JS_STRIP_TRAIL = """async () => { const G = __g, d = G.director(); G.setPaused(true); const out = {};
+  d.reset(1); d.spawn('test.qtrail', {}); d.advance(%d); await G.nextFrames(3);
+  const inst = __find('test.qtrail'), ps = inst.trail.ps, b = d.batch.batches[d.batch.systemToBatchIndex.get(ps)];
+  let pts = 0, maxLen = 0; for (let i = 0; i < ps.particleNum; i++) { const n = ps.particles[i].previous.length; pts += n; maxLen = Math.max(maxLen, n); }
+  const recs = [...ps.particles[0].previous.values()];
+  Object.assign(out, { batch: b.constructor.name, batchVisible: b.visible, particles: ps.particleNum, points: pts, maxLen, segments: ps.vfxTrail.segments, drawRange: b.geometry.drawRange.count,
+    tailW: +recs[0].size.toFixed(6), headW: +recs[recs.length - 1].size.toFixed(6), tailA: +recs[0].color.w.toFixed(6), headA: +recs[recs.length - 1].color.w.toFixed(6),
+    fp: d.footprint('test.qtrail'), fpLive: d.footprintLive().drawCalls, units: d.renderUnits().filter((u) => u.defs.includes('test.qtrail')).map((u) => u.name),
+    strips: d.strips('test.qtrail'), parts: d.parts('test.qtrail').systems, lint: d.layerManifest('test.qtrail').lint.map((x) => x.code), digest: __digest(inst).h });
+  out.od = await G.overdraw({ trail: ['test.qtrail'] }); return out; }""" % TRAIL_T_STEPS
+
+JS_STRIP_TRAIL_REPLAY = """async () => { const G = __g, d = G.director(); G.setPaused(true);
+  d.reset(1); d.spawn('test.qtrail', {}); d.advance(%d); await G.nextFrames(3); const inst = __find('test.qtrail');
+  const dg = __digest(inst).h; const b = d.batch.batches[d.batch.systemToBatchIndex.get(inst.trail.ps)];
+  d.advance(70); await G.nextFrames(2);
+  const after = { particles: inst.trail.ps.particleNum, batchVisible: b.visible, drawRange: b.geometry.drawRange.count, active: !!__find('test.qtrail') };
+  return { digest: dg, after }; }""" % TRAIL_T_STEPS
+
+JS_STRIP_TRAIL_AT = """async () => { const d = __g.director(); __g.setPaused(true); d.reset(1); d.spawn('test.qtrail', {}); d.advance(%d); await __g.nextFrames(3); }""" % TRAIL_T_STEPS
+
+# ENG-3：刀光带三连（ribbon.js BladeRibbon + swingSampler）
+JS_STRIP_BLADE = """async () => { const G = __g, d = G.director(); G.setPaused(true); const out = { ends: [] };
+  const names = ['hit1', 'hit2', 'hit3', 'wrap'], ENDS = %s, T = %d;
+  d.reset(1); d.spawn('test.blade', {}); const inst = __find('test.blade'); let step = 0;
+  for (let k = 0; k < 3; k++) { d.advance(ENDS[k] - step); step = ENDS[k]; const r = inst[names[k]];
+    out.ends.push(Object.assign(r.stats(), { turnTip: +r.turn(1).max.toFixed(3), turnRoot: +r.turn(0).max.toFixed(3), digest: r.digest() })); }
+  d.reset(1); d.spawn('test.blade', {}); d.advance(T); await G.nextFrames(3); const inst2 = __find('test.blade');
+  out.same = inst2 === inst; out.at = {}; for (const n of names) out.at[n] = Object.assign(inst[n].stats(), { visible: inst[n].mesh.visible, digest: inst[n].digest(), turnTip: +inst[n].turn(1).max.toFixed(3) });
+  out.fp = d.footprint('test.blade'); out.fpLive = d.footprintLive().drawCalls;
+  out.units = d.renderUnits().filter((u) => u.defs.includes('test.blade')).map((u) => u.name);
+  const m = d.layerManifest('test.blade'); out.strips = m.strips.map((x) => x.name + ':' + x.kind); out.lint = m.lint.map((x) => x.code + ':' + (x.part || ''));
+  out.ribbonParts = d.parts('test.blade').ribbons; out.od = await G.overdraw({ blade: ['test.blade'] }); return out; }""" % (BLADE_END_STEPS, BLADE_T_STEPS)
+
+JS_STRIP_BLADE_REPLAY = """async () => { const G = __g, d = G.director(); G.setPaused(true); const out = {};
+  const names = ['hit1', 'hit2', 'hit3', 'wrap'];
+  d.reset(1); d.spawn('test.blade', {}); d.advance(%d); await G.nextFrames(3); const inst = __find('test.blade');
+  out.digests = Object.fromEntries(names.map((n) => [n, inst[n].digest()]));
+  return out; }""" % BLADE_T_STEPS
+
+JS_STRIP_BLADE_TIER = """async () => { const G = __g, d = G.director(); G.setPaused(true); const out = {}; const inst = __find('test.blade');
+  G.setTier('low'); const lo = inst.hit3.stats(); out.low = { sub: lo.subdivisions, columns: lo.columns, samples: lo.samples, turnTip: +inst.hit3.turn(1).max.toFixed(3), wrapSub: inst.wrap.stats().subdivisions };
+  G.setTier('high'); out.high = { sub: inst.hit3.stats().subdivisions, columns: inst.hit3.stats().columns, digest: inst.hit3.digest() };
+  d.advance(140); await G.nextFrames(2); const names = ['hit1', 'hit2', 'hit3', 'wrap'];
+  out.done = { active: !!__find('test.blade'), cols: names.map((n) => inst[n].stats().columns), visible: names.map((n) => inst[n].mesh.visible) };
+  d.reset(1); await G.nextFrames(2); return out; }"""
+
+JS_STRIP_RELEASE = """async () => { const G = __g; G.setPaused(true); const out = {}; const d = G.director();
+  const blade = d._all.filter((i) => i.def.id === 'test.blade'); out.before = G.ribbonCount(); out.registered = blade.reduce((s, i) => s + i.ribbons.length, 0);
+  let geo = 0, mat = 0, tgeo = 0, tmat = 0;
+  for (const i of blade) for (const r of i.ribbons) { r.geometry.addEventListener('dispose', () => geo++); r.material.addEventListener('dispose', () => mat++); }
+  for (const i of d._all.filter((x) => x.def.id === 'test.qtrail')) { const b = d.batch.batches[d.batch.systemToBatchIndex.get(i.trail.ps)];
+    b.geometry.addEventListener('dispose', () => tgeo++); b.material.addEventListener('dispose', () => tmat++); }
+  const m0 = G.mem(); G.dispose(); const m1 = G.mem();
+  Object.assign(out, { after: G.ribbonCount(), geo, mat, trailGeo: tgeo, trailMat: tmat, geometriesBefore: m0.geometries, geometriesAfter: m1.geometries });
+  await G.init(1); out.reinit = G.ribbonCount(); return out; }"""
+
+JS_BRIGHT = """async (b64) => { const { analyzeFrame } = await import('/code/threejs/meters.js'); const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+  const c = new OffscreenCanvas(img.width, img.height), x = c.getContext('2d'); x.drawImage(img, 0, 0); const px = x.getImageData(0, 0, img.width, img.height).data;
+  const r = analyzeFrame(px, img.width, img.height, 16, 9, null); return +r.brightPct.toFixed(4); }"""
+
 # ENG-2b 第 8 条：拉伸面片 streak —— 旧名 speedFactor / lengthFactor 报错；缺省是看得出的拉伸；C01 火花与原来手算的换算逐位相同
 JS_STREAK = """() => { const G = __g, d = G.director(), K = G.K01; const out = {};
   try { K.rateSystem({ life: 1, startSize: 0.02, renderMode: K.RenderMode.StretchedBillBoard, speedFactor: 0.02, material: K.additiveMaterial(null) }); out.oldNameThrew = false; } catch (e) { out.oldNameThrew = true; }
@@ -565,6 +639,27 @@ def pixels(page) -> dict:
         if r >= 200 and g >= 200:
             hot += 1
     return {"warm": warm, "hot": hot}
+
+
+def strip_pixels(g, base=None) -> dict:
+    """条带几何验证：canvas 截图 → 和没有特效的底图（base，同一页面 reset 后截的）逐像素比，三通道差的和 >= 60 的像素数（lit）、
+    画面哈希（重放一致用）、高亮屏占比（meters.js analyzeFrame，整张截图都算：场景里没有高亮像素）。base = None 时 lit 记 None。"""
+    import base64
+    import hashlib
+    from PIL import Image
+    raw = g.page.locator("canvas").screenshot()
+    img = Image.open(io.BytesIO(raw)).convert("RGB")
+    lit = None
+    if base is not None:
+        lit = sum(1 for p, q in zip(img.getdata(), base.getdata()) if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) >= 60)
+    bright = g.ev(JS_BRIGHT, base64.b64encode(raw).decode("ascii"))
+    return {"lit": lit, "hash": hashlib.sha1(img.tobytes()).hexdigest()[:16], "brightPct": bright}
+
+
+def strip_base(g):
+    """没有特效的底图（reset 后等 3 帧）。"""
+    g.ev("async () => { __g.setPaused(true); __g.director().reset(1); await __g.nextFrames(3); }")
+    return canvas_image(g.page)
 
 
 def canvas_image(page):
@@ -1084,6 +1179,95 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         if g:
             g.close()
 
+    # ENG-3：条带检查放在独立页面。同一页面里前面跑过一串检查之后，第一次建 overdraw 诊断（OverdrawMeter）在 WebGL2 + 抗锯齿画布上
+    # 会报一条 glBlitFramebuffer「缺深度附件」警告（条带检查单独跑、或放在页面最前都不报；根因没追到，见 p2-notes §10.5）
+    g = None
+    try:
+        g = Game(browser, base, be)
+        g.open("post=vfx")
+
+        # ENG-3：尾迹带（K01 trailSystem）
+        def strip_trail():
+            base_img = strip_base(g)
+            r = g.ev(JS_STRIP_TRAIL)
+            px = strip_pixels(g, base_img)
+            rp = g.ev(JS_STRIP_TRAIL_REPLAY)
+            g.ev(JS_STRIP_TRAIL_AT)
+            px2 = strip_pixels(g, base_img)
+            g.ev("async () => { __g.director().reset(1); await __g.nextFrames(2); }")
+            od = r["od"]
+            grp = od.get("groups", {}).get("trail", {}).get("rasterized") if od.get("available") else None
+            seg = r["segments"]
+            ok = (r["batch"] == "WebGPUTrailBatch" and r["batchVisible"] is True and r["particles"] == 6 and seg == 15 and r["maxLen"] == seg
+                  and r["points"] == r["particles"] * seg and r["drawRange"] == r["points"] * 6
+                  # 沿带长：尾巴宽 0、透明度 0.3；头部（这一步新记的点）宽 = startSize、透明度 1
+                  and r["tailW"] < 1e-6 and abs(r["headW"] - 0.14) < 1e-6 and abs(r["tailA"] - 0.3) < 1e-6 and abs(r["headA"] - 1) < 1e-6
+                  and r["fp"]["drawCalls"] == 1 and r["fp"]["batches"] == 1 and r["fpLive"] == 1 and len(r["units"]) == 1
+                  and r["strips"] == [{"name": "trail", "kind": "trail", "segments": 15}] and r["parts"][0].get("trail") == 15 and r["lint"] == []
+                  and rp["digest"] == r["digest"] and px2["hash"] == px["hash"] and px["lit"] >= 100
+                  and grp is not None and grp["layers"] >= 1 and grp["coveredPct"] > 0 and od["unsupported"] == []
+                  # 粒子死光、带子收完、实例回池：批不画（没点时 drawRange 0，不发 0 个顶点的绘制）
+                  and rp["after"] == {"particles": 0, "batchVisible": False, "drawRange": 0, "active": False})
+            STRIP_READINGS.setdefault(be, {})["trail"] = {"digest": r["digest"], "points": r["points"], "fp": r["fp"]["drawCalls"], "lit": px["lit"],
+                                                       "od": grp and grp["layers"], "bright": px["brightPct"]}
+            return check(f"strip-trail-{be}", ok, method, **r, pixels=px, pixelsReplay=px2, replay=rp)
+        guarded("strip-trail", strip_trail)
+
+        # ENG-3：刀光带三连（ribbon.js）
+        def strip_ribbon():
+            base_img = strip_base(g)
+            r = g.ev(JS_STRIP_BLADE)
+            px = strip_pixels(g, base_img)
+            rp = g.ev(JS_STRIP_BLADE_REPLAY)
+            px2 = strip_pixels(g, base_img)
+            tr = g.ev(JS_STRIP_BLADE_TIER)
+            at, ends, od = r["at"], r["ends"], r["od"]
+            grp = od.get("groups", {}).get("blade", {}).get("rasterized") if od.get("available") else None
+            # 每刀挥砍收住那一步：12 个采样、(12 − 1) × 8 + 1 列，刀尖与刀根两条边细分后相邻段夹角都 <= 8°
+            ends_ok = all(e["samples"] == 12 and e["columns"] == 11 * 8 + 1 and e["subdivisions"] == 8 and e["turnTip"] <= TURN_LIMIT_DEG["high"]
+                          and e["turnRoot"] <= TURN_LIMIT_DEG["high"] and e["wraps"] == 0 for e in ends)
+            wrap = at["wrap"]
+            ok = (ends_ok and r["same"] is True
+                  # 1.05 s：第一刀过了寿命已清空不画，第二、三刀与 wrap 在画
+                  and at["hit1"]["columns"] == 0 and at["hit1"]["visible"] is False and at["hit2"]["visible"] and at["hit3"]["visible"] and wrap["visible"]
+                  # 环形缓冲绕回：容量 6，写了 12 个、覆盖掉 6 个，只剩最新 6 个
+                  and wrap["capacity"] == 6 and wrap["samples"] == 6 and wrap["pushes"] == 12 and wrap["dropped"] == 6 and wrap["wraps"] >= 1
+                  and wrap["columns"] == 5 * 4 + 1
+                  and r["fp"]["meshes"] == 4 and r["fp"]["drawCallsMax"] == 4 and r["fp"]["drawCallsLive"] == 3 and r["fpLive"] == 3
+                  and sorted(r["units"]) == ["test.blade.hit2", "test.blade.hit3", "test.blade.wrap"]
+                  and r["strips"] == ["hit1:ribbon", "hit2:ribbon", "hit3:ribbon", "wrap:ribbon"] and r["lint"] == ["STRIP_UNLISTED:wrap"]
+                  and r["ribbonParts"] == ["hit1", "hit2", "hit3", "wrap"]
+                  and grp is not None and grp["layers"] >= 1 and grp["coveredPct"] > 0 and od["unsupported"] == [] and od["units"] >= 3
+                  and px["lit"] >= 300 and px["brightPct"] > 0
+                  # 重放：同 seed、同步数，几何摘要与画面哈希都一样
+                  and all(rp["digests"][n] == at[n]["digest"] for n in ("hit1", "hit2", "hit3", "wrap")) and px2["hash"] == px["hash"]
+                  # 降档：细分段数 8 → 3（wrap 4 → 1），几何体立即按新段数重写；回 high 摘要不变
+                  and tr["low"]["sub"] == 3 and tr["low"]["wrapSub"] == 1 and tr["low"]["columns"] == (tr["low"]["samples"] - 1) * 3 + 1
+                  and tr["low"]["turnTip"] <= TURN_LIMIT_DEG["low"] and tr["high"]["sub"] == 8 and tr["high"]["digest"] == at["hit3"]["digest"]
+                  # 播完回池：全部清空、不画
+                  and tr["done"]["active"] is False and tr["done"]["cols"] == [0, 0, 0, 0] and tr["done"]["visible"] == [False] * 4)
+            STRIP_READINGS.setdefault(be, {})["blade"] = {"ends": [e["digest"] for e in ends], "at": {n: at[n]["digest"] for n in at},
+                                                       "columns": {n: at[n]["columns"] for n in at}, "fp": r["fp"]["drawCallsLive"], "lit": px["lit"],
+                                                       "od": grp and grp["layers"], "bright": px["brightPct"]}
+            return check(f"strip-ribbon-{be}", ok, method, **r, pixels=px, pixelsReplay=px2, replay=rp, tier=tr)
+        guarded("strip-ribbon", strip_ribbon)
+
+        # ENG-3：释放后刀光带计数回零、GPU 资源都 dispose
+        def strip_release():
+            r = g.ev(JS_STRIP_RELEASE)
+            ok = (r["before"] == r["registered"] == 4 and r["after"] == 0 and r["geo"] == 4 and r["mat"] == 4 and r["trailGeo"] == 1 and r["trailMat"] == 1
+                  and r["geometriesAfter"] <= r["geometriesBefore"] - 5 and r["reinit"] == 4)
+            return check(f"strip-release-{be}", ok, method, **r)
+        guarded("strip-release", strip_release)
+
+        if want("strip-console"):
+            results.append(check(f"strip-console-{be}", not g.log.snapshot(), method, console=g.log.snapshot()[:5]))
+    except Exception as e:
+        results.append(failed(f"strip-page-{be}", method, e))
+    finally:
+        if g:
+            g.close()
+
     # Director 世界尺度：worldScale=2 的页面里 scale=1 应与 worldScale=1 的 scale=2 一样
     def world():
         w = Game(browser, base, be)
@@ -1114,6 +1298,24 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
     guarded("warmup-maxframe", warm)
 
 
+def strip_backends() -> dict:
+    """ENG-3：两个后端的条带读数对照。几何摘要、列数、draw call 逐值相同（CPU 侧同一份模拟）；
+    overdraw 第 N 高层数差 <= 1、亮像素数差 <= 10%、高亮屏占比差 <= 0.1 个百分点（光栅化细节两后端不完全一样）。只跑了一个后端时记 skip。"""
+    a, b = STRIP_READINGS.get("webgpu"), STRIP_READINGS.get("webgl")
+    method = "Playwright 无头（webgpu 对 webgl）"
+    if not a or not b or not all(k in a and k in b for k in ("blade", "trail")):
+        return check("strip-backends", None, method, note="两个后端的 strip-trail / strip-ribbon 读数不全，跳过对照")
+    rel = lambda x, y: abs(x - y) / max(1, max(x, y))  # noqa: E731
+    ba, bb, ta, tb = a["blade"], b["blade"], a["trail"], b["trail"]
+    ok = (ba["ends"] == bb["ends"] and ba["at"] == bb["at"] and ba["columns"] == bb["columns"] and ba["fp"] == bb["fp"]
+          and ta["digest"] == tb["digest"] and ta["points"] == tb["points"] and ta["fp"] == tb["fp"]
+          and ba["od"] is not None and bb["od"] is not None and abs(ba["od"] - bb["od"]) <= 1
+          and ta["od"] is not None and tb["od"] is not None and abs(ta["od"] - tb["od"]) <= 1
+          and rel(ba["lit"], bb["lit"]) <= 0.10 and rel(ta["lit"], tb["lit"]) <= 0.10
+          and abs(ba["bright"] - bb["bright"]) <= 0.1 and abs(ta["bright"] - tb["bright"]) <= 0.1)
+    return check("strip-backends", ok, method, webgpu=a, webgl=b)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="engine integration checks (Playwright, headless)")
     ap.add_argument("--backend", choices=["both", "webgpu", "webgl"], default="both")
@@ -1135,6 +1337,8 @@ def main() -> int:
     except EnvError as e:
         print(json.dumps({"env_error": str(e)}, ensure_ascii=False, indent=1))
         return 2
+    if not only or only & {"strip-backends", "strip-ribbon", "strip-trail"}:
+        results.append(strip_backends())
     statuses = [r["status"] for r in results]
     out["summary"] = {s: statuses.count(s) for s in ("pass", "fail", "skip")}
     print(json.dumps(out, ensure_ascii=False, indent=1))

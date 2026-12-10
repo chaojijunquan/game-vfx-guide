@@ -439,6 +439,10 @@ async function main() {
 
 				probe.layer_count = new Set( m.layers.map( ( l ) => l.role ) ).size;
 				probe.layer_lint = m.lint.map( ( x ) => x.code );
+				// 条带（刀光带 / 尾迹带，ENG-3）：组里各预设的条带都列出来（层清单 lint 的 STRIP_UNLISTED 查它们有没有被某层认领）
+				const strips = [];
+				for ( const id of ids ) for ( const st of director.strips( id ) || [] ) strips.push( { def: id, name: st.name, kind: st.kind } );
+				if ( strips.length ) probe.strips = strips;
 
 			}
 

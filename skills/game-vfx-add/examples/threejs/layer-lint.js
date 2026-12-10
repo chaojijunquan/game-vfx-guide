@@ -6,6 +6,8 @@
 //   life   该层持续时长（秒，取最长的那一颗或那一段）
 //   blend  additive 加法 / premult 预乘 / normal 普通 / none（光源、扭曲这类不画颜色的层）
 //   hdr    峰值 HDR 倍数（颜色 × 强度的最大值；光源、扭曲填 0）
+//   parts  （可选）这一层由哪些部件画：部件名或部件名数组（Director._partNames 的名字，即配方存放系统 / 网格 / 刀光带的属性名）。
+//          条带（尾迹带、刀光带，ENG-3）必须有一层认领：lintStrips 报没被认领的条带（STRIP_UNLISTED）。
 // 依据：G6 §8.3 第 11 条（层清单）、§2.5（层 = role 不同的一项）。Director.layerManifest(id) 查询、lintLayers 检查。
 //
 // lintLayers 只出问题列表，不抛错（评审和预算 JSON 读它，不拦运行）。阈值照 G6 现行写法：
@@ -34,6 +36,7 @@ function badLayer( l, i ) {
 	if ( ! LAYER_ROLES.includes( l.role ) ) return `层 ${l.id} 的 role「${l.role}」不在 ${LAYER_ROLES.join( ' / ' )} 里`;
 	if ( ! LAYER_BLENDS.includes( l.blend ) ) return `层 ${l.id} 的 blend「${l.blend}」不在 ${LAYER_BLENDS.join( ' / ' )} 里`;
 	if ( ! Number.isFinite( l.start ) || ! ( l.life >= 0 ) ) return `层 ${l.id} 的 start / life 不是数`;
+	if ( l.parts !== undefined && ! partList( l.parts ) ) return `层 ${l.id} 的 parts 要是部件名或部件名数组`;
 	return null;
 
 }
@@ -123,6 +126,39 @@ export function lintLayers( list, { grounded = false, dark = true, limits = LINT
 				layer: l.id, value: l.life, limit: limits.hdrTransientLife } );
 
 		}
+
+	}
+
+	return out;
+
+}
+
+function partList( parts ) {
+
+	const a = typeof parts === 'string' ? [ parts ] : parts;
+	return Array.isArray( a ) && a.every( ( x ) => typeof x === 'string' && x ) ? a : null;
+
+}
+
+/**
+ * 条带进层清单（ENG-3）：strips = [{ name, kind }]（Director 按实例实读：kind 'ribbon' 刀光带 / 'trail' 尾迹带），
+ * 每条都要被某一层的 parts 认领，否则报 { code: 'STRIP_UNLISTED', message, part, kind }。没有条带时返回空数组。
+ */
+export function lintStrips( list, strips ) {
+
+	const out = [];
+	if ( ! strips || ! strips.length ) return out;
+	const claimed = new Set();
+	for ( const l of Array.isArray( list ) ? list : [] ) {
+
+		const a = l && typeof l === 'object' ? partList( l.parts ) : null;
+		if ( a ) for ( const x of a ) claimed.add( x );
+
+	}
+
+	for ( const st of strips ) {
+
+		if ( ! claimed.has( st.name ) ) out.push( { code: 'STRIP_UNLISTED', message: `${st.kind === 'trail' ? '尾迹带' : '刀光带'} ${st.name} 没有写进层清单（哪一层的 parts 都没有它）`, part: st.name, kind: st.kind } );
 
 	}
 

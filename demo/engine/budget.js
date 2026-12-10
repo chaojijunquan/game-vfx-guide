@@ -7,8 +7,9 @@
 // probe：{ id, start_ms, flash_times_ms, post_passes, particles（整段峰值）, has_low_tier_fallback?,
 //          group: { drawCalls（整段峰值，组内批去重）, drawCallsMax }（Director 的组足迹）,
 //          defs: [ { id, tierMask（null = 三档都出）, systems: [{ name, baseBurst?, baseRate?, spacing?, bursts? }], meshes: [名字],
-//                    textures: [{ key, kb }], footprint: { emitters, drawCalls, drawCallsMax }, life: { maxLifeS, ends }, peakParticles } ],
-//          layer_count?, layer_lint?, bright_coverage_pct?, fullscreen_flash? }
+//                    textures: [{ key, kb }], footprint: { emitters, drawCalls, drawCallsMax }, life: { maxLifeS, ends }, peakParticles,
+//                    systems[].trail?（尾迹带段数）, ribbons?: [名字]（刀光带，ENG-3） } ],
+//          layer_count?, layer_lint?, strips?: [{ name, kind }]（条带清单，Director.layerManifest，ENG-3）, bright_coverage_pct?, fullscreen_flash? }
 import { TIER_MULT } from '../../code/threejs/director-core.js';
 
 export const DRAW_CALLS_NOTE = '单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），'
@@ -60,7 +61,7 @@ export function effectEntry( probe, tier ) {
 	e.flash_times_ms = probe.flash_times_ms;
 	e.start_ms = probe.start_ms;
 	e.has_low_tier_fallback = probe.has_low_tier_fallback ?? true;
-	for ( const k of [ 'layer_count', 'layer_lint', 'bright_coverage_pct', 'fullscreen_flash' ] ) if ( probe[ k ] !== undefined ) e[ k ] = probe[ k ];
+	for ( const k of [ 'layer_count', 'layer_lint', 'strips', 'bright_coverage_pct', 'fullscreen_flash' ] ) if ( probe[ k ] !== undefined ) e[ k ] = probe[ k ];
 	return e;
 
 }
@@ -72,15 +73,17 @@ function systemText( s ) {
 	if ( s.bursts ) parts.push( `爆点表 ${s.bursts} 次` );
 	if ( s.baseRate ) parts.push( `${+s.baseRate.toFixed( 2 )}/s` );
 	if ( s.spacing ) parts.push( `每 ${+s.spacing.toFixed( 3 )} m 一颗` );
-	return parts.length ? `${s.name} ${parts.join( ' + ' )}` : s.name;
+	const name = s.trail ? `${s.name}（尾迹带 ${s.trail} 段）` : s.name;
+	return parts.length ? `${name} ${parts.join( ' + ' )}` : name;
 
 }
 
 function defText( d, tier ) {
 
+	const ribbons = d.ribbons && d.ribbons.length ? `（含刀光带 ${d.ribbons.length} 条）` : '';
 	const body = d.systems.length
-		? d.systems.map( systemText ).join( '、' ) + ( d.meshes && d.meshes.length ? `；网格 ${d.meshes.length} 个` : '' )
-		: `纯网格 ${d.meshes ? d.meshes.length : 0} 个`;
+		? d.systems.map( systemText ).join( '、' ) + ( d.meshes && d.meshes.length ? `；网格 ${d.meshes.length} 个${ribbons}` : '' )
+		: `纯网格 ${d.meshes ? d.meshes.length : 0} 个${ribbons}`;
 	const mask = d.tierMask ? `；只在 ${d.tierMask.join( ' / ' )} 出${inTier( d, tier ) ? '' : '，本档不出'}` : '';
 	return `${d.id}（${body}${mask}）`;
 

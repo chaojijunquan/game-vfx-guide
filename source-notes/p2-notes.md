@@ -143,7 +143,7 @@
 | 多层叠加与每层时间曲线 | 支持 | — |
 | 色标渐变 | 支持 | — |
 | 噪声侵蚀消散 | 网格层、粒子层都支持（粒子层：K01 `shade.erode`，年龄进 shader 走 `uvTile` 编码） | — |
-| 尾迹带、刀光带 | 不支持（TrailBatch 没接） | 尾迹：K01 加 `trailSystem()`，接 quarks `RenderMode.Trail`（vendor 里有 `WebGPUTrailBatch`）。刀光：自写环形缓冲 ribbon 网格，固定步按挥砍点采样写顶点，用 `addMesh` 挂上，宽度与 UV 滚动按 C 系配方定 |
+| 尾迹带、刀光带 | 支持（ENG-3，§10）：尾迹带 = K01 `trailSystem( { length, width, alpha, burst, … } )`（quarks `RenderMode.Trail`，两后端同一个 `WebGPUTrailBatch`）；刀光带 = `ribbon.js` 的 `BladeRibbon`（环形缓冲 + 向心 Catmull-Rom 细分，按顶点年龄淡出 / 收窄、UV 沿带长滚动，`addMesh( ribbon.mesh )` 进池），挥砍采样 `swingSampler( { center, normal, zero, from, to, windup, sweep, recover, ease } )` | 宽度、颜色、贴图与 UV 滚动速度按 C 系配方定（D2 美术步）；没做到的见 §10.5 |
 | 沿速度拉伸 | 支持 | — |
 | 序列帧 | 支持（本轮 K01 转发 tile 参数） | — |
 | 软粒子 | 支持；每帧 1 次深度拷贝，med / low 0 次（本轮 P0-2） | — |
@@ -321,6 +321,25 @@ layerList: [ { id: 'star', role: 'flash', start: 0, life: 0.16, blend: 'additive
 ```js
 this.rated = this.addSystem( rateSystem( { … } ), { layer: 'core', baseRate: 120, rateCurve: keyframes( [ [ 0, 0 ], [ 0.5, 1 ], [ 1, 0 ] ] ) } );
 this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ], [ - 2.2, 0.4, 1.2 ] ], count: 24, duration: 0.5 } );
+```
+
+**尾迹带（ENG-3，K01 `trailSystem`）**：每颗粒子每个固定步记一个点，连成朝向相机的带子；`length` 按秒（× 60 取整成段数）或段数，`width` / `alpha` 是沿带长的倍率（头 0 → 尾 1），`startSize` 是头部宽度。一个尾迹系统一个批。
+
+```js
+this.sparks = this.addSystem( trailSystem( { life: 1.1, speed: 5, startSize: 0.14, length: { seconds: 0.25 }, width: [ [ 0, 1 ], [ 1, 0 ] ], alpha: [ [ 0, 1 ], [ 1, 0.3 ] ],
+	shape: new ConeEmitter( { radius: 0, angle: 0.5 } ), material: additiveMaterial( null ), force: [ 0, - 1, 0, 9.8 ], burst: true } ), { layer: 'core', baseBurst: 6 } );
+```
+
+**刀光带（ENG-3，`ribbon.js`）**：构造函数里建、`addMesh` 登记（出场 / 回池清空、预热编译、切档换细分段数、没有采样时不画），`update` 里每个固定步喂刀根 / 刀尖两个点（世界坐标，尺寸乘 `this.scale`）；`swingSampler` 按「起手 → 挥砍 sweep 角 → 收尾」给点，采样窗口前后各多一步。可见性归带子自己管，配方不要改 `mesh.visible`。层清单里用 `parts` 认领条带（没认领的 `layerManifest(id).lint` 报 `STRIP_UNLISTED`）。
+
+```js
+this.body = new BladeRibbon( { capacity: 32, life: 0.25, color: [ 1, 0.85, 0.5 ], intensity: 2, width: [ [ 0, 1 ], [ 1, 0.2 ] ], edge: { width: 0.15, boost: 1 } } );
+this.addMesh( this.body.mesh, 1 );
+this.swing = swingSampler( { center: [ 0, 1.2, 0 ], normal: [ 0, 0, 1 ], zero: [ 1, 0, 0 ], from: 140, to: - 50, windup: 0.12, sweep: 0.18, recover: 0.1 } );
+// update( dt )：
+const st = this.swing.sample( this.t, 0.6 * this.scale, 1.4 * this.scale, this._a, this._b );
+this.body.update( dt.core, st.sampling ? this._a : null, st.sampling ? this._b : null );
+// 定义里：layerList: [ { id: 'blade', role: 'body', start: 0.12, life: 0.45, blend: 'additive', hdr: 2, parts: 'body' }, … ]
 ```
 
 **光源句柄（E12）**：`const h = fx.light( { position, intensity: 0, decay: Infinity } ); h.peak = 6;` 用完 `fx.releaseLight( h )`；灯被别的特效抢走后 `h.active === false`，写入和释放都不动新主的灯。自动调速用假时钟测试：`new VFXDirector( …, { tier: 'auto', clock: () => myMs } )`。
@@ -761,3 +780,54 @@ overdraw 用 §8.13 的口径（第 N 高像素的层数，rasterized 计数，4
 - **重烘的逐字节一致**只在同一台机器、同一版 Chrome 与显卡驱动上验证过。
 - **SynthID 水印**在后处理（缩放、裁剪、通道重组）之后是否还能检出，没有验证。
 - `engine_check.py` 没有加贴图配方的检查项（它用的 `game.html` 还是全程序化画法）；D1 的两后端对比由 `lab_check.py` 的 `4-parity` 两项和 `10-overdraw-parity` 覆盖。
+
+## 10 ENG-3（2026-12-09）：尾迹带与刀光带
+
+D2「三连刀光」、D6、D7 要用的条带能力。本步只做引擎能力和纯色的几何验证场景，不做 D2 美术。
+
+### 10.1 接口
+
+- **尾迹带**：`K01 trailSystem( o )`（`code/threejs/recipes/K01-quarks.js`）。`o` 同 `rateSystem` / `burstSystem`，另收 `length`（`{ seconds }` 按 60 Hz 换段数，或 `{ segments }`，至少 2 段，缺省 0.25 s）、`width` / `alpha`（沿带长的倍率折线，头 0 → 尾 1）、`burst`（true = 一次爆发）。不收 `streak` / `tiles` / `shade` / `frameOverLife`。建出来的系统照常 `addSystem`，走 Director 的池、档位发射乘子、实例随机流。
+- **刀光带**：`code/threejs/ribbon.js` 的 `BladeRibbon`。选项：`capacity`（环形缓冲采样数）、`life`、`subdivisions`（数或 `{ high, med, low }`，缺省 8 / 5 / 3）、`color` / `tailColor` / `intensity`、`alpha` / `width`（按年龄比例的折线）、`narrowTo`（收窄锚点，0 刀根 … 1 刀尖）、`edge`（刀尖一侧高亮）、`map` / `uvRepeat` / `uvScroll`、`blending`（`additive` / `premult`）、`space`（`world` / `local`）、`renderOrder`。方法：`update( dt, root, tip )`、`reset()`、`warm()`、`setTier( tier )`、`stats()`、`turn( edge )`、`digest()`；`ribbonCount()` 是没释放的条数。
+- **挥砍采样**：`swingSampler( { center, normal, zero, from, to, windup, sweep, recover, ease, windupBack, overshoot, sampleRecover } )`（`code/threejs/strip-core.js`，`ribbon.js` 转出）。角度是度，按右手定则绕 `normal` 增加；`sample( t, inner, outer, outRoot, outTip )` 返回 `{ phase, angle, sampling }`。缓动表 `EASES`。
+- **Director**：`addMesh( ribbon.mesh )` 时记进 `inst.ribbons`（出场 / 回池 `reset`、预热 `warm`、切档 `setTier`）；`strips( id )` 列条带（刀光带 `{ name, kind: 'ribbon', capacity, life, subdivisions }`、尾迹带 `{ name, kind: 'trail', segments }`）；`layerManifest( id )` 多了 `strips`，层的 `parts` 没认领的条带 lint 报 `STRIP_UNLISTED`（`layer-lint.js lintStrips`）；`parts( id )` 的系统带 `trail`（段数）、另有 `ribbons`。
+- **预算 JSON**：`particles_note` 写「x（尾迹带 15 段）」「网格 n 个（含刀光带 m 条）」；有条带的特效条目带 `strips`（`demo/engine/budget.js`、`lab.js`）。D1 没有条带，导出不变。
+
+### 10.2 实现要点
+
+- **WebGL2**：quarks 的 `WebGPUTrailBatch` 把点放在 storage 缓冲里（`setPBO( true )`）；three r187 的 WebGL2 后端把它改成浮点纹理读，同一个批、同一份 TSL 两后端都能画，实测画面与读数一致（§10.3），所以没另写回退。
+- **空的尾迹批不画**：没有点时 `drawRange` 是 0、几何体也没有顶点属性，three 照样发一次 0 个顶点的绘制，Chrome 报「Draw with a vertex count of 0 is unusual」（console 门禁会挂）。Director 每步批更新后按 `drawRange` 开关尾迹批的 `visible`。
+- **沿带长的倍率（`TrailShape`）**：乘在每个记录点自己存的原宽度、原透明度上，反复跑结果不变（quarks 的 `WidthOverLength` 直接把宽度写成曲线值，丢了 `startSize`）。行为在这一步记新点之前跑，所以第 i 老的点取 x = (len + 1 − i) / length，画出来时最老的点正好 x = 1；按 quarks 的 (len − i) / length 满长时尾巴还剩 1 / 15 的宽度（第一次实测 0.0093 m，改后 0）。
+- **刀光带细分**：两条边（刀根、刀尖）各自按向心 Catmull-Rom（alpha 0.5）插，不打结、不冲过头；两端没有邻点时有三个点按二次外推（圆弧运动外推的点贴着圆），否则反射。D2 挥砍（190° / 0.18 s，outCubic，60 Hz）原折线相邻段夹角最大约 40°；细分后 high 8 段 6.5°、med 5 段 10.2°、low 3 段 16.2°，细分点到圆心的距离偏离半径 < 1.5%。只用反射补端点时首段被拉成直弦，偏离 3.6%，改成二次外推。
+- **采样窗口**：固定步不一定落在挥砍起止时刻（起手 0.12 s = 7.2 步），只在挥砍段采样时第一个点已经挥过 39°。窗口前后各多一步（起手最后一步、收尾第一步，这两刻速度为零，点几乎就在 from / to 上），带子从 from 起、到 to 收住（单测误差 < 2°）。每刀 12 个采样。
+- **世界空间**：`space: 'world'` 时网格 `matrixWorldAutoUpdate = false`，世界矩阵保持单位阵，顶点就是世界坐标；实例组跟随移动不会带走已画的带子。
+- **可见性**：少于两列时带子自己 `visible = false`（不画、不算 draw call、不进 overdraw 单元），这样 `footprint` / `renderUnits` / overdraw 都不用为它特判。
+- 着色器的折线曲线 `keysNode` 与 `evalKeys` 同一个式子（每段一个夹紧的斜坡相加）。
+
+### 10.3 测试与读数
+
+- **单测** `tests/engine/eng3.test.mjs`（13 项）：曲线、环形缓冲（覆盖最老、绕回计数、按寿命裁尾留一个过寿命点）、细分（过采样点、列数、出生时刻线性、各档夹角上限、贴住圆弧）、年龄比例与 UV 公式、挥砍采样（三段时刻、起止角、平面与半径、右手方向、采样窗口、反向挥砍）、缓动、细分档位、尾迹长度换算、`TrailShape`、`lintStrips`、预算 JSON 文字。红灯：`strip-core.js` 不在时模块找不到（11 项全挂）。
+- **浏览器** `engine_check.py`：`test.qtrail`（6 颗带重力的火花各拖 15 段）、`test.blade`（三刀 + 一条容量 6 的 `wrap`）。红灯：换回改前的 `director.js`，`strip-trail` / `strip-ribbon` / `strip-release` 三项全挂（`d.strips is not a function` 等）。绿灯两后端：
+  - `strip-trail`：`WebGPUTrailBatch`、90 个点 = 6 × 15、drawRange = 点数 × 6、尾巴宽 0 / 透明度 0.3、头部宽 0.14 / 透明度 1、一次 draw call、重放摘要 `21a9d52e` 与画面哈希一致、overdraw 1 层、粒子死光回池后批 `visible = false`。
+  - `strip-ribbon`：每刀收住时 12 个采样、89 列、刀尖 / 刀根夹角 6.54°；1.05 s 时第一刀已清空、另外三条在画（draw call 3、渲染单元 3）；`wrap` 写 12 个覆盖 6 个、只剩 6 个；切 low 细分 3 段、夹角 ≤ 18°，回 high 摘要不变；播完四条全清空；高亮屏占比 0.31%；lint 只有 `STRIP_UNLISTED:wrap`（故意没写进层清单）。
+  - `strip-release`：Director 释放后 `ribbonCount()` 4 → 0，四条的几何体与材质、尾迹批的几何体与材质都 dispose，重建后回到 4。
+  - `strip-backends`：两后端的几何摘要、列数、draw call、尾迹摘要逐值相同；overdraw 层数相同；亮像素 6866 / 6862（刀光）、282 / 282（尾迹）；高亮屏占比差 < 0.002 个百分点。
+  - `strip-console`：条带检查在自己的页面里跑，console 0 条 error / warning（原因见 §10.5 最后一条）。
+- D1 金标不变（`5fc734d3` / 飞行段 `ce1703f7`），另用 44 帧（两后端 × 两档 × 多时刻）逐像素对照改前改后。
+
+### 10.4 文件
+
+`code/threejs/strip-core.js`（新）、`code/threejs/ribbon.js`（新）、`code/threejs/recipes/K01-quarks.js`（`trailSystem`）、`code/threejs/director.js`（条带登记、空尾迹批、`strips`、层清单与部件名）、`code/threejs/layer-lint.js`（`parts`、`lintStrips`）、`demo/engine/budget.js` / `lab.js`（预算 JSON）、`tests/browser/game.html`（两个几何验证预设、`G.overdraw`）、`tests/browser/engine_check.py`（四项）、`tests/engine/eng3.test.mjs`。
+
+### 10.5 没做到的
+
+- **D2 美术**没做（下一步美术代理）；刀光带的颜色、宽度、贴图都是验证用的纯色。
+- **贴图与 UV 滚动**：`map` / `uvRepeat` / `uvScroll` 接上了，公式有单测（`ribbonUV`，着色器同式），但没在浏览器里用贴图验过画面；`premult` 混合、`space: 'local'`、`narrowTo` 非 0.5 也只有代码，没有浏览器检查。
+- **尾迹带**：粒子死后 quarks 不再跑行为，收尾那段的宽度与透明度停在死的那一刻；这一步新记的头部点没经过 `TrailShape`（按原值画，差 1 / length）；带子总是朝向相机（quarks 的做法），没有按刀面定向；局部空间（`worldSpace: false`）没测。
+- **overdraw**：几何验证场景的条带互不重叠，读数是 1 层；条带自身折叠重叠的情况没有专门的场景。
+- **闪光读数**：条带不请求闪光，`FlashMeter` 的时间序列没有对条带单独跑；高亮屏占比用 `meters.js analyzeFrame` 读截图。
+- 刀光带每步在 CPU 上重新细分整条带子（最多 (capacity − 1) × 细分段数 + 1 列），没有做 GPU 侧的环形顶点缓冲。
+- **overdraw 诊断的一条 WebGL2 警告（没追到根因）**：`game.html`（画布开抗锯齿）同一页面里先跑完原有的一串引擎检查，再第一次建 `OverdrawMeter` 并量一帧，
+  WebGL2 后端报一条 `GL_INVALID_OPERATION: glBlitFramebuffer: Attempt to read from a missing depth/stencil attachment`（只有尾迹批一个渲染单元时也报；
+  逐步插桩定位在 `G.overdraw` 这一步）。条带检查单独跑、或放在页面最前面都不报；WebGPU 不报；实验室（画布不开抗锯齿）的 overdraw 检查一直不报。
+  现在条带检查放在独立页面（`strip-console` 守它的 console），原页面的 `console-after-behaviour` 不受影响。读数本身两后端一致。

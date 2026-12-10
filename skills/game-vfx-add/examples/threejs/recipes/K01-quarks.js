@@ -22,6 +22,12 @@
 //     源材质的 type 随规格变（不同规格不合批），Director 同步批材质时换 colorNode（particle-shade.js）。
 //   - worldSpace：默认 true（已发出的粒子留在世界里，发射器移动只影响新粒子）；false = 粒子跟着发射器走（E12）。
 //   - 渲染顺序约定见 shade-core.js RENDER_ORDER（烟 0、主体 5、核心 7、火花 8……）；烟要从远画到近时 Director 的 sortEvery（见 addSystem）。
+//   - 尾迹带（ENG-3）：trailSystem(o) —— quarks RenderMode.Trail，每颗粒子每个固定步记一个点（位置、宽 = 当时的尺寸、色 = 当时的颜色），
+//     连成一条朝向相机的带子。length: { seconds } | { segments }（带长，缺省 0.25 s）；width / alpha：沿带长的宽度、透明度倍率
+//     （[[x, v], …]，x = 离头部的距离 / 带长：头 0、尾 1；strip-core.js TrailShape）；startSize = 头部宽度（米）；颜色曲线 color 管头部
+//     随寿命变色（已记下的点保留记录时的颜色）。burst: true = 一次爆发系统（fire 触发），否则持续发射。一个尾迹系统一个批（一次 draw call）。
+//     两个后端同一个批（three.quarks/webgpu WebGPUTrailBatch：点存在 storage 缓冲里，WebGL2 后端走 three r187 的 PBO 路径按纹理读，
+//     p2-notes §10 实测两后端读数一致），不需要另写回退。不能和 streak / tiles / shade / frameOverLife 同用。
 import { MeshBasicMaterial, AdditiveBlending, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, AddEquation } from 'three/webgpu';
 import {
 	ParticleSystem, ConstantValue, IntervalValue, ConstantColor, Vector4, Vector3, Gradient, ColorOverLife, SizeOverLife,
@@ -30,6 +36,7 @@ import {
 import { VfxRng, withVfxRng } from '../rng.js';
 import { normalizeShade, ShadeBehavior } from '../shade-core.js';
 import { streakSettings } from '../streak.js';
+import { TrailShape, trailLengthSteps, STRIP_STEP_HZ } from '../strip-core.js';
 
 export { RenderMode, IntervalValue, ConstantValue, Vector3 as QVector3 };
 // 发射形状（options.shape）：球、半球（朝发射器局部 +Z）、圆锥（朝 +Z）。有方向的形状靠转发射器定朝向（ps.emitter.quaternion）。
@@ -329,5 +336,36 @@ export function burstSystem( o ) {
 		emissionOverTime: new ConstantValue( 0 ),
 		emissionBursts: [ { time: 0, count: new ConstantValue( 0 ), cycle: 1, interval: 0.01, probability: 1 } ]
 	} ) );
+
+}
+
+/**
+ * 尾迹带系统（quarks RenderMode.Trail，ENG-3）。o 同 rateSystem / burstSystem（life、speed、startSize = 头部宽度、color、tint、shape、material、
+ * force、damp、turbulence、worldSpace、renderOrder……），另收：
+ *   length = { seconds: 0.25 } | { segments }  带长（每个固定步一个点；seconds 按 stepHz = 60 换段数）
+ *   width = 1、alpha = 1                       沿带长的宽度 / 透明度倍率（[[x, v], …]，x：头 0 → 尾 1；乘在记录点自己的宽度与透明度上）
+ *   burst = false                              true = 一次爆发系统（duration 同 burstSystem），否则持续发射
+ * 粒子死了以后带子从尾部一步收一个点（quarks 的做法），收完才回收这颗粒子。
+ */
+export function trailSystem( o ) {
+
+	const { length = { seconds: 0.25 }, width = 1, alpha = 1, burst = false, stepHz = STRIP_STEP_HZ, ...rest } = o;
+	if ( rest.renderMode !== undefined && rest.renderMode !== RenderMode.Trail ) throw new Error( 'K01 trailSystem：renderMode 固定是 RenderMode.Trail' );
+	for ( const k of [ 'streak', 'tiles', 'shade', 'frameOverLife', 'startTile' ] ) if ( rest[ k ] !== undefined ) throw new Error( `K01 trailSystem：不支持 ${k}（尾迹带的贴图 u 沿带长、v 横跨带宽）` );
+	const segments = trailLengthSteps( length, stepHz );
+	const p = baseParams( Object.assign( {}, rest, { renderMode: RenderMode.Trail, behaviors: [ ...( rest.behaviors || [] ), new TrailShape( { width, alpha } ) ] } ) );
+	p.rendererEmitterSettings = { startLength: new ConstantValue( segments ), followLocalOrigin: false };
+	const ps = new ParticleSystem( Object.assign( p, burst ? {
+		duration: o.duration ?? 10,
+		looping: false,
+		emissionOverTime: new ConstantValue( 0 ),
+		emissionBursts: [ { time: 0, count: new ConstantValue( 0 ), cycle: 1, interval: 0.01, probability: 1 } ]
+	} : {
+		duration: 1,
+		looping: true,
+		emissionOverTime: new ConstantValue( 0 )
+	} ) );
+	ps.vfxTrail = { segments };
+	return ps;
 
 }

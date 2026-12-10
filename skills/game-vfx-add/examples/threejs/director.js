@@ -8,9 +8,12 @@
 //       usePipeline(pipe)（接法 c 打开 MRT）· footprint(id)（draw call 足迹：按档位与可见性数的峰值 + 结构上限、寿命）·
 //       trackFootprint(groups) / footprintGroup(name)（几个预设合成一个特效组的足迹）· parts(id) / textures(id)（预算 JSON 实读）·
 //       footprintLive()（最近一步特效真会画的 draw call）· renderUnits()（这一帧真会画的网格与批，overdraw 诊断用）· layerManifest(id)（层清单 + 检查）
+//       strips(id)（条带清单：刀光带 / 尾迹带，ENG-3）
 //       requestFlash / requestPulse / requestDim（闪光、整屏提亮、场景压暗都经守卫）· dimValue() · light() → LightHandle · releaseLight(h)
 // 实例（VFXInstance）：addSystem(ps, { layer, baseRate, baseBurst, sortEvery, spacing, spacingMode, bursts, onDeath, onFloor, rateCurve }) · addMesh · addInstanced ·
 //       addDistortion / showDistortion · fire(entry) · child(name, params)（def.children）· emitSweep(entry, { points, count, duration }) · breakTrail
+//       条带（ENG-3）：尾迹带 = K01 trailSystem() 建的系统，照常 addSystem；刀光带 = ribbon.js 的 BladeRibbon，addMesh(ribbon.mesh) 登记
+//       （出场 / 回池时清空、预热时画一个小四边形编译着色器、切档换细分段数；采样由配方每步 ribbon.update(dt, 刀根, 刀尖) 喂）
 //
 // 关键约定：
 //   - 固定步长 1/60；tick(dt) 里 dt 夹到 <= maxDt（缺省 0.05 s，低帧率游戏可调大）、欠账上限 maxDebt 0.25 s；只有这一层累加器
@@ -40,7 +43,7 @@
 //   - 光源固定数量（光池），不在运行时增删灯（增删会触发着色器重编译）。
 import { Group, Mesh, InstancedMesh, DynamicDrawUsage, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
-import { BatchedRenderer } from 'three.quarks/webgpu';
+import { BatchedRenderer, RenderMode } from 'three.quarks/webgpu';
 import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate } from './director-core.js';
 import { textureKB } from './textures.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
@@ -51,7 +54,8 @@ import { shadeColorNode } from './particle-shade.js';
 import { distortionGain, DISTORTION_REDUCED_GAIN } from './distortion.js';
 import { shadeOf } from './recipes/K01-quarks.js';
 import { sortBackToFront } from './shade-core.js';
-import { normalizeLayers, lintLayers, LINT_LIMITS } from './layer-lint.js';
+import { normalizeLayers, lintLayers, lintStrips, LINT_LIMITS } from './layer-lint.js';
+import { subdivisionsFor } from './strip-core.js';
 
 export { PRIORITY, TIER_MULT };
 
@@ -397,6 +401,7 @@ export class VFXInstance {
 		this.systems = [];
 		this.meshes = [];
 		this.distortions = [];
+		this.ribbons = []; // 刀光带（ribbon.js BladeRibbon）：addMesh(ribbon.mesh) 时登记
 		this.rng = new VfxRng( 1 );
 		this.handle = null; // spawn 时发新句柄
 		this._gen = 0;
@@ -500,6 +505,7 @@ export class VFXInstance {
 	 * 登记一个网格（核心、光晕、地面环……）；weight 是写进 emissive MRT 的倍率（0 = 不进 bloom）。
 	 * 也收 InstancedMesh（一次绘制画很多份，例如一串光团、一把碎块）：mesh.count = 0 时不算 draw call、不进 overdraw 诊断；
 	 * 新建实例化网格用 addInstanced。
+	 * 刀光带（ribbon.js BladeRibbon 的 mesh，ENG-3）也走这里：另记进 this.ribbons，按当前档位定细分段数；没有采样时几何体不画、不算 draw call。
 	 */
 	addMesh( mesh, weight = 1 ) {
 
@@ -509,6 +515,14 @@ export class VFXInstance {
 		mesh.frustumCulled = false;
 		this.group.add( mesh );
 		this.meshes.push( mesh );
+		const ribbon = mesh.userData.vfxRibbon;
+		if ( ribbon ) {
+
+			this.ribbons.push( ribbon );
+			ribbon.setTier( this.director.tier );
+
+		}
+
 		return mesh;
 
 	}
@@ -679,6 +693,7 @@ export class VFXInstance {
 		}
 
 		for ( const m of this.meshes ) m.visible = false;
+		for ( const r of this.ribbons ) r.reset(); // 重放：刀光带从空开始（时钟归零）
 		for ( const m of this.distortions ) {
 
 			m.visible = false;
@@ -712,6 +727,7 @@ export class VFXInstance {
 
 		}
 
+		for ( const r of this.ribbons ) r.reset();
 		this.onHide();
 
 	}
@@ -770,6 +786,7 @@ export class VFXInstance {
 
 		}
 
+		for ( const r of this.ribbons ) r.warm(); // 刀光带没有采样时不画：预热时画一个极小的四边形让着色器编译，_hide 里清空
 		for ( const m of this.distortions ) m.userData.vfxWant = true; // 有扰动通道时一起编译（beforeRender 决定画不画）
 		this.onWarm();
 
@@ -931,7 +948,17 @@ export class VFXDirector {
 		this._syncBound = () => this._syncBatchesBody();
 		this._batchBound = () => {
 
-			for ( let i = 0; i < this.batch.batches.length; i ++ ) this.batch.batches[ i ].update();
+			const batches = this.batch.batches;
+			for ( let i = 0; i < batches.length; i ++ ) {
+
+				const b = batches[ i ];
+				b.update();
+				// 尾迹带的批（WebGPUTrailBatch）没有点时 drawRange 是 0、几何体也没有顶点属性，three 照样发一次 0 个顶点的绘制
+				// （Chrome 报「Draw with a vertex count of 0 is unusual」）：没有点就不画（ENG-3）
+				if ( b.settings && b.settings.renderMode === RenderMode.Trail ) b.visible = b.geometry.drawRange.count > 0;
+
+			}
+
 			this._syncBatchesBody();
 
 		};
@@ -1937,7 +1964,12 @@ export class VFXDirector {
 		// 不换 quarks profile、不重建批：只开关软粒子（载体隐藏 = 不拷深度；批材质淡出系数恒为 1）
 		this._softOn = tier === 'high' && this.batch.profile.softParticles;
 		this._syncBatches();
-		for ( const inst of this._all ) inst.onTier( tier );
+		for ( const inst of this._all ) {
+
+			for ( const r of inst.ribbons ) r.setTier( tier ); // 刀光带细分段数随档位降（ENG-3）
+			inst.onTier( tier );
+
+		}
 		this._emit( 'tier', { tier, auto: this.auto, change } );
 
 	}
@@ -2045,9 +2077,10 @@ export class VFXDirector {
 
 	/** 某预设一个实例的结构实读（预算 JSON 用）：发射器数、网格数、所在 quarks 批数、draw call = 网格 + 批。 */
 	/**
-	 * 层清单（E8）：{ id, layers（def.layerList 补默认值并冻结）, children（def.children）, lint（lintLayers 结果） }；没注册返回 null。
+	 * 层清单（E8）：{ id, layers（def.layerList 补默认值并冻结）, children（def.children）, strips, lint（lintLayers + lintStrips 结果） }；没注册返回 null。
 	 * def.layerLint：{ grounded, dark, fragment }。fragment = 只作为子特效出现的碎片（焦痕、余烬），只查逐层规则（烟尘不加法、HDR 瞬时），
 	 * 不查层数、起始档、暗层 —— 这些按整个特效（父预设）算。
+	 * strips（ENG-3）：这个预设实例里的条带（按已建的实例实读，见 strips(id)）；每条都要被某层的 parts 认领，否则 lint 报 STRIP_UNLISTED。
 	 */
 	layerManifest( id ) {
 
@@ -2058,7 +2091,25 @@ export class VFXDirector {
 		const opts = o.fragment
 			? { grounded: false, dark: false, limits: Object.assign( {}, LINT_LIMITS, { minLayers: 0, minStartTiers: 0 } ) }
 			: { grounded: !! o.grounded, dark: o.dark ?? true };
-		return { id, layers, children: Object.assign( {}, def.children ), lint: lintLayers( layers, opts ) };
+		const strips = this.strips( id ) || [];
+		return { id, layers, children: Object.assign( {}, def.children ), strips, lint: lintLayers( layers, opts ).concat( lintStrips( layers, strips ) ) };
+
+	}
+
+	/**
+	 * 某预设的条带（ENG-3，按已建的实例实读；还没建实例返回 null）：
+	 *   刀光带 { name, kind: 'ribbon', capacity, life, subdivisions: { high, med, low } } · 尾迹带 { name, kind: 'trail', segments }
+	 * name 是部件名（配方存放它的属性名，_partNames），层清单的 parts 用同一个名字认领。
+	 */
+	strips( id ) {
+
+		const inst = this._all.find( ( i ) => i.def.id === id );
+		if ( ! inst ) return null;
+		const names = this._partNames( inst );
+		const out = [];
+		for ( const r of inst.ribbons ) out.push( { name: names.get( r.mesh ), kind: 'ribbon', capacity: r.ring.capacity, life: r.life, subdivisions: ribbonTiers( r ) } );
+		for ( const e of inst.systems ) if ( e.ps.renderMode === RenderMode.Trail ) out.push( { name: names.get( e ), kind: 'trail', segments: trailSegments( e.ps ) } );
+		return out;
 
 	}
 
@@ -2179,7 +2230,7 @@ export class VFXDirector {
 		for ( const key of Object.keys( inst ) ) {
 
 			if ( skip.has( key ) || key.startsWith( '_' ) ) continue;
-			const v = inst[ key ];
+			const v = partOf( inst[ key ] );
 			if ( ! v || typeof v !== 'object' ) continue;
 			if ( parts.has( v ) ) {
 
@@ -2187,7 +2238,12 @@ export class VFXDirector {
 
 			} else if ( Object.getPrototypeOf( v ) === Object.prototype ) {
 
-				for ( const k2 of Object.keys( v ) ) if ( parts.has( v[ k2 ] ) && ! map.has( v[ k2 ] ) ) map.set( v[ k2 ], k2 );
+				for ( const k2 of Object.keys( v ) ) {
+
+					const w = partOf( v[ k2 ] );
+					if ( parts.has( w ) && ! map.has( w ) ) map.set( w, k2 );
+
+				}
 
 			}
 
@@ -2214,11 +2270,16 @@ export class VFXDirector {
 		return {
 			id,
 			tierMask: def.tierMask ? [ ...def.tierMask ] : null,
-			systems: inst.systems.map( ( e ) => ( {
-				name: names.get( e ), baseBurst: e.baseBurst || 0, baseRate: e.baseRate || 0, spacing: e.spacing || 0,
-				bursts: e.table && e.table.table ? e.table.table.length : 0
-			} ) ),
-			meshes: inst.meshes.concat( inst.distortions ).map( ( m ) => names.get( m ) )
+			systems: inst.systems.map( ( e ) => {
+
+				const s = { name: names.get( e ), baseBurst: e.baseBurst || 0, baseRate: e.baseRate || 0, spacing: e.spacing || 0,
+					bursts: e.table && e.table.table ? e.table.table.length : 0 };
+				if ( e.ps.renderMode === RenderMode.Trail ) s.trail = trailSegments( e.ps ); // 尾迹带：每颗粒子的带长（段数，ENG-3）
+				return s;
+
+			} ),
+			meshes: inst.meshes.concat( inst.distortions ).map( ( m ) => names.get( m ) ),
+			ribbons: inst.ribbons.map( ( r ) => names.get( r.mesh ) ) // 刀光带（也在 meshes 里，ENG-3）
 		};
 
 	}
@@ -2331,6 +2392,29 @@ export class VFXDirector {
 }
 
 /** 网格这一帧画不画：几何体 drawRange.count 为 0、实例化网格 count 为 0 时一个图元都不画。 */
+/** 部件查找用：刀光带对象（BladeRibbon）换成它的网格（实例里登记的是网格）。 */
+function partOf( v ) {
+
+	return v && v.isBladeRibbon ? v.mesh : v;
+
+}
+
+/** 刀光带三档的细分段数。 */
+function ribbonTiers( r ) {
+
+	return { high: subdivisionsFor( r.spec, 'high' ), med: subdivisionsFor( r.spec, 'med' ), low: subdivisionsFor( r.spec, 'low' ) };
+
+}
+
+/** quarks 尾迹系统每颗粒子的带长（段数）：K01 trailSystem 记在 ps.vfxTrail，自己建的读 startLength 常数。 */
+function trailSegments( ps ) {
+
+	if ( ps.vfxTrail ) return ps.vfxTrail.segments;
+	const g = ps.rendererEmitterSettings && ps.rendererEmitterSettings.startLength;
+	return g && 'value' in g ? g.value : null;
+
+}
+
 function drawnOf( m ) {
 
 	if ( m.isInstancedMesh && m.count === 0 ) return false;
