@@ -1,0 +1,330 @@
+// D4「护盾受击」的纯函数单测（ART-D4）：出场 outBack、椭球半径、受击环形缓冲 6 槽、波纹波前与包络、椭球点 / 法线 / 方向、
+// 命中点抽样、70 片碎片布局（不对称、尺寸各异）、碎片闭式运动、闪光包络、两档格挡参数与档位开关、墨烟图集
+//
+// 运行：node --test "tests/engine/*.test.mjs"
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { decodePng } from '../../code/threejs/png-data.js';
+import { VfxRng } from '../../code/threejs/rng.js';
+import {
+	SHIELD, PARRY, parryGrade, parryLayerOn, outBack, shieldPopScale, shieldRadii, rippleFront, rippleGain, HitRing,
+	ellipsoidPoint, ellipsoidNormal, ellipsoidDir, angleBetween, pickHitDir, shardLayout, shardOffset, shardScale,
+	flashGain, flashRingFade, flashRingRadius, shieldPhase
+} from '../../code/threejs/recipes/shield-core.js';
+
+const ROOT = join( dirname( fileURLToPath( import.meta.url ) ), '..', '..' );
+const TEX = join( ROOT, 'demo', 'assets', 'vfx-tex' );
+const near = ( a, b, eps = 1e-9 ) => Math.abs( a - b ) <= eps;
+
+test( '参数照设计书 §3.2 D4 行：6 槽、0.3 s outBack、70 片；顿帧 65 / 85 ms、火花 70 / 105；N11 格挡 1.0–1.1 s', () => {
+
+	assert.equal( SHIELD.slots, 6 );
+	assert.equal( SHIELD.pop, 0.3 );
+	assert.equal( SHIELD.shards.count, 70 );
+	assert.equal( PARRY.grades.normal.hitStop, 0.065 );
+	assert.equal( PARRY.grades.perfect.hitStop, 0.085 );
+	assert.equal( PARRY.grades.normal.sparks, 70 );
+	assert.equal( PARRY.grades.perfect.sparks, 105 );
+	assert.ok( PARRY.duration >= 1.0 && PARRY.duration <= 1.1 );
+	// 精防独有：拖尾丝、暗烟、碎屑、热浪；普通档全是 0
+	const N = PARRY.grades.normal, P = PARRY.grades.perfect;
+	assert.deepEqual( [ N.strands, N.ink, N.inkSparks, N.debris, N.haze ], [ 0, 0, 0, 0, false ] );
+	assert.ok( P.strands > 0 && P.ink > 0 && P.inkSparks > 0 && P.debris > 0 && P.haze === true );
+	// 精防更亮、更大、更利（波带更窄）
+	assert.ok( P.star.size > N.star.size && P.star.hdr > N.star.hdr && P.ring.size > N.ring.size && P.ring.opacity > N.ring.opacity );
+	assert.ok( P.ripple > N.ripple && P.rippleWidth < N.rippleWidth );
+	assert.equal( parryGrade( 'perfect' ), 'perfect' );
+	assert.equal( parryGrade( 'x' ), 'normal' );
+	assert.equal( parryGrade( null ), 'normal' );
+
+} );
+
+test( '档位开关：热浪只 high；拖尾丝、碎屑 med 及以上；墨烟不限档', () => {
+
+	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'haze', t ) ), [ true, false, false ] );
+	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'strands', t ) ), [ true, true, false ] );
+	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'debris', t ) ), [ true, true, false ] );
+	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'ink', t ) ), [ true, true, true ] );
+
+} );
+
+test( 'outBack 与出场缩放：0 → 1、中途冲过头约 10%；缩放从 0.85 起、0.3 s 到 1', () => {
+
+	assert.ok( near( outBack( 0 ), 0 ) && near( outBack( 1 ), 1 ) );
+	let peak = 0;
+	for ( let i = 0; i <= 100; i ++ ) peak = Math.max( peak, outBack( i / 100 ) );
+	assert.ok( peak > 1.08 && peak < 1.12, `outBack 峰值 ${peak}` );
+	assert.ok( near( shieldPopScale( 0 ), 0.85 ) );
+	assert.ok( near( shieldPopScale( 0.3 ), 1 ) && near( shieldPopScale( 2 ), 1 ) );
+	assert.ok( shieldPopScale( 0.2 ) > 1 ); // 冲过头
+
+} );
+
+test( '椭球（rollshade 口径）：rx = max(半径 × 1.35, 身高 × 0.42)、ry = 身高 × 0.62；点在面上、法线 / 方向往返', () => {
+
+	const r = shieldRadii( { radius: 0.5, height: 2 } );
+	assert.ok( near( r.rx, 0.84 ) && near( r.ry, 1.24 ) );
+	assert.ok( near( shieldRadii( { radius: 1, height: 1 } ).rx, 1.35 ) );
+	const c = [ 4.3, 1, 0 ];
+	const rng = new VfxRng( 5 );
+	for ( let i = 0; i < 50; i ++ ) {
+
+		const d = [ rng.next() * 2 - 1, rng.next() * 2 - 1, rng.next() * 2 - 1 ];
+		const l = Math.hypot( ...d );
+		const u = d.map( ( x ) => x / l );
+		const p = ellipsoidPoint( c, r, u );
+		const k = ( ( p[ 0 ] - c[ 0 ] ) / r.rx ) ** 2 + ( ( p[ 1 ] - c[ 1 ] ) / r.ry ) ** 2 + ( ( p[ 2 ] - c[ 2 ] ) / r.rx ) ** 2;
+		assert.ok( near( k, 1, 1e-9 ), '点在椭球面上' );
+		const back = ellipsoidDir( c, r, p );
+		assert.ok( angleBetween( back, u ) < 1e-6, '方向往返' );
+		const n = ellipsoidNormal( r, u );
+		assert.ok( near( Math.hypot( ...n ), 1, 1e-12 ) );
+		// 法线垂直于面上的切向（数值微分）
+		const e = 1e-5, u2 = [ u[ 0 ] + e * u[ 1 ], u[ 1 ] - e * u[ 0 ], u[ 2 ] ];
+		const l2 = Math.hypot( ...u2 );
+		const p2 = ellipsoidPoint( c, r, u2.map( ( x ) => x / l2 ) );
+		const t = [ p2[ 0 ] - p[ 0 ], p2[ 1 ] - p[ 1 ], p2[ 2 ] - p[ 2 ] ];
+		const tl = Math.hypot( ...t );
+		if ( tl > 1e-9 ) assert.ok( Math.abs( ( t[ 0 ] * n[ 0 ] + t[ 1 ] * n[ 1 ] + t[ 2 ] * n[ 2 ] ) / tl ) < 1e-3 );
+
+	}
+
+} );
+
+test( '受击环形缓冲：6 击用 6 个不同的槽；在播的波纹不被覆盖（放进最老的槽）；6 个都在播时覆盖最老的', () => {
+
+	const ring = new HitRing();
+	assert.equal( ring.live(), 0 );
+	const slots = [];
+	for ( let i = 0; i < 6; i ++ ) {
+
+		slots.push( ring.add( [ 1, i, 0 ], i % 2 ) );
+		ring.step( 0.1 );
+
+	}
+
+	assert.equal( new Set( slots ).size, 6 );
+	assert.equal( ring.live(), 6 );
+	// 第 7 击：6 个都在播（年龄 0.1 … 0.6），覆盖最老的那个（第 1 击的槽）
+	assert.equal( ring.add( [ 0, 1, 0 ] ), slots[ 0 ] );
+	// 方向归一、档位记下
+	const k = slots[ 3 ] * 3;
+	assert.ok( near( Math.hypot( ring.dirs[ k ], ring.dirs[ k + 1 ], ring.dirs[ k + 2 ] ), 1 ) );
+	assert.equal( ring.grades[ slots[ 3 ] ], 1 );
+	// 0.4 s 一下（D4 示范的节奏）：一轮 6 下各占一个槽，没有一次覆盖在播的波纹
+	const r2 = new HitRing();
+	const used = [];
+	for ( let i = 0; i < 6; i ++ ) {
+
+		const s = r2.add( [ 1, 0, i ] );
+		assert.ok( r2.ages.every( ( a, j ) => j === s || a >= SHIELD.ripple.life || a === SHIELD.empty || a > 0 ) );
+		used.push( s );
+		for ( let j = 0; j < 24; j ++ ) r2.step( 1 / 60 );
+
+	}
+
+	assert.equal( new Set( used ).size, 6 );
+	// 空槽年龄是哨兵，step 不会让年龄超过哨兵
+	r2.reset();
+	r2.step( 100 );
+	assert.ok( r2.ages.every( ( a ) => a === SHIELD.empty ) );
+
+} );
+
+test( '波纹：波前先快后慢、单调、不超过 reach；亮度起手 0.02 s 升满、life 秒后为 0', () => {
+
+	let prev = - 1;
+	for ( let i = 0; i <= 60; i ++ ) {
+
+		const f = rippleFront( i / 60 );
+		assert.ok( f > prev && f < SHIELD.ripple.reach );
+		prev = f;
+
+	}
+
+	assert.ok( rippleFront( 0.1 ) - rippleFront( 0 ) > rippleFront( 0.9 ) - rippleFront( 0.8 ) );
+	assert.equal( rippleGain( - 0.1 ), 0 );
+	assert.equal( rippleGain( SHIELD.ripple.life ), 0 );
+	assert.equal( rippleGain( SHIELD.empty ), 0 );
+	assert.ok( rippleGain( 0.02 ) > 0.9 );
+	assert.ok( rippleGain( 0.5 ) < rippleGain( 0.1 ) );
+
+} );
+
+test( '命中点抽样：同一个种子同一串方向；单位向量；仰角在范围内；方位在攻击者一侧；和前两下至少隔 minSep', () => {
+
+	const opts = { toward: [ - 1, 0.3 ], spread: 0.85, elev: [ - 0.12, 0.62 ], minSep: 0.6 };
+	const run = ( seed ) => {
+
+		const rng = new VfxRng( seed ), out = [];
+		let recent = [];
+		for ( let i = 0; i < 6; i ++ ) {
+
+			const d = pickHitDir( rng, Object.assign( { avoid: recent }, opts ) );
+			out.push( d );
+			recent = [ d, ...recent ].slice( 0, 2 );
+
+		}
+
+		return out;
+
+	};
+
+	const a = run( 11 ), b = run( 11 ), c = run( 12 );
+	assert.deepEqual( a, b );
+	assert.notDeepEqual( a, c );
+	const base = Math.atan2( 0.3, - 1 );
+	a.forEach( ( d, i ) => {
+
+		assert.ok( near( Math.hypot( ...d ), 1, 1e-12 ) );
+		const el = Math.asin( d[ 1 ] );
+		assert.ok( el >= opts.elev[ 0 ] - 1e-9 && el <= opts.elev[ 1 ] + 1e-9 );
+		let daz = Math.atan2( d[ 2 ], d[ 0 ] ) - base;
+		daz = Math.atan2( Math.sin( daz ), Math.cos( daz ) );
+		assert.ok( Math.abs( daz ) <= opts.spread + 1e-9 );
+		for ( const j of [ i - 1, i - 2 ] ) if ( j >= 0 ) assert.ok( angleBetween( d, a[ j ] ) >= opts.minSep - 1e-9, `第 ${i} 下和第 ${j} 下太近` );
+
+	} );
+
+} );
+
+test( '70 片碎片：可重放；尺寸、长宽比、厚度、速度、寿命各不相同；受击那一侧更快更大（不对称）；不会读成一样大小的一把', () => {
+
+	const hit = [ - 1, 0.2, 0 ];
+	const l = Math.hypot( ...hit );
+	const lastHit = hit.map( ( x ) => x / l );
+	const A = shardLayout( new VfxRng( 3 ), 70, { lastHit } );
+	const B = shardLayout( new VfxRng( 3 ), 70, { lastHit } );
+	assert.equal( A.length, 70 );
+	assert.deepEqual( A, B );
+	const P = SHIELD.shards;
+	const stat = ( xs ) => {
+
+		const m = xs.reduce( ( s, x ) => s + x, 0 ) / xs.length;
+		return { m, sd: Math.sqrt( xs.reduce( ( s, x ) => s + ( x - m ) ** 2, 0 ) / xs.length ) };
+
+	};
+
+	for ( const s of A ) {
+
+		assert.ok( s.speed >= P.speed[ 0 ] - 1e-9 && s.speed <= P.speed[ 1 ] + 1e-9 );
+		assert.ok( s.life >= P.life[ 0 ] && s.life <= P.life[ 1 ] );
+		assert.ok( s.size[ 1 ] <= s.size[ 0 ] + 1e-12 && s.size[ 2 ] < s.size[ 1 ] ); // 长 >= 宽 > 厚：是有厚度的片，不是方块
+		assert.ok( s.size[ 2 ] > 0 );
+		assert.ok( near( Math.hypot( ...s.axis ), 1, 1e-12 ) && near( Math.hypot( ...s.dir ), 1, 1e-9 ) );
+
+	}
+
+	const size = stat( A.map( ( s ) => s.size[ 0 ] ) ), speed = stat( A.map( ( s ) => s.speed ) ), aspect = stat( A.map( ( s ) => s.size[ 1 ] / s.size[ 0 ] ) );
+	assert.ok( size.sd / size.m > 0.2, `尺寸离散 ${size.sd / size.m}` );
+	assert.ok( speed.sd / speed.m > 0.15, `速度离散 ${speed.sd / speed.m}` );
+	assert.ok( aspect.sd > 0.1, `长宽比离散 ${aspect.sd}` );
+	const dot = ( d ) => d[ 0 ] * lastHit[ 0 ] + d[ 1 ] * lastHit[ 1 ] + d[ 2 ] * lastHit[ 2 ];
+	const front = A.filter( ( s ) => dot( s.dir ) > 0.3 ), back = A.filter( ( s ) => dot( s.dir ) < - 0.3 );
+	assert.ok( front.length > 5 && back.length > 5 );
+	assert.ok( stat( front.map( ( s ) => s.speed ) ).m > stat( back.map( ( s ) => s.speed ) ).m * 1.2, '受击那一侧飞得快' );
+	assert.ok( stat( front.map( ( s ) => s.size[ 0 ] ) ).m > stat( back.map( ( s ) => s.size[ 0 ] ) ).m, '受击那一侧片更大' );
+	// 碎裂从受击处往外传：背面晚出生
+	assert.ok( stat( back.map( ( s ) => s.delay ) ).m > stat( front.map( ( s ) => s.delay ) ).m );
+
+} );
+
+test( '碎片闭式运动（线性阻尼 + 重力）和数值积分一致；尺寸包络两头为 0', () => {
+
+	const v0 = [ 2.5, 1.2, - 0.7 ], opt = { gravity: 6, drag: 1.5 };
+	const x = [ 0, 0, 0 ], v = v0.slice(), h = 1e-4;
+	for ( let t = 0; t < 0.7 - 1e-12; t += h ) {
+
+		for ( let k = 0; k < 3; k ++ ) x[ k ] += v[ k ] * h;
+		v[ 0 ] -= opt.drag * v[ 0 ] * h;
+		v[ 1 ] -= ( opt.drag * v[ 1 ] + opt.gravity ) * h;
+		v[ 2 ] -= opt.drag * v[ 2 ] * h;
+
+	}
+
+	const c = shardOffset( v0, 0.7, opt );
+	for ( let k = 0; k < 3; k ++ ) assert.ok( Math.abs( c[ k ] - x[ k ] ) < 2e-3, `分量 ${k}：${c[ k ]} vs ${x[ k ]}` );
+	assert.ok( shardOffset( v0, 0, opt ).every( ( x ) => x === 0 ) );
+	assert.equal( shardScale( 0 ), 0 );
+	assert.equal( shardScale( 1 ), 0 );
+	assert.ok( near( shardScale( 0.3 ), 1 ) );
+	assert.ok( shardScale( 0.9 ) < 0.3 );
+
+} );
+
+test( '闪光包络（XSXB）：星芒 0 前为 0、12 ms 内升满、指数衰减；闪光圈 1.75 × life 后为 0、半径 outCubic 张开', () => {
+
+	const life = 0.135, hdr = 5.6;
+	assert.equal( flashGain( - 0.01, life, hdr ), 0 );
+	assert.equal( flashGain( 0, life, hdr ), 0 );
+	assert.ok( flashGain( 0.012, life, hdr ) > hdr * 0.7 );
+	assert.ok( flashGain( life, life, hdr ) < hdr * 0.1 );
+	assert.equal( flashRingFade( - 0.01, life ), 0 );
+	assert.ok( flashRingFade( 0.01, life ) > 0.9 );
+	assert.equal( flashRingFade( 1.75 * life, life ), 0 );
+	assert.equal( flashRingFade( 2 * life, life ), 0 );
+	assert.equal( flashRingRadius( 0, life ), 0 );
+	assert.ok( near( flashRingRadius( 1.75 * life, life ), 1 ) );
+	assert.ok( flashRingRadius( 0.3 * life, life ) > 0.3 );
+
+} );
+
+test( '护盾一轮的状态：出场 → 常驻 → 过载 → 碎裂 → 没了', () => {
+
+	assert.equal( shieldPhase( 0.1 ), 'pop' );
+	assert.equal( shieldPhase( 1 ), 'idle' );
+	assert.equal( shieldPhase( 3.2, 3.15 ), 'overload' );
+	assert.equal( shieldPhase( 3.15 + SHIELD.overload + 0.1, 3.15 ), 'shatter' );
+	assert.equal( shieldPhase( 5, 3.15 ), 'gone' );
+
+} );
+
+test( '墨烟图集 ink_puff（shield.py 代码生成）：2 × 2 格每格一团、格边透明（mipmap 不串格）、团与团形状不同', async () => {
+
+	for ( const [ file, size ] of [ [ 'ink_puff_2x2_256.png', 256 ], [ 'ink_puff_2x2_128.png', 128 ] ] ) {
+
+		const png = await decodePng( readFileSync( join( TEX, file ) ) );
+		assert.equal( png.width, size );
+		assert.equal( png.height, size );
+		const cell = size / 2, A = ( x, y ) => png.data[ ( y * size + x ) * 4 + 3 ];
+		const masks = [];
+		for ( let r = 0; r < 2; r ++ ) for ( let c = 0; c < 2; c ++ ) {
+
+			let cover = 0, edge = 0;
+			const m = [];
+			for ( let y = 0; y < cell; y ++ ) for ( let x = 0; x < cell; x ++ ) {
+
+				const a = A( c * cell + x, r * cell + y );
+				m.push( a > 127 ? 1 : 0 );
+				cover += a;
+				if ( x < 2 || y < 2 || x >= cell - 2 || y >= cell - 2 ) edge = Math.max( edge, a );
+
+			}
+
+			assert.ok( cover / ( cell * cell * 255 ) > 0.12, `${file} 第 ${r * 2 + c} 格太空` );
+			assert.equal( edge, 0, `${file} 第 ${r * 2 + c} 格的格边不透明` );
+			masks.push( m );
+
+		}
+
+		// 任意两团的覆盖区不重合（IoU < 0.8）
+		for ( let i = 0; i < 4; i ++ ) for ( let j = i + 1; j < 4; j ++ ) {
+
+			let inter = 0, uni = 0;
+			for ( let k = 0; k < masks[ i ].length; k ++ ) {
+
+				inter += masks[ i ][ k ] & masks[ j ][ k ];
+				uni += masks[ i ][ k ] | masks[ j ][ k ];
+
+			}
+
+			assert.ok( inter / uni < 0.8, `${file} 第 ${i} / ${j} 团太像` );
+
+		}
+
+	}
+
+} );

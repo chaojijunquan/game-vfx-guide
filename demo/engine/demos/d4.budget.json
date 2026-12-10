@@ -1,0 +1,779 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D4-block",
+      "particles": 289,
+      "emitters": 6,
+      "draw_calls": 8,
+      "draw_calls_max": 12,
+      "post_passes": 0,
+      "texture_kb": 688,
+      "duration_ms": 1050,
+      "flash_times_ms": [
+        550,
+        950,
+        1350,
+        1750,
+        2150,
+        2550
+      ],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 7,
+      "layer_lint": [],
+      "strips": [
+        {
+          "def": "parry",
+          "name": "strands",
+          "kind": "trail"
+        }
+      ],
+      "bright_coverage_pct": 0.974,
+      "fullscreen_flash": false,
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.0463
+    },
+    {
+      "id": "D4-shield",
+      "particles": 34,
+      "emitters": 1,
+      "draw_calls": 4,
+      "draw_calls_max": 4,
+      "post_passes": 2,
+      "texture_kb": 344,
+      "duration_ms": 4267,
+      "flash_times_ms": [
+        3367
+      ],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 5,
+      "layer_lint": [],
+      "bright_coverage_pct": 0.974,
+      "fullscreen_flash": false,
+      "overdraw_layers": 2,
+      "overdraw_hot_area": 0
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 4,
+    "global_particles": 289,
+    "frame_draw_calls": 30,
+    "gpu_frame_ms": 0.413,
+    "bright_coverage_pct": 0.974
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 289,
+    "peak_flashes_per_s": 1,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 30,
+      "vfx_peak": 9,
+      "non_vfx_peak": 22,
+      "no_effect_peak": 18
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D4-block = parry（sparks 爆发 105、arcs 爆发 20、strands（尾迹带 12 段） 爆发 12、ink 爆发 10、inkSparks 爆发 32、debris 爆发 26；网格 2 个），本档峰值 289 颗；D4-shield = shield（motes 爆发 34；网格 3 个），本档峰值 34 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D4-block": [
+        {
+          "key": "radial:16:1:false",
+          "kb": 2,
+          "defs": [
+            "parry"
+          ]
+        },
+        {
+          "key": "atlas:ink_puff_2x2_256.png",
+          "kb": 342,
+          "defs": [
+            "parry"
+          ]
+        },
+        {
+          "key": "radial:16:0.8:true",
+          "kb": 2,
+          "defs": [
+            "parry"
+          ]
+        },
+        {
+          "key": "atlas:ash_flakes_4x4_256.png",
+          "kb": 342,
+          "defs": [
+            "parry"
+          ]
+        }
+      ],
+      "D4-shield": [
+        {
+          "key": "atlas:tiles_256.png",
+          "kb": 342,
+          "defs": [
+            "shield"
+          ]
+        },
+        {
+          "key": "radial:16:1.2:false",
+          "kb": 2,
+          "defs": [
+            "shield"
+          ]
+        }
+      ]
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 1,
+      "until_step": 256,
+      "tiers": {
+        "high": {
+          "D4-block": {
+            "layers": 4,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 22,
+            "fragments_per_covered": 1.457,
+            "covered_pct": 4.761,
+            "step": 163,
+            "t_s": 2.7167,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 28,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0.0463
+          },
+          "D4-shield": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.264,
+            "covered_pct": 5.815,
+            "step": 206,
+            "t_s": 3.4333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 4,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 5,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 15,
+            "fragments_per_covered": 1.54,
+            "covered_pct": 8.788,
+            "step": 160,
+            "t_s": 2.6667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 4,
+            "peak_max": 29,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0.0602
+          }
+        },
+        "med": {
+          "D4-block": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 4,
+            "covered_p95": 2,
+            "p95_multi": 4,
+            "max": 13,
+            "fragments_per_covered": 1.263,
+            "covered_pct": 2.815,
+            "step": 91,
+            "t_s": 1.5167,
+            "surviving_layers": 1,
+            "surviving_p95": 2,
+            "surviving_max": 5,
+            "peak_max": 17,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0.034
+          },
+          "D4-shield": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.261,
+            "covered_pct": 5.808,
+            "step": 206,
+            "t_s": 3.4333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 4,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 4,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 4,
+            "covered_p95": 2,
+            "p95_multi": 4,
+            "max": 11,
+            "fragments_per_covered": 1.269,
+            "covered_pct": 8.346,
+            "step": 160,
+            "t_s": 2.6667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 18,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0.0478
+          }
+        },
+        "low": {
+          "D4-block": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 4,
+            "covered_p95": 2,
+            "p95_multi": 4,
+            "max": 9,
+            "fragments_per_covered": 1.094,
+            "covered_pct": 2.165,
+            "step": 91,
+            "t_s": 1.5167,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 2,
+            "peak_max": 9,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0316
+          },
+          "D4-shield": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 4,
+            "fragments_per_covered": 1.261,
+            "covered_pct": 5.83,
+            "step": 206,
+            "t_s": 3.4333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 4,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0077
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 10,
+            "fragments_per_covered": 1.253,
+            "covered_pct": 7.68,
+            "step": 139,
+            "t_s": 2.3167,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 10,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0502
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 3,
+      "breakdown": {
+        "D4-block": {
+          "step": 163,
+          "t": 2.7167,
+          "layers": 4,
+          "p95": 3,
+          "p95Multi": 4,
+          "max": 22,
+          "fragmentsPerCovered": 1.457,
+          "coveredPct": 4.761,
+          "hotPixels": 167,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "batch4[parry.ink, parry.ink, parry.ink]",
+              "kind": "batch",
+              "fragments": 2648,
+              "coveredPct": 1.689,
+              "max": 3,
+              "hotMean": 1.371,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "batch5[parry.inkSparks, parry.inkSparks]",
+              "kind": "batch",
+              "fragments": 259,
+              "coveredPct": 0.073,
+              "max": 20,
+              "hotMean": 1.228,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "parry.flashMesh",
+              "kind": "mesh",
+              "fragments": 1990,
+              "coveredPct": 1.535,
+              "max": 1,
+              "hotMean": 0.814,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "parry.haze",
+              "kind": "mesh",
+              "fragments": 3095,
+              "coveredPct": 2.388,
+              "max": 1,
+              "hotMean": 0.641,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "batch6[parry.debris, parry.debris, parry.debris]",
+              "kind": "batch",
+              "fragments": 404,
+              "coveredPct": 0.279,
+              "max": 3,
+              "hotMean": 0.425,
+              "layersWithout": 4,
+              "p95Without": 3
+            },
+            {
+              "name": "batch1[parry.sparks]",
+              "kind": "batch",
+              "fragments": 322,
+              "coveredPct": 0.213,
+              "max": 4,
+              "hotMean": 0.216,
+              "layersWithout": 4,
+              "p95Without": 3
+            },
+            {
+              "name": "batch3[parry.strands, parry.strands, parry.strands]",
+              "kind": "batch",
+              "fragments": 180,
+              "coveredPct": 0.128,
+              "max": 2,
+              "hotMean": 0.174,
+              "layersWithout": 4,
+              "p95Without": 3
+            },
+            {
+              "name": "batch2[parry.arcs, parry.arcs]",
+              "kind": "batch",
+              "fragments": 92,
+              "coveredPct": 0.063,
+              "max": 3,
+              "hotMean": 0.156,
+              "layersWithout": 4,
+              "p95Without": 3
+            }
+          ]
+        },
+        "D4-shield": {
+          "step": 206,
+          "t": 3.4333,
+          "layers": 2,
+          "p95": 2,
+          "p95Multi": 3,
+          "max": 4,
+          "fragmentsPerCovered": 1.264,
+          "coveredPct": 5.815,
+          "hotPixels": 1887,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "shield.bubble",
+              "kind": "mesh",
+              "fragments": 4739,
+              "coveredPct": 3.657,
+              "max": 1,
+              "hotMean": 0.904,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "shield.ringMesh",
+              "kind": "mesh",
+              "fragments": 2988,
+              "coveredPct": 2.306,
+              "max": 1,
+              "hotMean": 0.749,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "shield.shards",
+              "kind": "mesh",
+              "fragments": 1728,
+              "coveredPct": 1.282,
+              "max": 2,
+              "hotMean": 0.38,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "batch0[shield.motes]",
+              "kind": "batch",
+              "fragments": 73,
+              "coveredPct": 0.056,
+              "max": 1,
+              "hotMean": 0.023,
+              "layersWithout": 2,
+              "p95Without": 2
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D4-block": {
+          "particles": 289,
+          "emitters": 6,
+          "draw_calls": 8,
+          "draw_calls_max": 12,
+          "texture_kb": 688,
+          "duration_ms": 1050,
+          "bright_coverage_pct": 0.974,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0463
+        },
+        "D4-shield": {
+          "particles": 34,
+          "emitters": 1,
+          "draw_calls": 4,
+          "draw_calls_max": 4,
+          "texture_kb": 344,
+          "duration_ms": 4267,
+          "bright_coverage_pct": 0.974,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0
+        },
+        "scene": {
+          "global_particles": 289,
+          "frame_draw_calls": 30,
+          "bright_coverage_pct": 0.974,
+          "peak_concurrent_effects": 4
+        },
+        "peak_flashes_per_s": 1
+      },
+      "med": {
+        "D4-block": {
+          "particles": 173,
+          "emitters": 6,
+          "draw_calls": 7,
+          "draw_calls_max": 12,
+          "texture_kb": 688,
+          "duration_ms": 1050,
+          "bright_coverage_pct": 0.895,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.034
+        },
+        "D4-shield": {
+          "particles": 20,
+          "emitters": 1,
+          "draw_calls": 4,
+          "draw_calls_max": 4,
+          "texture_kb": 344,
+          "duration_ms": 4267,
+          "bright_coverage_pct": 0.895,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0
+        },
+        "scene": {
+          "global_particles": 173,
+          "frame_draw_calls": 28,
+          "bright_coverage_pct": 0.895,
+          "peak_concurrent_effects": 4
+        },
+        "peak_flashes_per_s": 1
+      },
+      "low": {
+        "D4-block": {
+          "particles": 62,
+          "emitters": 6,
+          "draw_calls": 5,
+          "draw_calls_max": 12,
+          "texture_kb": 176,
+          "duration_ms": 1050,
+          "bright_coverage_pct": 0.909,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0.0316
+        },
+        "D4-shield": {
+          "particles": 10,
+          "emitters": 1,
+          "draw_calls": 4,
+          "draw_calls_max": 4,
+          "texture_kb": 88,
+          "duration_ms": 4267,
+          "bright_coverage_pct": 0.909,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0.0077
+        },
+        "scene": {
+          "global_particles": 62,
+          "frame_draw_calls": 14,
+          "bright_coverage_pct": 0.909,
+          "peak_concurrent_effects": 4
+        },
+        "peak_flashes_per_s": 1
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪；精防不出拖尾丝和碎屑；火花、墨烟、碎裂光点约三成、贴图取 128 小图；碎片 70 片照出，一次绘制）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {
+        "D4-block": {
+          "emitters": 6
+        }
+      }
+    },
+    "exported_by": "python tests/browser/lab_check.py --d4-budget-out，2026-12-10，Playwright 无头（channel=chrome），?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1，每档一轮完整（模拟 4.8 s）；overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量",
+    "d4": {
+      "grade": "perfect",
+      "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、墨烟、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
+      "readings": {
+        "high-normal": {
+          "peakBrightPct": 0.974,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 98
+        },
+        "high-perfect": {
+          "peakBrightPct": 0.974,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 289
+        },
+        "med-normal": {
+          "peakBrightPct": 0.895,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 58
+        },
+        "med-perfect": {
+          "peakBrightPct": 0.895,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 173
+        },
+        "low-normal": {
+          "peakBrightPct": 0.909,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 29
+        },
+        "low-perfect": {
+          "peakBrightPct": 0.909,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 62
+        }
+      },
+      "bright_limit_pct": 8.0,
+      "bright_note": "设计书 §3.2 D4 行的期望读数：高亮峰值 <= 8%；bright_coverage_pct 是整段（bright: 'all'）峰值",
+      "n11_window_s": [
+        1.0,
+        1.1
+      ],
+      "timing": {
+        "high-normal": {
+          "parry_spans_s": [
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333
+          ],
+          "end_step": 256,
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "peak_concurrent": 4
+        },
+        "high-perfect": {
+          "parry_spans_s": [
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333
+          ],
+          "end_step": 256,
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "peak_concurrent": 4
+        },
+        "med-perfect": {
+          "parry_spans_s": [
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333
+          ],
+          "end_step": 256,
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "peak_concurrent": 4
+        },
+        "low-perfect": {
+          "parry_spans_s": [
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333
+          ],
+          "end_step": 256,
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "peak_concurrent": 4
+        },
+        "high-normal-nohitfeel": {
+          "parry_spans_s": [
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333,
+            1.0333
+          ],
+          "end_step": 256,
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "peak_concurrent": 4
+        }
+      },
+      "timing_note": "每次格挡一个实例（C07），接触帧出场、1.05 s 回收（N11 模板 1.0–1.1 s）；6 次格挡依次放进护盾受击环形缓冲的 6 个槽；护盾 3.15 s 收场、过载 0.22 s 后碎成 70 片",
+      "scene_overdraw_layers": {
+        "high": 5,
+        "med": 4,
+        "low": 3
+      },
+      "scene_overdraw_note": "两个特效组（D4-block 格挡、D4-shield 护盾）一起画时整体的层数读数（同一口径）；预算按组判，整体也压在本档上限内",
+      "flash_note": "闪光 = 每次格挡接触帧 1 次（0.4 s 一下）+ 护盾碎裂 1 次（收场后 0.22 s），都过 Director 限流（1 秒内第 4 次起不放行）；flash_times_ms 是第一轮实际放行的时刻",
+      "post_passes": {
+        "high": [
+          0,
+          2
+        ],
+        "med": [
+          0,
+          2
+        ],
+        "low": [
+          0,
+          0
+        ]
+      },
+      "budget_note": "post_passes 按「项」算：管线里打开的全屏 pass（pipe.passCount：扰动采样、选择性 bloom 各 1 项），记在护盾组上；low 档两样都没有。draw_calls 只数特效；被护住的木桩是场景物体，不算特效的 draw call"
+    }
+  }
+}

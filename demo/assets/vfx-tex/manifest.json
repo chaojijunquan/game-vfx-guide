@@ -498,6 +498,22 @@
 				"med": "ash_flakes_4x4_256.png",
 				"low": "ash_flakes_4x4_128.png"
 			}
+		},
+		"ink_puff": {
+			"kind": "data",
+			"color": "data",
+			"wrap": "clamp",
+			"grid": [
+				2,
+				2
+			],
+			"frames": 4,
+			"channels": "每格一团墨烟：R 浓淡 · G 团块受光 · B 侵蚀键（边缘低、团心高）· A 覆盖度",
+			"files": {
+				"high": "ink_puff_2x2_256.png",
+				"med": "ink_puff_2x2_256.png",
+				"low": "ink_puff_2x2_128.png"
+			}
 		}
 	}
 }

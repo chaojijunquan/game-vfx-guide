@@ -173,7 +173,8 @@ async function main() {
 	if ( slots ) scene.add( warnRing( slots[ Math.floor( ( slots.length - 1 ) / 2 ) ].ground ) );
 	// 示范要的贴图在注册预设之前加载（D1：demo/assets/vfx-tex/，按档位取文件；auto 档按 high 取）
 	if ( demoUsed.preload ) await demoUsed.preload( { tier: startTier === 'auto' ? 'high' : startTier } );
-	const demo = demoUsed.setup( { director, stage, slots, once: P.once } );
+	// query：示范自己的 URL 开关（D4 的 ?grade= / ?volley=）；不读它的示范（D1–D3）不受影响
+	const demo = demoUsed.setup( { director, stage, slots, once: P.once, query: qs } );
 	// 特效组（预算 JSON 的一个特效 = 几个预设）：D1-fireball = fireball；D1-impact = impact + scorch。Director 按组记 draw call 峰值
 	const groupKeys = Object.keys( demoUsed.effectIds );
 	const groupName = ( key ) => `${demoUsed.id}-${key}`;
@@ -385,6 +386,7 @@ async function main() {
 			e.preventDefault();
 
 		} else if ( e.code === 'KeyR' ) restart();
+		else if ( typeof demo.onKey === 'function' && demo.onKey( e.code ) ) e.preventDefault(); // 示范自己的键（D4：N / P 切换格挡档）
 
 	} );
 	syncControls();
@@ -705,7 +707,7 @@ async function main() {
 				readings: meter.readings, peaks: meter.peaks, lastHit: hitfeel.lastHit, hitfeelOff: ! P.hitfeel,
 				overdraw: { live: od.live, available: od.inited ? overdraw.available : null, reason: od.reason || overdraw.error, readings: overdraw.readings, peaks: overdraw.peaks }
 			} );
-			hud.setNote( `t = ${s.time.toFixed( 2 )} s · seed ${director.seed}${state.paused ? ' · 已暂停' : ''}${director.reducedFlash ? ' · 减闪' : ''}${director.reducedMotion ? ' · 减动' : ''}` );
+			hud.setNote( `t = ${s.time.toFixed( 2 )} s · seed ${director.seed}${state.paused ? ' · 已暂停' : ''}${director.reducedFlash ? ' · 减闪' : ''}${director.reducedMotion ? ' · 减动' : ''}${typeof demo.note === 'function' ? ' · ' + demo.note() : ''}` );
 
 		}
 
@@ -791,6 +793,10 @@ async function main() {
 		consumes: demoUsed.consumes === true,
 		hideSubject: ( on ) => ( typeof demo.hideSubject === 'function' ? ( demo.hideSubject( !! on ), true ) : false ),
 		hitTime: demo.hitTime ?? null,
+		// 示范自报的状态（D4：格挡档、命中槽号、放行的闪光、护盾状态）；没有就是 null
+		demo: () => ( typeof demo.inspect === 'function' ? demo.inspect() : null ),
+		// 示范自己的键（D4：N / P），和按键盘同一条路
+		key: ( code ) => ( typeof demo.onKey === 'function' ? demo.onKey( code ) : false ),
 		// 只是示范自报的参考值；不再回退到循环周期（会截掉余韵）。取证终点以 measureEnd() 为准。
 		endTime: demo.endTime ?? null
 	};

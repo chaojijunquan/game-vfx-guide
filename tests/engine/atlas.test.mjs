@@ -168,11 +168,11 @@ test( '清单：每档列出的文件都在仓里，尺寸是 2 的幂的正方�
 test( '清单：low 档不加载烘焙爆炸和尘团（纯单帧），改用烟团单帧；high / med 相反', () => {
 
 	const names = ( tier ) => atlasFiles( manifest, tier ).map( ( e ) => e.name ).sort();
-	assert.deepEqual( names( 'high' ), [ 'ash_flakes', 'decal', 'dissolve_noise', 'dust_burst', 'ember', 'explosion', 'fire_ball', 'fire_burst', 'fire_loop', 'slash_body', 'slash_edge', 'slash_glow', 'tiles' ] );
+	assert.deepEqual( names( 'high' ), [ 'ash_flakes', 'decal', 'dissolve_noise', 'dust_burst', 'ember', 'explosion', 'fire_ball', 'fire_burst', 'fire_loop', 'ink_puff', 'slash_body', 'slash_edge', 'slash_glow', 'tiles' ] );
 	assert.deepEqual( names( 'med' ), names( 'high' ) );
 	// low：刀光只留刀身一张（不画柔光层和金线，T1-blade-slash.js）
-	// D3 溶解的噪声与灰烬图集三档都有（low 取 128 小图）
-	assert.deepEqual( names( 'low' ), [ 'ash_flakes', 'decal', 'dissolve_noise', 'ember', 'fire_ball', 'fire_burst', 'fire_loop', 'slash_body', 'smoke_puff', 'tiles' ] );
+	// D3 溶解的噪声与灰烬图集三档都有（low 取 128 小图）；D4 格挡的墨烟图集同样三档都有（low 取 128 小图）
+	assert.deepEqual( names( 'low' ), [ 'ash_flakes', 'decal', 'dissolve_noise', 'ember', 'fire_ball', 'fire_burst', 'fire_loop', 'ink_puff', 'slash_body', 'smoke_puff', 'tiles' ] );
 	assert.equal( manifest.textures.explosion.track.length, 64 );
 	assert.ok( manifest.textures.fire_burst.rms_radius > 0.1 && manifest.textures.dust_burst.base > 0.5 );
 
