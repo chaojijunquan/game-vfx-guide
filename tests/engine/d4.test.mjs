@@ -1,5 +1,6 @@
 // D4「护盾受击」的纯函数单测（ART-D4）：出场 outBack、椭球半径、受击环形缓冲 6 槽、波纹波前与包络、椭球点 / 法线 / 方向、
-// 命中点抽样、70 片碎片布局（不对称、尺寸各异）、碎片闭式运动、闪光包络、两档格挡参数与档位开关、墨烟图集
+// 命中点抽样、70 片碎片布局（不对称、尺寸各异）、碎片闭式运动、闪光包络、两档格挡参数与档位开关、墨烟图集；
+// ART-D4-FIX：碎片轮廓各不相同（shardShapes）、碎裂从最后一击处往外传（crumbleGate）、贴地冲击环、亮场景系数、墨烟受光的编码
 //
 // 运行：node --test "tests/engine/*.test.mjs"
 import test from 'node:test';
@@ -12,7 +13,8 @@ import { VfxRng } from '../../code/threejs/rng.js';
 import {
 	SHIELD, PARRY, parryGrade, parryLayerOn, outBack, shieldPopScale, shieldRadii, rippleFront, rippleGain, HitRing,
 	ellipsoidPoint, ellipsoidNormal, ellipsoidDir, angleBetween, pickHitDir, shardLayout, shardOffset, shardScale,
-	flashGain, flashRingFade, flashRingRadius, shieldPhase
+	flashGain, flashRingFade, flashRingRadius, shieldPhase, shatterSpan, shardShapes, crumbleGate, groundRingRadius, sceneLit,
+	encodeInkLight, decodeInkLight, INK_LIGHT_RANGE
 } from '../../code/threejs/recipes/shield-core.js';
 
 const ROOT = join( dirname( fileURLToPath( import.meta.url ) ), '..', '..' );
@@ -42,12 +44,12 @@ test( '参数照设计书 §3.2 D4 行：6 槽、0.3 s outBack、70 片；顿帧
 
 } );
 
-test( '档位开关：热浪只 high；拖尾丝、碎屑 med 及以上；墨烟不限档', () => {
+test( '档位开关：热浪只 high；拖尾丝、碎屑 med 及以上；墨烟三档都不出（ART-D4-FIX：正常视距看不出、却是格挡组 overdraw 最大来源，砍掉）', () => {
 
 	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'haze', t ) ), [ true, false, false ] );
 	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'strands', t ) ), [ true, true, false ] );
 	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'debris', t ) ), [ true, true, false ] );
-	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'ink', t ) ), [ true, true, true ] );
+	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'ink', t ) ), [ false, false, false ] );
 
 } );
 
@@ -279,6 +281,117 @@ test( '护盾一轮的状态：出场 → 常驻 → 过载 → 碎裂 → 没�
 	assert.equal( shieldPhase( 3.2, 3.15 ), 'overload' );
 	assert.equal( shieldPhase( 3.15 + SHIELD.overload + 0.1, 3.15 ), 'shatter' );
 	assert.equal( shieldPhase( 5, 3.15 ), 'gone' );
+	// 碎裂那一段要盖住最晚出生的碎片（wave）的整个寿命；一轮 4.4 s 之前碎完
+	assert.ok( near( shatterSpan(), SHIELD.shards.life[ 1 ] + SHIELD.shards.wave + 0.06 ) );
+	assert.equal( shieldPhase( 3.15 + SHIELD.overload + shatterSpan() - 0.01, 3.15 ), 'shatter' );
+	assert.ok( 3.15 + SHIELD.overload + shatterSpan() < 4.4 );
+
+} );
+
+test( '连挡 6 槽分得开：单槽波前收到 1.05 rad 内（6 道波纹各占盾面一块）', () => {
+
+	assert.ok( SHIELD.ripple.reach <= 1.1 );
+	assert.ok( rippleFront( 0.3 ) > 0.6 * SHIELD.ripple.reach, '0.3 s 时已经走出大半（不拖沓）' );
+
+} );
+
+test( '碎片轮廓（ART-D4-FIX）：70 片可重放、3–6 个角都有、各不相同；原点在多边形里面（可扇形三角化）、最远角离原点 1、厚度逐角不同', () => {
+
+	const A = shardShapes( 70 ), B = shardShapes( 70 );
+	assert.equal( A.length, 70 );
+	assert.deepEqual( A, B );
+	const ns = new Set( A.map( ( s ) => s.corners.length ) );
+	assert.deepEqual( [ ...ns ].sort(), [ 3, 4, 5, 6 ] );
+	const sig = new Set();
+	let spiky = 0;
+	for ( const s of A ) {
+
+		const P = s.corners, n = P.length;
+		assert.equal( s.taper.length, n );
+		let far = 0, near1 = Infinity, area = 0;
+		const angs = P.map( ( c ) => Math.atan2( c[ 1 ], c[ 0 ] ) );
+		for ( let i = 0; i < n; i ++ ) {
+
+			const a = P[ i ], b = P[ ( i + 1 ) % n ];
+			const r = Math.hypot( a[ 0 ], a[ 1 ] );
+			far = Math.max( far, r );
+			near1 = Math.min( near1, r );
+			const cr = a[ 0 ] * b[ 1 ] - a[ 1 ] * b[ 0 ]; // 原点到相邻两角的三角形：逆时针 = 正面积，且相邻夹角 < π
+			assert.ok( cr > 0, '相邻两角绕原点逆时针、夹角 < π' );
+			area += cr / 2;
+			let gap = angs[ ( i + 1 ) % n ] - angs[ i ];
+			if ( gap <= 0 ) gap += Math.PI * 2;
+			assert.ok( gap < Math.PI );
+
+		}
+
+		assert.ok( near( far, 1, 1e-12 ) );
+		assert.ok( area > 0.12, `面积 ${area}` );
+		if ( near1 < 0.55 ) spiky ++; // 有尖角的片：其余角被缩到 0.55 以内
+		assert.ok( Math.max( ...s.taper ) - Math.min( ...s.taper ) > 0.01 || n === 3 );
+		sig.add( P.map( ( c ) => c.map( ( x ) => x.toFixed( 3 ) ).join( ',' ) ).join( ';' ) );
+
+	}
+
+	assert.equal( sig.size, 70, '70 片轮廓各不相同' );
+	assert.ok( spiky > 20, `带尖角 / 长条的片 ${spiky}` );
+
+} );
+
+test( '碎裂从最后一击处沿盾面往外传：受击处先碎、背面最后碎；全部在进度 1 之前碎完；同一圈前后错开', () => {
+
+	assert.ok( crumbleGate( 1, 0.5 ) < crumbleGate( 0, 0.5 ) && crumbleGate( 0, 0.5 ) < crumbleGate( - 1, 0.5 ) );
+	assert.ok( crumbleGate( - 1, 1 ) + 0.06 <= 1, '最晚的格子也在 crumble = 1 之前碎完' );
+	assert.ok( crumbleGate( 1, 0 ) === 0 );
+	assert.ok( crumbleGate( 0.3, 1 ) - crumbleGate( 0.3, 0 ) > 0.15, '同一圈上按格错开（前沿参差）' );
+
+} );
+
+test( '贴地冲击环：前沿从盾脚推到 2.4 倍水平半径、先快后慢；后带慢（速度差）、落在前沿后面', () => {
+
+	const R = SHIELD.ring;
+	assert.ok( near( groundRingRadius( 0 ).front, R.from ) && near( groundRingRadius( 1 ).front, R.to ) );
+	let prev = - 1;
+	for ( let i = 0; i <= 20; i ++ ) {
+
+		const r = groundRingRadius( i / 20 );
+		assert.ok( r.front > prev - 1e-12 );
+		assert.ok( r.back <= r.front + 1e-12 );
+		prev = r.front;
+
+	}
+
+	assert.ok( groundRingRadius( 0.2 ).front - groundRingRadius( 0 ).front > groundRingRadius( 1 ).front - groundRingRadius( 0.8 ).front );
+	assert.ok( groundRingRadius( 0.5 ).front - groundRingRadius( 0.5 ).back > 0.2 );
+
+} );
+
+test( '亮场景系数：暗场（lum 0.13）0、正午（0.57）1、没灯 0；单调', () => {
+
+	assert.equal( sceneLit( 0.126 ), 0 );
+	assert.equal( sceneLit( 0.573 ), 1 );
+	assert.equal( sceneLit( null ), 0 );
+	assert.ok( sceneLit( 0.3 ) > 0 && sceneLit( 0.3 ) < 1 && sceneLit( 0.4 ) > sceneLit( 0.3 ) );
+
+} );
+
+test( '墨烟受光的编码（写进粒子颜色、着色器按显示值 → 线性解码）：三种解码方式往返一致、单调、夹在 0..INK_LIGHT_RANGE', () => {
+
+	for ( const mode of [ 'srgb', 'fast', 'linear' ] ) {
+
+		let prev = - 1;
+		for ( const l of [ 0.12, 0.3, 0.5, 0.8, 1.1 ] ) {
+
+			const v = encodeInkLight( l, mode );
+			assert.ok( v >= 0 && v <= 1 && v > prev );
+			assert.ok( Math.abs( decodeInkLight( v, mode ) - l ) < 1e-6, `${mode} ${l}` );
+			prev = v;
+
+		}
+
+		assert.ok( Math.abs( decodeInkLight( encodeInkLight( 9, mode ), mode ) - INK_LIGHT_RANGE ) < 1e-6 );
+
+	}
 
 } );
 

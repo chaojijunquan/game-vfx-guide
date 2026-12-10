@@ -27,8 +27,8 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
               low 档不出魂烟也没有 bloom、层清单、暗角 0.4；确定性与全段金标（5 个时刻）；两种后端对照
   13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报）；6 次格挡用 6 个不同的槽、
               hit 事件顿帧建议值 65 / 85 ms、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
-              拖尾丝、碎屑 med 及以上）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
-              确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照
+              拖尾丝、碎屑 med 及以上，墨烟三档都不出）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
+              确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
 比对一律用页面里的读回数据（__lab.capture / __lab.compare），不靠截图。
@@ -960,17 +960,19 @@ D4_BRIGHT_LIMIT_PCT = 8.0  # 设计书 §3.2 D4 行：期望读数 高亮峰值 
 D4_N11_WINDOW_S = (1.0, 1.1)  # vfx-matrix N11：格挡 1.0–1.1 s
 D4_HITSTOP = {"normal": 0.065, "perfect": 0.085}
 D4_SPARKS = {"normal": 70, "perfect": 105}
-D4_MOBILE_NOTE = ("手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪；精防不出拖尾丝和碎屑；火花、墨烟、碎裂光点约三成、"
-                  "贴图取 128 小图；碎片 70 片照出，一次绘制）。")
+D4_MOBILE_NOTE = ("手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪；精防不出拖尾丝、碎屑（这两个发射器 low 档不建，墨烟三档都不出；"
+                  "格挡组 3 个发射器）；火花、暗火花、碎裂光点约三成、贴图取 128 小图；碎片 70 片照出，一次绘制）。")
 # 全段金标（WebGPU，?fx=D4&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：普通档首击星芒 / 首击波纹与火花 / 第二击接触 / 第五击后 / 碎裂；
 # 精防档（&grade=perfect）首击波纹与火花 / 第二击接触。画面有意改动时重录并在这里写明原因。
 # 2026-12-10 ART-D4 首录（碎裂光源挪到盾面外、碎屑寿命 0.7 s 之后）。
+# 2026-12-10 ART-D4-FIX 重录：6 槽取 max、波前 1.05 rad、精防结晶与回波、亮场景衬底（暗场为 0）、参差的出场前沿、碎裂沿盾面往外传 +
+#   贴地冲击环、70 片各不相同的碎片、不规则闪光圈、命中光偏紫变弱、墨烟三档都不出、热浪满幅。
 D4_GOLDEN_TIMES = (0.6, 0.75, 1.0, 2.3, 3.5)
 D4_GOLDEN_PERFECT_TIMES = (0.75, 1.0)
 D4_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.6": ("7fea1203", 0.0949), "0.75": ("050c9b03", 0.0163), "1": ("1953fb39", 0.0868), "2.3": ("cbe0bb99", 0.0109), "3.5": ("bafbafa8", 0.5452),
+    "0.6": ("38bf2cdf", 0.0760), "0.75": ("a0530179", 0.0190), "1": ("3a6178a2", 0.0678), "2.3": ("94c18537", 0.0109), "3.5": ("31e3e049", 0.5181),
 }
-D4_GOLDEN_PERFECT: dict[str, tuple[str, float]] = {"0.75": ("a818496c", 0.1302), "1": ("8f5e58b3", 0.3771)}
+D4_GOLDEN_PERFECT: dict[str, tuple[str, float]] = {"0.75": ("5ae3100f", 0.2360), "1": ("5659e243", 0.9576)}
 D4_PARITY_TIMES = (0.75, 3.5)
 
 JS_D4_SEEK_CAPTURE = """async (o) => {
@@ -1002,20 +1004,22 @@ JS_D4_RUN = """async (o) => {
       if (inst.def.id === 'parry' && inst.slot && inst.slot.active) {
         const k = inst.spawnIndex;
         let r = par.get(k);
-        if (!r) { r = { index: k, first: s, end: -1, grade: inst.grade, sparks: 0, arcs: 0, strands: 0, ink: 0, inkSparks: 0, debris: 0, haze: 0, flashMesh: 0, ringSlot: inst.ringSlot }; par.set(k, r); }
+        if (!r) { r = { index: k, first: s, end: -1, grade: inst.grade, sparks: 0, arcs: 0, strands: 0, ink: 0, inkSparks: 0, debris: 0, haze: 0, flashMesh: 0, ringSlot: inst.ringSlot, emitters: 0 }; par.set(k, r); }
         r.sparks = Math.max(r.sparks, inst.sparks.ps.particleNum);
         r.arcs = Math.max(r.arcs, inst.arcs.ps.particleNum);
-        r.strands = Math.max(r.strands, inst.strands.ps.particleNum);
-        r.ink = Math.max(r.ink, inst.ink.ps.particleNum);
-        r.inkSparks = Math.max(r.inkSparks, inst.inkSparks.ps.particleNum);
-        r.debris = Math.max(r.debris, inst.debris.ps.particleNum);
+        const pn = (e) => (e ? e.ps.particleNum : 0); // 拖尾丝、碎屑 low 档不建、墨烟三档不建（null）
+        r.strands = Math.max(r.strands, pn(inst.strands));
+        r.ink = Math.max(r.ink, pn(inst.ink));
+        r.inkSparks = Math.max(r.inkSparks, pn(inst.inkSparks));
+        r.debris = Math.max(r.debris, pn(inst.debris));
+        r.emitters = inst.systems.length;
         if (inst.haze.visible) r.haze++;
         if (inst.flashMesh.visible) r.flashMesh++;
         if (!inst.burst && inst.sparks.ps.particleNum > 0) sparksBeforeRelease++;
       }
       if (inst.def.id === 'shield' && inst.slot && inst.slot.active) {
         if (inst.bubble.visible) bubbleSteps++;
-        shards = Math.max(shards, inst.shards.visible ? inst.shards.count : 0);
+        shards = Math.max(shards, inst.shards.visible ? inst.shardLive : 0);
         motes = Math.max(motes, inst.motes.ps.particleNum);
         if (!shieldInfo && s >= 60) shieldInfo = inst.inspect();
       }
@@ -1039,7 +1043,8 @@ JS_D4_RUN = """async (o) => {
 
 def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bool, dict]:
     """JS_D4_RUN 的结果按档位 / 格挡档判：6 次格挡用 6 个不同的槽、hit 事件的顿帧建议值、每次格挡 1.0–1.1 s 回收、火花颗数、
-    精防层按档开关（热浪只 high；拖尾丝、碎屑 med 及以上；墨烟、暗火花三档）、70 片碎片、命中点在椭球面上、同时在场 <= 4、层清单。"""
+    精防层按档开关（热浪只 high；拖尾丝、碎屑 med 及以上；墨烟三档都不出；暗火花三档）、格挡实例的发射器数（low 3、其余 5）、70 片碎片、
+    命中点在椭球面上、同时在场 <= 4、层清单。"""
     ps = r["parries"]
     spans = [round((p["end"] - p["first"]) / 60, 4) for p in ps if p["end"] > 0]
     slots = [h["slot"] for h in r["demo"]["hits"]]
@@ -1050,7 +1055,7 @@ def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bo
     layer = {
         "strands": perfect and tier in ("high", "med"),
         "debris": perfect and tier in ("high", "med"),
-        "ink": perfect,
+        "ink": False,  # ART-D4-FIX：墨烟三档都不出
         "inkSparks": perfect,
         "haze": perfect and tier == "high",
     }
@@ -1058,6 +1063,7 @@ def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bo
     facts = {
         "spans_s": spans, "slots": slots, "hitStops": [h["hitStop"] for h in ev], "roles": sorted({h["role"] for h in ev}),
         "sparks": [p["sparks"] for p in ps], "want_sparks": want_sparks, "layers_on": {k: all(v) if layer[k] else not any(v) for k, v in got.items()},
+        "emitters": sorted({p.get("emitters") for p in ps}), "want_emitters": 3 if tier == "low" else 5,
     }
     ok = (len(ps) == 6 and len(spans) == 6 and all(D4_N11_WINDOW_S[0] <= s <= D4_N11_WINDOW_S[1] for s in spans)
           and len(slots) == 6 and len(set(slots)) == 6
@@ -1065,6 +1071,7 @@ def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bo
           and facts["roles"] == (["perfect"] if perfect else ["block"])
           and all(abs(n - want_sparks) <= 1 for n in facts["sparks"])
           and all(facts["layers_on"].values()) and all(p["arcs"] > 0 and p["flashMesh"] > 0 for p in ps)
+          and facts["emitters"] == [facts["want_emitters"]]
           and r["shards"] == 70 and r["motes"] > 0 and r["demo"]["brk"] and r["demo"]["brk"]["shards"] == 70
           and all(x is not None and x < 1e-6 for x in r["onSurface"]) and len(r["onSurface"]) == 6
           and r["conc"] <= 4 and r["end"] > 0 and r["active"] == 0 and r["casts"] == 1
@@ -1073,6 +1080,41 @@ def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bo
     # 顿帧：游戏执行顿帧时（hitfeel 开）火花在顿帧结束那一步才发出，冻着的那几帧没有火花；hitfeel=off 时接触后下一步就发
     ok = ok and r["sparksBeforeRelease"] == 0
     return ok, facts
+
+
+def _d4_merge_peaks(mid: dict, close: dict) -> dict:
+    """中景、近景两套 overdraw 峰值 → 每档每组取层数读数大的那一套（相同取中景），并记下取自哪个机位（cam）。"""
+    out: dict = {}
+    for t in set(mid) | set(close):
+        a, b = mid.get(t) or {}, close.get(t) or {}
+        row = {}
+        for name in set(a) | set(b):
+            x, y = a.get(name), b.get(name)
+            pick, cam = (x, "mid") if y is None or (x is not None and (x["layers"], x["max"]) >= (y["layers"], y["max"])) else (y, "close")
+            row[name] = dict(pick, cam=cam)
+        out[t] = row
+    return out
+
+
+def _d4_apply_peaks(doc: dict, peaks: dict, tier: str) -> None:
+    """把合并后的 overdraw 峰值写回预算 JSON：顶层各组（tier 档）、_meta.tiers 各档各组；手机档超限清单按新读数重算。"""
+    pk = peaks.get(tier) or {}
+    for fx in doc["effects"]:
+        if fx["id"] in pk:
+            fx["overdraw_layers"] = pk[fx["id"]]["layers"]
+            fx["overdraw_hot_area"] = _hot_area(pk[fx["id"]], tier)
+    tiers = doc["_meta"].get("tiers") or {}
+    for t, row in tiers.items():
+        for fid, v in row.items():
+            if isinstance(v, dict) and fid in (peaks.get(t) or {}):
+                v["overdraw_layers"] = peaks[t][fid]["layers"]
+                v["overdraw_hot_area"] = _hot_area(peaks[t][fid], t)
+                v["overdraw_cam"] = peaks[t][fid].get("cam")
+    low = tiers.get("low")
+    if low and "mobile_tier" in doc["_meta"]:
+        over = {fid: {k: v[k] for k in MOBILE_LIMITS if isinstance(v.get(k), (int, float)) and v[k] > MOBILE_LIMITS[k]}
+                for fid, v in low.items() if isinstance(v, dict) and "draw_calls" in v}
+        doc["_meta"]["mobile_tier"]["over_limit"] = {k: v for k, v in over.items() if v}
 
 
 def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: str, results: list[dict], guarded, args, out: dict) -> None:
@@ -1090,7 +1132,7 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             results.append(check(f"13-d4-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], cam=actual["cam"], console=list(lab.console)))
         guarded(f"13-d4-load-{be}", load)
 
-    budgets, overdraw, readings = {}, {}, {}
+    budgets, overdraw, overdraw_close, readings = {}, {}, {}, {}
     for tier in ("high", "med", "low"):
         for grade in ("normal", "perfect"):
             def tiers(tier=tier, grade=grade):
@@ -1102,12 +1144,14 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                 results.append(check(f"13-d4-tier-{tier}-{grade}", ok, method, bright_limit_pct=D4_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
                 if args.d4_budget_out and grade == "perfect":
                     budgets[tier] = page.evaluate("() => __lab.budgetJson()")
-                    lab.open(f"fx=D4&tier={tier}&seed=1&grade=perfect&meter=overdraw&paused=1&once=1&evidence=1&hud=0{fq(primary)}")
-                    g = page.evaluate(JS_OVERDRAW_GPU, {"every": 1, "maxStep": 600})
-                    if g.get("available"):
-                        pk = overdraw_peaks(g["frames"])
-                        g["breakdown"] = page.evaluate(JS_OVERDRAW_BREAKDOWN, {k: v["step"] for k, v in pk.items() if k != "scene"})
-                    overdraw[tier] = g
+                    # overdraw 中景（页面默认机位）、近景（?cam=close）各量一遍；预算取两者里大的那个（ART-D4-FIX）
+                    for cam, store in (("", overdraw), ("&cam=close", overdraw_close)):
+                        lab.open(f"fx=D4&tier={tier}&seed=1&grade=perfect&meter=overdraw&paused=1&once=1&evidence=1&hud=0{cam}{fq(primary)}")
+                        g = page.evaluate(JS_OVERDRAW_GPU, {"every": 1, "maxStep": 600})
+                        if g.get("available"):
+                            pk = overdraw_peaks(g["frames"])
+                            g["breakdown"] = page.evaluate(JS_OVERDRAW_BREAKDOWN, {k: v["step"] for k, v in pk.items() if k != "scene"})
+                        store[tier] = g
             guarded(f"13-d4-tier-{tier}-{grade}", tiers)
 
     # 结构与节奏（见 _d4_run_ok）：high 两档、med / low 精防，另跑一次 hitfeel=off（游戏不执行顿帧：火花接触后下一步就发）
@@ -1195,11 +1239,15 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         by = (f"python tests/browser/lab_check.py --d4-budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
               f"?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1{fq(primary)}，每档一轮完整（模拟 {D4_CYCLE_SIM_S} s）；"
               f"overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量")
+        by += "；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers 取两者里大的"
         doc = d1_budget(budgets, overdraw, by, "high", D4_MOBILE_NOTE)
-        peaks = {t: overdraw_peaks(o["frames"]) for t, o in overdraw.items() if o and o.get("available") and o.get("frames")}
+        peaks_mid = {t: overdraw_peaks(o["frames"]) for t, o in overdraw.items() if o and o.get("available") and o.get("frames")}
+        peaks_close = {t: overdraw_peaks(o["frames"]) for t, o in overdraw_close.items() if o and o.get("available") and o.get("frames")}
+        peaks = _d4_merge_peaks(peaks_mid, peaks_close)
+        _d4_apply_peaks(doc, peaks, "high")
         doc["_meta"]["d4"] = {
             "grade": "perfect",
-            "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、墨烟、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
+            "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
             "readings": readings,
             "bright_limit_pct": D4_BRIGHT_LIMIT_PCT,
             "bright_note": "设计书 §3.2 D4 行的期望读数：高亮峰值 <= 8%；bright_coverage_pct 是整段（bright: 'all'）峰值",
@@ -1208,7 +1256,13 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                            "slots": [h["slot"] for h in v["demo"]["hits"]], "peak_concurrent": v["conc"]} for k, v in runs.items()},
             "timing_note": "每次格挡一个实例（C07），接触帧出场、1.05 s 回收（N11 模板 1.0–1.1 s）；6 次格挡依次放进护盾受击环形缓冲的 6 个槽；护盾 3.15 s 收场、过载 0.22 s 后碎成 70 片",
             "scene_overdraw_layers": {t: (p.get("scene") or {}).get("layers") for t, p in peaks.items()},
-            "scene_overdraw_note": "两个特效组（D4-block 格挡、D4-shield 护盾）一起画时整体的层数读数（同一口径）；预算按组判，整体也压在本档上限内",
+            "scene_overdraw_note": ("两个特效组（D4-block 格挡、D4-shield 护盾）一起画时整体的层数读数（同一口径，中景与近景取大的）；预算按组判，"
+                                    "整体要比本档上限至少低 1 层（ART-D4-FIX：原来 5 / 4 / 3 正好压在上限上）"),
+            "overdraw_by_cam": {t: {name: {"mid": (peaks_mid.get(t) or {}).get(name, {}).get("layers"), "close": (peaks_close.get(t) or {}).get(name, {}).get("layers")}
+                                    for name in sorted(set((peaks_mid.get(t) or {}).keys()) | set((peaks_close.get(t) or {}).keys()))}
+                                for t in ("high", "med", "low")},
+            "overdraw_close": {t: {name: _od_row(v, t) for name, v in p.items()} for t, p in peaks_close.items()},
+            "overdraw_close_breakdown": {t: (o or {}).get("breakdown") for t, o in overdraw_close.items()},
             "flash_note": "闪光 = 每次格挡接触帧 1 次（0.4 s 一下）+ 护盾碎裂 1 次（收场后 0.22 s），都过 Director 限流（1 秒内第 4 次起不放行）；flash_times_ms 是第一轮实际放行的时刻",
             "post_passes": {t: [fx.get("post_passes") for fx in b.get("effects", [])] for t, b in budgets.items()},
             "budget_note": ("post_passes 按「项」算：管线里打开的全屏 pass（pipe.passCount：扰动采样、选择性 bloom 各 1 项），记在护盾组上；low 档两样都没有。"
@@ -1230,7 +1284,8 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         shape_ok = (all(all(dc is not None and mx is not None and dc <= mx for dc, mx in v["draw_calls"].values()) for v in shape.values())
                     and all(v["bright"] is not None and v["bright"] <= D4_BRIGHT_LIMIT_PCT for v in shape.values())
                     and all(all(x is not None and x <= lim[t] for x in v["overdraw"].values()) for t, v in shape.items())
-                    and all(v["scene_overdraw"] is not None and v["scene_overdraw"] <= lim[t] for t, v in shape.items())
+                    and all(v["scene_overdraw"] is not None and v["scene_overdraw"] <= lim[t] - 1 for t, v in shape.items())
+                    and len(peaks_close) == 3 and len(peaks_mid) == 3
                     and all(v["block_duration_ms"] is not None and D4_N11_WINDOW_S[0] * 1000 <= v["block_duration_ms"] <= D4_N11_WINDOW_S[1] * 1000 for v in shape.values())
                     and all(v["concurrent"] is not None and v["concurrent"] <= 4 for v in shape.values())
                     and shape["high"]["post_passes"] == [0, 2] and shape["med"]["post_passes"] == [0, 2] and shape["low"]["post_passes"] == [0, 0])
