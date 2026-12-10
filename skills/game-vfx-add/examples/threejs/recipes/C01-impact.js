@@ -110,7 +110,7 @@ export const IMPACT_DEBRIS = Object.freeze( { count: 16, size: [ 0.07, 0.13 ], s
  * 尘环（G6 L11）：#8a7c70 → #4a443e，侵蚀 0.25 → 0.85，0.8–1.2 s，12–34 颗、阻尼 3.2、尘团越滚越大（L11：0.4–0.5 → 1.5–1.6 m）。
  * 出生在半径 r 的圆上，贴着地面向外推（和竖直方向夹 angle 弧度），damp 把它刹住，之后慢慢往上翻（lift）。
  * 第 6 版评审：尘环偏弱、暗场里像灰盘、low 档不成形 ——
- *   受光    不发光的尘按场景的环境光上色（sceneAmbientCached：扫场景里的环境光 / 半球光 / 平行光，折成亮度和冷暖两个数，
+ *   受光    不发光的尘按场景的环境光上色（director.ambientLight：扫场景里的环境光 / 半球光 / 平行光，折成亮度和冷暖两个数，
  *           随粒子颜色的 r、b 通道带进着色器）：暗场里是一圈暗影，亮场里是浅尘，不再是一个固定的灰。ambGain 是尘的多次散射补偿，
  *           ambRange 把亮度夹在这个范围里，fallback 是场景里一盏灯都没有时的亮度，sun 是平行光算进来的比例
  *   火光    头 fireFade 寿命被火团照成暖褐（粒子颜色的 g 通道，随寿命退掉）；fire 是倍率，fireColor 是火光的颜色
@@ -317,69 +317,7 @@ function streakMaterial() {
 
 }
 
-/**
- * 场景的环境受光估计（给不发光的尘、烟用）：把场景里看得见的环境光、半球光、平行光（乘 sun）按线性加起来，折成
- * lum（亮度，已除 π：朗伯面在这种光下的出射亮度 ÷ 反照率）和 cool（冷暖：0 暖 → 1 冷）。点光、聚光是局部的，不算。
- * Director 目前没有环境光接口，配方自己扫场景（冲击用下面带缓存的 sceneAmbientCached）。一盏灯都没有（全是不受光材质的场景）时 lum = null，调用方回退。
- */
-export function sceneAmbient( scene, sun = 0.5, out = { lum: null, cool: 0.5 } ) {
-
-	let r = 0, g = 0, b = 0, n = 0;
-	if ( scene ) scene.traverseVisible( ( o ) => {
-
-		if ( ! o.isLight ) return;
-		const c = o.color, i = o.intensity;
-		if ( o.isAmbientLight ) {
-
-			r += c.r * i; g += c.g * i; b += c.b * i; n ++;
-
-		} else if ( o.isHemisphereLight ) {
-
-			const k = o.groundColor;
-			r += ( c.r + k.r ) * 0.5 * i; g += ( c.g + k.g ) * 0.5 * i; b += ( c.b + k.b ) * 0.5 * i; n ++;
-
-		} else if ( o.isDirectionalLight ) {
-
-			r += c.r * i * sun; g += c.g * i * sun; b += c.b * i * sun; n ++;
-
-		}
-
-	} );
-	out.lum = n ? ( 0.2126 * r + 0.7152 * g + 0.0722 * b ) / Math.PI : null;
-	out.cool = n ? clamp01( 0.5 + ( b - r ) / ( 2 * Math.max( r, b, 1e-4 ) ) ) : 0.5;
-	return out;
-
-}
-
-/** sceneAmbientCached 的有效期（Director 的步数）：15 步 = 0.25 s。 */
-export const AMBIENT_TTL_STEPS = 15;
-const _ambCache = new WeakMap();
-
-/**
- * 带缓存的 sceneAmbient（第 7 版评审：每次命中都把整个场景遍历一遍，密集命中时是 O(命中数 × 场景节点数)）：
- * 每个场景存一份结果，AMBIENT_TTL_STEPS 步内的命中共用，过期或 Director 复位（步数倒退）才重扫。
- * 按 Director 的模拟步数算而不是墙钟：同一条时间线重播，哪一步重扫是一样的。灯在有效期内变了，尘的受光最多晚 0.25 s 跟上。
- * 返回的对象是缓存本身，只读。
- */
-export function sceneAmbientCached( director, sun = 0.5 ) {
-
-	const scene = director.scene, step = director.steps;
-	if ( ! scene || typeof step !== 'number' ) return sceneAmbient( scene, sun );
-	let c = _ambCache.get( scene );
-	if ( ! c ) _ambCache.set( scene, c = { lum: null, cool: 0.5, step: - Infinity, sun: NaN } );
-	if ( step < c.step || step - c.step >= AMBIENT_TTL_STEPS || c.sun !== sun ) {
-
-		sceneAmbient( scene, sun, c );
-		c.step = step;
-		c.sun = sun;
-
-	}
-
-	return c;
-
-}
-
-/** 尘的环境光色调（线性）：暖光下偏米黄、冷光下偏灰蓝，按 sceneAmbient 的 cool 插值。 */
+/** 尘的环境光色调（线性）：暖光下偏米黄、冷光下偏灰蓝，按 director.ambientLight 的 cool 插值。 */
 const DUST_WARM = [ 1.0, 0.88, 0.74 ], DUST_COOL = [ 0.72, 0.86, 1.0 ];
 
 /**
@@ -445,8 +383,8 @@ export class ImpactInstance extends VFXInstance {
 		this.sparks = this.addSystem( burstSystem( {
 			material: additiveMaterial( radialTexture( { size: 16, power: 1.0 } ), { emissive: 0.8 } ),
 			life: SP.life, speed: SP.speed, startSize: SP.width, shape: new HemisphereEmitter( { radius: 0.15, thickness: 1 } ),
-			// 拉伸面片的长度 = 速度 × speedFactor × 宽度（quarks）；要「长 = 速度 × stretch 秒」，speedFactor = stretch / 平均宽度
-			renderMode: RenderMode.StretchedBillBoard, speedFactor: SP.stretch / ( ( SP.width[ 0 ] + SP.width[ 1 ] ) / 2 ),
+			// 拉伸面片：长 ≈ 速度 × stretch 秒（streak.js 按平均宽度换算成 quarks 的 speedFactor，和原来手算的 stretch / 平均宽度逐位相同）
+			renderMode: RenderMode.StretchedBillBoard, streak: { seconds: SP.stretch },
 			// 出生时透明：顿帧那几帧（寿命不走）看不到一团冻住的刺，放开后才淡入
 			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ SP.fadeIn, 1, 1, 1, 1 ], [ 0.75, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 0 ] ] ),
 			size: curveKeys( [ [ 0, 1 ], [ 0.6, 0.85 ], [ 1, 0.3 ] ] ),
@@ -475,7 +413,8 @@ export class ImpactInstance extends VFXInstance {
 			// 预乘材质没有 shade 时 rgb 不会跟着 alpha 淡：淡入淡出要把 rgb 一起写到 0，只写 alpha = 0 画出来是加法的亮团
 			color: gradient( [ [ 0, 0, 0, 0, 0 ], [ 0.05, 0.8, 0.36, 0.14, 1 ], [ 0.18, 0.55, 0.2, 0.07, 1 ], [ 0.32, 0.43 * DB.lit, 0.35 * DB.lit, 0.29 * DB.lit, 1 ], [ 0.85, 0.37 * DB.lit, 0.3 * DB.lit, 0.25 * DB.lit, 1 ], [ 1, 0.37 * DB.lit, 0.3 * DB.lit, 0.25 * DB.lit, 0 ] ] ),
 			force: [ 0, - 1, 0, DB.gravity ], damp: DB.damp, renderOrder: 6
-		} ), { layer: 'sparks', baseBurst: DB.count, onFloor: { puff: this.smoke, puffCount: 1, chance: DB.puffChance, cap: DB.puffCap, kill: true } } );
+		// scaleSpeed: false —— 扑尘只缩尺寸、速度照实例尺度（Director 缺省会跟着发射器的 0.42 倍缩速度，ENG-2b）：保持 D1 定稿画面，美术返工时再定
+		} ), { layer: 'sparks', baseBurst: DB.count, onFloor: { puff: this.smoke, puffCount: 1, chance: DB.puffChance, cap: DB.puffCap, kill: true, scaleSpeed: false } } );
 
 	}
 
@@ -543,8 +482,8 @@ export class ImpactInstance extends VFXInstance {
 		this.billows.ps.emitter.scale.setScalar( S );
 		this.billows.ps.startColor.color.x = Math.pow( heatGain, 1 / 2.2 ); // r = 亮度倍率（显示值，着色时解码成线性）
 		this.smoke.ps.emitter.scale.setScalar( S );
-		// 尘的受光：按场景的环境光（暗场是一圈暗影，亮场是浅尘；结果按场景缓存，密集命中不重扫）；g = 1：这一圈带火光
-		const DU = IMPACT_DUST, amb = sceneAmbientCached( this.director, DU.sun );
+		// 尘的受光：按场景的环境光（Director.ambientLight：暗场是一圈暗影，亮场是浅尘；按场景缓存，灯变了 / reset 立刻重算）；g = 1：这一圈带火光
+		const DU = IMPACT_DUST, amb = this.director.ambientLight( DU.sun );
 		this.dustLum = amb.lum === null ? DU.fallback : Math.min( DU.ambRange[ 1 ], Math.max( DU.ambRange[ 0 ], amb.lum * DU.ambGain ) );
 		this.smoke.ps.startColor.color.set( Math.pow( this.dustLum, 1 / 2.2 ), 1, Math.pow( amb.cool, 1 / 2.2 ), 1 ); // 显示值，着色时解码成线性
 		this.smoke.ps.emitter.quaternion.setFromUnitVectors( AXIS_Z, UP );

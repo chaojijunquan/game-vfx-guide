@@ -9,8 +9,11 @@
 //   - 颜色按 sRGB 显示值写（quarks 的 webgl-compatible 色彩模式会在 GPU 上解码成线性）。
 //   - 次级运动：options 里给 turbulence（湍流）/ drag（阻尼：数 = 寿命末的速度倍率，或折线 [[t, 倍率], …]）/ spin（自转），或直接传 behaviors。
 //     damp（真阻尼，1/s：速度向量按指数衰减，拉伸火花慢下来条纹跟着变短）。
-//   - 拉伸面片（renderMode: RenderMode.StretchedBillBoard）：长 = 宽 × (速度 × speedFactor + lengthFactor)。lengthFactor 默认 0
-//     （停下来就缩没了，火花要的就是这个）；烟丝这类慢下来还要留着的给 lengthFactor（= 静止时的长宽比）。尺寸曲线 size：curve(a, b, c, d)（一条贝塞尔）或 curveKeys([[t, v], …])（折线）。
+//   - 拉伸面片（renderMode: RenderMode.StretchedBillBoard）：streak: { seconds | perSpeed, aspect }（换算见 streak.js，ENG-2b）——
+//     seconds = 拖影时长（长 ≈ 速度 × seconds 米，按起始宽度的平均值换算；缺省 STREAK_DEFAULT_SECONDS = 0.03，10 m/s 的火花拖 0.3 m），
+//     或 perSpeed = 每 1 m/s 加几倍宽（长 = 宽 × 速度 × perSpeed）；aspect = 静止时的长宽比（缺省 0：停下来就缩没了，火花要的就是这个；
+//     烟丝这类慢下来还要留着的给 > 0）。quarks 原名 speedFactor / lengthFactor 不再收（单位不直观，旧默认 0.02 画出来是压扁的点）。
+//     尺寸曲线 size：curve(a, b, c, d)（一条贝塞尔）或 curveKeys([[t, v], …])（折线）。
 //   - 序列帧（sprite sheet）：tiles: [列, 行]、blendTiles（相邻帧插值）、startTile（起始帧，数或 [min, max]）、
 //     frameOverLife: [起始帧, 结束帧]（随寿命线性播放）。quarks 的 uTileCount / vTileCount / blendTiles / startTileIndex 原样转发。
 //   - 尺度：配方按 1 m 世界写；VFXDirector 在 spawn 时按实例 scale 缩放发射器、起始速度、ApplyForce 与 TurbulenceField。
@@ -26,6 +29,7 @@ import {
 } from 'three.quarks/webgpu';
 import { VfxRng, withVfxRng } from '../rng.js';
 import { normalizeShade, ShadeBehavior } from '../shade-core.js';
+import { streakSettings } from '../streak.js';
 
 export { RenderMode, IntervalValue, ConstantValue, Vector3 as QVector3 };
 // 发射形状（options.shape）：球、半球（朝发射器局部 +Z）、圆锥（朝 +Z）。有方向的形状靠转发射器定朝向（ps.emitter.quaternion）。
@@ -137,6 +141,7 @@ export class VelocityDamp {
 		this.type = 'VfxVelocityDamp';
 		this.k = k;
 		this.f = 1;
+		this.d = 0;
 
 	}
 
@@ -144,11 +149,20 @@ export class VelocityDamp {
 
 	frameUpdate( delta ) {
 
+		this.d = delta;
 		this.f = Math.exp( - this.k * delta );
 
 	}
 
-	update( particle ) {
+	// 按传进来的 delta 算（同一帧共用 frameUpdate 算好的系数）：Director 给补发的粒子补跑行为时传 delta = 0，不能顺手阻尼一次（ENG-2b）
+	update( particle, delta ) {
+
+		if ( delta !== this.d ) {
+
+			this.d = delta;
+			this.f = Math.exp( - this.k * delta );
+
+		}
 
 		particle.velocity.multiplyScalar( this.f );
 
@@ -268,12 +282,19 @@ function baseParams( o ) {
 		softNearFade: 0,
 		softFarFade: o.softFar ?? 0.5
 	};
-	if ( p.renderMode === RenderMode.StretchedBillBoard ) {
+	if ( o.speedFactor !== undefined || o.lengthFactor !== undefined ) {
 
-		p.speedFactor = o.speedFactor ?? 0.02;
-		if ( o.lengthFactor !== undefined ) p.rendererEmitterSettings = { lengthFactor: o.lengthFactor };
+		throw new Error( 'K01：拉伸面片改用 streak: { seconds | perSpeed, aspect }（speedFactor = perSpeed，lengthFactor = aspect；见 streak.js）' );
 
 	}
+
+	if ( p.renderMode === RenderMode.StretchedBillBoard ) {
+
+		const st = streakSettings( o.streak, o.startSize ?? 0.2 );
+		p.speedFactor = st.speedFactor;
+		if ( st.lengthFactor ) p.rendererEmitterSettings = { lengthFactor: st.lengthFactor };
+
+	} else if ( o.streak ) throw new Error( 'K01：streak 只给拉伸面片（renderMode: RenderMode.StretchedBillBoard）' );
 
 	if ( o.tiles ) {
 

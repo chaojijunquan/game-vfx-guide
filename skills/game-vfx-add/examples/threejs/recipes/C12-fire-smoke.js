@@ -8,7 +8,7 @@
 //                     整团随寿命降温（白 → 黄 → 橙 → 红 → 烟），噪声把轮廓啃碎；不是一个匀色的圆
 // 烟段颜色取煤烟色而不是纯黑（暗场背景下也读得出烟团轮廓）；正午亮背景下烟要压暗背景（预乘混合，K5）。
 // 次级运动：湍流让烟团飘散、慢自转打破贴图重复；尺寸随寿命膨胀。
-import { vec2, vec3, float, smoothstep, step, mix, texture, cos, sin } from 'three/tsl';
+import { vec2, vec3, float, smoothstep, mix, texture, cos, sin } from 'three/tsl';
 import { puffTexture } from '../textures.js';
 import { colorRamp, fbm01, erode, holdHue } from '../fx-nodes.js';
 import { PALETTE } from '../palette.js';
@@ -174,19 +174,6 @@ export function fireSmokeSystem( { life = [ 0.3, 0.52 ], startSize = [ 0.2, 0.4 
 }
 
 /**
- * 烟丝出生那一帧不画。按距离补发的粒子（addSystem 的 spacing）是 Director 在 ps.update 之后放进去的：那一帧颜色曲线、尺寸曲线、
- * shade 都还没跑过 —— 颜色还是 startColor（灰、不透明），shade 里的 age 精确为 0。不挡的话弹体后面每帧有几条灰白的碎屑
- * （第 8 版评审看到的「火球尾部偏蓝白的颗粒噪点」：#66 帧 6 颗）。下一帧起颜色曲线接管（曲线本来就从 alpha 0 起），不会跳。
- * 模块级的一个函数：K01 按函数 id 分规格，每次新建一个闭包会拆批。
- */
-const wispBornNode = ( { age, rgb, a } ) => {
-
-	const born = step( 1e-4, age );
-	return { rgb: rgb.mul( born ), a: a.mul( born ) };
-
-};
-
-/**
  * 拖尾烟丝（第 7 版评审：按距离等距发出来的圆团在弹道上是一串数得出来的珠子）。发射由调用方定（按距离发射 spacing）。
  *   形状    拉伸面片：长 = 宽 × (速度 × stretch + minLen)。刚发出来被尾流带着往前冲（调用方每步把 startSpeed 写成弹速的一小段），
  *           拉成细长的一条、相邻几条搭在一起；damp 很快把它刹住，缩回 minLen 倍宽，再被湍流和上浮带歪、吹散
@@ -208,15 +195,15 @@ export function smokeWispSystem( { life = [ 0.26, 0.55 ], width = [ 0.06, 0.2 ],
 		startSize: width,
 		shape: new ConeEmitter( { radius, thickness: 1, angle: cone } ),
 		renderMode: RenderMode.StretchedBillBoard,
-		speedFactor: stretch,
-		lengthFactor: minLen,
+		streak: { perSpeed: stretch, aspect: minLen }, // 长 = 宽 × (速度 × stretch + minLen)
 		tint: [ intensity, intensity, intensity, 1 ],
 		color: gradient( stops ),
 		size: curveKeys( [ [ 0, 0.55 ], [ 0.3, 1.0 ], [ 1, 1.7 ] ] ),
 		force: [ 0, 1, 0, rise ],
 		damp,
 		turbulence: turbulence || undefined,
-		shade: { erode: { from: - 0.35, to: 0.92, soft: 0.14, scale: 2.2 }, node: wispBornNode },
+		// 出生那一帧不画：按距离补发的粒子由 Director 补跑行为、那一帧颜色写 0（ENG-2b）；原来的 wispBornNode 绕法去掉了
+		shade: { erode: { from: - 0.35, to: 0.92, soft: 0.14, scale: 2.2 } },
 		soft,
 		softFar: 0.6
 	} );

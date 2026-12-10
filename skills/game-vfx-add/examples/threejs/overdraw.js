@@ -6,8 +6,10 @@
 //   以及预算口径的「覆盖区域内逐像素层数的 p95」（§5.1；统计在 meters.js overdrawStats）。
 //   两种计数：
 //     rasterized —— 光栅化出来的全部片元（填充成本），不管透明度；预算 JSON 的 overdraw_layers 用它
-//     surviving  —— 走完材质原着色（含 discard / alphaTest）后输出看得见的片元：max(a, r, g, b) > 0.02，与 vfxMask 同口径
-//                  （sparcoon 的 surviving 只扣 discard；本仓的特效材质都不 discard，只扣 discard 的话两种计数一样，所以加了可见判据）
+//     surviving  —— 走完材质原着色（含 discard / alphaTest）后输出看得见的片元：按材质原来的混合方式比（meters.js survivingRule，ENG-2b）：
+//                  普通混合看 a、加法（SrcAlpha + One）看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见
+//                  （sparcoon 的 surviving 只扣 discard；本仓的特效材质都不 discard，只扣 discard 的话两种计数一样，所以加了可见判据。
+//                  原来一律 max(a, rgb)：加法混合 alpha = 0 的片元对画面没有贡献，也被算进去）。一个单元的几种材质判据不同时按 max(a, rgb)
 //   离屏目标没有深度缓冲：特效彼此之间、特效和场景之间都不做深度剔除（sparcoon 也是把特效单独渲到离屏目标）。
 //
 // 怎么换输出（不改材质的节点，不重编译正常画面的着色器）：
@@ -20,11 +22,12 @@
 //     计入 discard（rasterized 对它们只数没被丢掉的片元）。本仓的特效材质两类都没有。
 // 读回行序（冒烟 S7：WebGPU 第 0 行在顶部、WebGL2 在底部）对统计没有影响；要出图时用 rowOrder 翻。读回是异步的，
 // 结果按发起那一刻的模拟步号（step）与时刻记，不按读回到达的帧记。
-// 初始化时自测：已知 2 / 1 / 40 层的几块方片，两种计数都要数对，否则 available = false（HUD 显示 N/A，不显示 0）。
+// 初始化时自测：已知 2 / 1 / 40 层的几块方片（加两块 alpha = 0 的加法方片：SrcAlpha + One 看不见、One + One 看得见），两种计数都要数对，
+// 否则 available = false（HUD 显示 N/A，不显示 0）。
 import { RenderTarget, UnsignedByteType, CustomBlending, OneFactor, AddEquation, Vector2, Color, Mesh, PlaneGeometry, MeshBasicNodeMaterial, OrthographicCamera } from 'three/webgpu';
 import * as THREE from 'three/webgpu';
 import { context, vec4, max, select, float } from 'three/tsl';
-import { OVERDRAW_CONSTANTS, overdrawStats, detectRowOrder } from './meters.js';
+import { OVERDRAW_CONSTANTS, overdrawStats, detectRowOrder, survivingRule, SURVIVING_RULES } from './meters.js';
 
 export const OVERDRAW_MODES = Object.freeze( [ 'rasterized', 'surviving' ] );
 const BLEND_KEYS = [ 'blending', 'blendSrc', 'blendDst', 'blendEquation', 'blendSrcAlpha', 'blendDstAlpha', 'blendEquationAlpha' ];
@@ -33,7 +36,8 @@ const ONE = 1 / 255;
 function emptyPeaks() {
 
 	const p = {};
-	for ( const m of OVERDRAW_MODES ) p[ m ] = { p95: 0, max: 0, fragmentsPerCovered: 0, coveredPct: 0, step: null, t: null };
+	// saturated：峰值那一帧读数封顶（有像素 >= 255 层，8 位通道数不上去，p95 可能偏低）；saturatedSeen：采过的样本里出现过封顶
+	for ( const m of OVERDRAW_MODES ) p[ m ] = { p95: 0, max: 0, fragmentsPerCovered: 0, coveredPct: 0, step: null, t: null, saturated: false, saturatedSeen: false };
 	p.samples = 0;
 	return p;
 
@@ -113,12 +117,17 @@ export class OverdrawMeter {
 		const flow = base && typeof base.getFlowContextData === 'function' ? base.getFlowContextData() : {};
 		const lit = vec4( ONE, ONE, ONE, ONE );
 		const vis = float( OVERDRAW_CONSTANTS.visible_min );
-		this._ctx = {
-			rasterized: context( Object.assign( {}, flow, { getOutput: () => lit } ) ),
-			surviving: context( Object.assign( {}, flow, {
-				getOutput: ( out ) => select( max( out.a, max( out.r, max( out.g, out.b ) ) ).greaterThan( vis ), lit, vec4( 0, 0, 0, 0 ) )
-			} ) )
-		};
+		const rgbMax = ( o ) => max( o.r, max( o.g, o.b ) );
+		const amount = { alpha: ( o ) => o.a, rgbTimesAlpha: ( o ) => rgbMax( o ).mul( o.a ), rgb: rgbMax,
+			premultiplied: ( o ) => max( o.a, rgbMax( o ) ), any: ( o ) => max( o.a, rgbMax( o ) ) };
+		const surviving = {};
+		for ( const rule of Object.keys( SURVIVING_RULES ) ) {
+
+			surviving[ rule ] = context( Object.assign( {}, flow, { getOutput: ( out ) => select( amount[ rule ]( out ).greaterThan( vis ), lit, vec4( 0, 0, 0, 0 ) ) } ) );
+
+		}
+
+		this._ctx = { rasterized: context( Object.assign( {}, flow, { getOutput: () => lit } ) ), surviving };
 		this._ctxBase = base;
 		return this._ctx;
 
@@ -161,6 +170,16 @@ export class OverdrawMeter {
 			clearColor: r.getClearColor( new Color() ), clearAlpha: r.getClearAlpha()
 		};
 		const mats = new Map();
+		// surviving 的判据按单元原来的混合方式（改混合之前取）；几种材质判据不同按 'any'
+		const rules = new Map();
+		for ( const j of jobs ) if ( j.mode === 'surviving' ) for ( const u of j.units ) {
+
+			if ( rules.has( u ) ) continue;
+			const rs = new Set( u.materials.map( survivingRule ) );
+			rules.set( u, rs.size === 1 ? [ ...rs ][ 0 ] : 'any' );
+
+		}
+
 		for ( const j of jobs ) for ( const u of j.units ) for ( const m of u.materials ) {
 
 			if ( mats.has( m ) ) continue;
@@ -179,10 +198,15 @@ export class OverdrawMeter {
 			r.setClearColor( 0x000000, 0 );
 			for ( const j of jobs ) {
 
-				r.contextNode = ctx[ j.mode ];
+				r.contextNode = ctx.rasterized;
 				r.setRenderTarget( j.rt );
 				r.clear( true, false, false );
-				for ( const u of j.units ) r.render( u.object, camera );
+				for ( const u of j.units ) {
+
+					if ( j.mode === 'surviving' ) r.contextNode = ctx.surviving[ rules.get( u ) ];
+					r.render( u.object, camera );
+
+				}
 
 			}
 
@@ -329,7 +353,8 @@ export class OverdrawMeter {
 		for ( const mode of OVERDRAW_MODES ) {
 
 			const s = out.total[ mode ], p = pk[ mode ];
-			if ( s.p95 > p.p95 || ( s.p95 === p.p95 && s.max > p.max ) ) Object.assign( p, { p95: s.p95, max: s.max, fragmentsPerCovered: s.fragmentsPerCovered, coveredPct: s.coveredPct, step: out.step, t: out.t } );
+			if ( s.p95 > p.p95 || ( s.p95 === p.p95 && s.max > p.max ) ) Object.assign( p, { p95: s.p95, max: s.max, fragmentsPerCovered: s.fragmentsPerCovered, coveredPct: s.coveredPct, step: out.step, t: out.t, saturated: !! s.saturated } );
+			if ( s.saturated ) p.saturatedSeen = true;
 
 		}
 
@@ -410,8 +435,9 @@ export class OverdrawMeter {
 	}
 
 	/**
-	 * 自测：64×32 目标、正交相机，左半屏一块不透明方片 A、左四分之一叠一块全透明（rgba 0）方片 B、右上四分之一叠 40 块方片。
-	 * rasterized 应是 左 1/4 = 2 层、次 1/4 = 1 层、右上 1/4 = 40 层；surviving 里 B 看不见：左半 = 1 层、右上 = 40 层。
+	 * 自测：64×32 目标、正交相机，左半屏一块不透明方片 A、左四分之一叠一块全透明（rgba 0）方片 B、右上四分之一叠 40 块方片，
+	 * 右下四分之一叠两块白色、alpha = 0 的加法方片：D 是 AdditiveBlending（SrcAlpha + One，对画面没有贡献）、E 是 One + One（照样加 rgb）。
+	 * rasterized 应是 左 1/4 = 2 层、次 1/4 = 1 层、右上 1/4 = 40 层、右下 1/4 = 2 层；surviving 里 B、D 看不见：左半 = 1 层、右上 = 40 层、右下 = 1 层。
 	 */
 	async selfTest() {
 
@@ -423,11 +449,17 @@ export class OverdrawMeter {
 		const matA = new MeshBasicNodeMaterial( { color: 0xffffff, transparent: true, depthWrite: false } );
 		const matB = new MeshBasicNodeMaterial( { color: 0x000000, transparent: true, opacity: 0, depthWrite: false } );
 		const matC = new MeshBasicNodeMaterial( { color: 0xff8800, transparent: true, depthWrite: false } );
+		const matD = new MeshBasicNodeMaterial( { color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending } );
+		const matE = new MeshBasicNodeMaterial( { color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: CustomBlending,
+			blendSrc: OneFactor, blendDst: OneFactor, blendEquation: AddEquation } );
 		const a = new Mesh( geoA, matA );
 		a.position.x = - 0.5;
 		const b = new Mesh( geoB, matB );
 		b.position.x = - 0.75;
-		const units = [ { object: a, materials: [ matA ] }, { object: b, materials: [ matB ] } ];
+		const d = new Mesh( geoC, matD ), e = new Mesh( geoC, matE );
+		d.position.set( 0.5, - 0.5, 0 );
+		e.position.set( 0.5, - 0.5, 0 );
+		const units = [ { object: a, materials: [ matA ] }, { object: b, materials: [ matB ] }, { object: d, materials: [ matD ] }, { object: e, materials: [ matE ] } ];
 		for ( let i = 0; i < 40; i ++ ) {
 
 			const c = new Mesh( geoC, matC );
@@ -443,7 +475,7 @@ export class OverdrawMeter {
 			const [ pr, ps ] = await Promise.all( rts.map( ( j ) => this._read( j.rt ) ) );
 			const r = overdrawStats( pr, W, H, { stride: 4 } ), s = overdrawStats( ps, W, H, { stride: 4 } );
 			const q = W * H / 4;
-			const want = { rasterized: { covered: 3 * q, fragments: q * 2 + q + q * 40, max: 40 }, surviving: { covered: 3 * q, fragments: 2 * q + q * 40, max: 40 } };
+			const want = { rasterized: { covered: 4 * q, fragments: q * 2 + q + q * 40 + q * 2, max: 40 }, surviving: { covered: 4 * q, fragments: 2 * q + q * 40 + q, max: 40 } };
 			const got = { rasterized: { covered: r.covered, fragments: r.fragments, max: r.max }, surviving: { covered: s.covered, fragments: s.fragments, max: s.max } };
 			const ok = JSON.stringify( want ) === JSON.stringify( got );
 			return { ok, want, got, error: ok ? null : `overdraw 自测不符：要 ${JSON.stringify( want )}，读回 ${JSON.stringify( got )}` };
@@ -458,7 +490,7 @@ export class OverdrawMeter {
 			}
 
 			for ( const g of [ geoA, geoB, geoC ] ) g.dispose();
-			for ( const m of [ matA, matB, matC ] ) m.dispose();
+			for ( const m of [ matA, matB, matC, matD, matE ] ) m.dispose();
 
 		}
 

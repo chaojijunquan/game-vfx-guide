@@ -257,7 +257,7 @@ this.puff = this.addSystem( burstSystem( { life: 1.2, startSize: 0.6, material: 
 		node: ( { seed, rgb, a } ) => ( { rgb: rgb.mul( seed.mul( 0.4 ).add( 0.8 ) ), a } ) } } ), { layer: 'core', baseBurst: 8 } );
 ```
 
-**按移动距离发射（E2）**：每 0.15 m 一颗，快慢都不断档；只支持世界空间系统；瞬移后 `this.breakTrail(entry)`。
+**按移动距离发射（E2）**：每 0.15 m 一颗，快慢都不断档；只支持世界空间系统；瞬移后 `this.breakTrail(entry)`。路程按小数累积（不满一个间距留到下一步，慢速时档位比例照实）；要旧口径（每步 `ceil(位移 / 间距)`、在动就至少 1 颗）写 `spacingMode: 'perStep'`。补发的粒子出生那一帧按 0 岁补跑行为、那一帧不画，配方不用自己挡（ENG-2b）。
 
 ```js
 this.trail = this.addSystem( rateSystem( { life: 0.5, startSize: 0.1, material: additiveMaterial( null ) } ), { layer: 'core', spacing: 0.15 } );
@@ -304,15 +304,15 @@ layerList: [ { id: 'star', role: 'flash', start: 0, life: 0.16, blend: 'additive
 	{ id: 'smoke', role: 'smoke', start: 0.08, life: 2.0, blend: 'premult', hdr: 0.2 }, … ],
 ```
 
-**场景压暗（E9）**：`fx.requestDim( 0.3, { attack: 0.4, hold: 1.5, release: 0.6 } )`；`fx.dimValue()` 是显示中的压暗量。结构：显示值全局只有一份，由 Director 持有（`DimRamp`）；接法 c 的管线渲染时只读它，自己不存暗度，也没有写暗度的入口 —— 切换、切回任何管线都显示同一个值。管线的 `_bindDim` 只接受 `DimRamp.issueReader` 发的读值函数（`director-core.js` 模块私有 WeakSet 登记），任意回调或 `null` 抛错。接法 a / b 每帧读 `fx.dimValue()` 自己乘到场景灯光或曝光上。
+**场景压暗（E9）**：`fx.requestDim( 0.3, { attack: 0.4, hold: 1.5, release: 0.6 } )`；`fx.dimValue()` 是显示中的压暗量。结构：显示值全局只有一份，由 Director 持有（`DimRamp`）；接法 c 的管线渲染时只读它，自己不存暗度，也没有写暗度的入口 —— 切换、切回任何管线都显示同一个值。管线的 `_bindDim` 只接受 `DimRamp.issueReader` 发的读值函数（`director-core.js` 模块私有 WeakSet 登记），任意回调或 `null` 抛错；`issueReader` 要签发钥匙，钥匙只能领一次、由 `director.js` 加载时领走，自己 `new DimRamp()` 签不出读值函数（ENG-2b）。接法 a / b 每帧读 `fx.dimValue()` 自己乘到场景灯光或曝光上。
 
 时钟口径（主会话定）：
-- **实时游玩**（`tick()` 驱动）：每个呈现帧在 `beforeRender()` 里按墙钟推进一次（按呈现帧去重：浏览器里用 `document.timeline.currentTime`，同一帧里再调不推进），100 ms 最多变 0.0875、钳在 [0, 0.35]；单次最多按 0.1 s 算（`DIM_FRAME_DT_MAX_S`，切后台回来那一帧也不会一下变满）。传了 `opts.clock` 时按这个可注入的时钟推进（算取证口径，允许 `resetDim` 立即归零）。
+- **实时游玩**（`tick()` 驱动）：每个呈现帧在 `beforeRender()` 里按墙钟推进一次（按呈现帧去重：宿主传了帧号就按帧号 —— `beforeRender( { frameKey } )` 或 `fx.setFrameKey( n )`，换号才推进；没传时浏览器里用 `document.timeline.currentTime`，同一帧里再调不推进，同一个时间线值超过 100 ms 没变（后台标签页、没有 rAF 的宿主）就不再信它、按墙钟推进），100 ms 最多变 0.0875、钳在 [0, 0.35]；单次最多按 0.1 s 算（`DIM_FRAME_DT_MAX_S`，切后台回来那一帧也不会一下变满）。传了 `opts.clock` 时按这个可注入的时钟推进（算取证口径，允许 `resetDim` 立即归零）。
 - **步进 / 取证**（`step()`、`advance()`、`seek`、`setStepMode(true)`；实验室**暂停的那一刻**就进入，第一次步进之前也不再按墙钟追目标）：压暗和其他模拟状态一样按固定步推进（`DimRamp.advanceBy(fixedStep)`），不管传没传 `opts.clock`，同 seed 结果与渲染次数、外部时钟无关。一次推进多步、`seek` 造成的可见跳转属于开发者取证工具，不是玩家可见输出，不受单帧限速约束（豁免理由：取证要的是「某个模拟时刻的画面」，和墙钟无关；限速护的是玩家实时看到的画面）。
 - `reset()`、`dispose()`、换管线只改目标，显示值照样按限速走。`resetDim()` 同样只清目标；`resetDim({ immediate: true })` 直接归零，只在步进 / 取证模式可用，实时模式下调用**抛错**（不归零）。离屏取证开头要显式归零：实验室 `seek` 依次调 `setStepMode(true)` → `reset(seed)` → `resetDim({ immediate: true })` → `advance(n)`。
 - Director 释放后，仍在渲染的管线读值时按墙钟推进，回到 0；同样每个呈现帧只推进一次，同一帧里各管线读到同一个值。
 
-**主渲染目标**：软粒子共用深度只在渲染主目标时拷。缺省自动识别：`usePipeline(pipe)` 时取管线的场景 pass 目标，接法 a / b 取每帧第一次用主相机渲染的目标。游戏先用主相机画别的视图再画主视图时显式指定：`fx.setMainTarget( rt )`（半分辨率主视图等渲染目标），或 `fx.setMainTarget( MAIN_CANVAS )`（= `'canvas'`，主视图直接画到画布）；`setMainTarget( null )` 恢复自动识别。判断「这次画到画布」首选宿主钩子：直绘画布的渲染入口用 `post.js` 的 `canvasScenePass( renderer, scene, camera )`，或自己包一层 `markCanvasRender( renderer, () => renderer.render( scene, camera ) )`；没标时才兜底读 three r187 的内部字段（`_frameBufferTargets` / `_canvasTarget` / `_outputRenderTarget`）。**升级 three 时复查这几个字段**；对不上时兜底判「不是画布」（不拷深度、不报错），用了宿主钩子的不受影响。
+**主渲染目标**：软粒子共用深度只在渲染主目标时拷。缺省自动识别：`usePipeline(pipe)` 时取管线的场景 pass 目标，接法 a / b 取每帧第一次用主相机渲染的目标。游戏先用主相机画别的视图再画主视图时显式指定：`fx.setMainTarget( rt )`（半分辨率主视图等渲染目标），或 `fx.setMainTarget( MAIN_CANVAS )`（= `'canvas'`，主视图直接画到画布）；`setMainTarget( null )` 恢复自动识别。判断「这次画到画布」首选宿主钩子：直绘画布的渲染入口用 `post.js` 的 `canvasScenePass( renderer, scene, camera )`，或自己包一层 `markCanvasRender( renderer, () => renderer.render( scene, camera ) )`（只标回调里「最外层、当前目标为空」的那次 `render`：回调里先画的离屏副视图、画布那次里面嵌套的离屏渲染都不算画布，ENG-2b）；没标时才兜底读 three r187 的内部字段（`_frameBufferTargets` / `_canvasTarget` / `_outputRenderTarget`）。**升级 three 时复查这几个字段**；对不上时兜底判「不是画布」（不拷深度、不报错），用了宿主钩子的不受影响。
 
 **遮罩与加法粒子**：加法材质（SrcAlpha / One）在最终输出阶段（自定义回调、软粒子之后）按最终 alpha 清 rgb：回调输出「亮色、alpha = 0」也不会写进 vfxMask 和辉光。预乘材质不清（预乘下 alpha = 0、rgb > 0 是看得见的纯加法光，算特效像素）。
 
@@ -388,12 +388,12 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 
 ### 8.6 引擎和实验室缺的能力（本次没动，绕开或留着）
 
-1. 实验室的 D1 管线不开扰动通道（`lab.js` 里只有能力演示开），所以冲击的扭曲波在 D1 页面和接触表里看不到，只能去 `game.html` 看。
+1. 实验室的 D1 管线不开扰动通道（`lab.js` 里只有能力演示开），所以冲击的扭曲波在 D1 页面和接触表里看不到，只能去 `game.html` 看。（ENG-2b 已补，见 §8.11）
 2. `lab.js` 的 `budgetJson()` 把贴图清单、`particles_note`、`duration_ms` 写死了，配方换了贴图和时长也不会跟着变。（ENG-2a 已补，见 §8.10）
-3. 按距离发射每步至少出 1 颗（`ceil`），低速时 med / low 档的比例会失真。C02 在配方里自己攒路程、不够一个间距就 `breakTrail` 绕开了；建议 Director 自己攒小数路程。
-4. `addMesh` 不支持实例化网格：光团尾只能在 CPU 上摆 12 个方片，碎块只能用粒子。
-5. `onFloor` 没有反弹；扑尘只吃发射器的缩放，不缩速度。
-6. K01 拉伸面片的 `speedFactor` 实际是「长度 = 速度 × speedFactor × 宽度」，默认的 0.02 画出来是压扁的点。C01 / C02 按「想要的秒数 ÷ 平均宽度」换算，K01 的默认值没动。
+3. 按距离发射每步至少出 1 颗（`ceil`），低速时 med / low 档的比例会失真。C02 在配方里自己攒路程、不够一个间距就 `breakTrail` 绕开了；建议 Director 自己攒小数路程。（ENG-2b 已补，见 §8.11）
+4. `addMesh` 不支持实例化网格：光团尾只能在 CPU 上摆 12 个方片，碎块只能用粒子。（ENG-2b 已补接口，见 §8.11；配方没换）
+5. `onFloor` 没有反弹；扑尘只吃发射器的缩放，不缩速度。（ENG-2b 已补，见 §8.11）
+6. K01 拉伸面片的 `speedFactor` 实际是「长度 = 速度 × speedFactor × 宽度」，默认的 0.02 画出来是压扁的点。C01 / C02 按「想要的秒数 ÷ 平均宽度」换算，K01 的默认值没动。（ENG-2b 已补，见 §8.11）
 7. 接触表在命中后 0.1 s 到 0.6 s 之间不取帧，爆炸最饱满的一段看不到；这次用仓库外的脚本另拍了补帧。（ENG-2a 已补，见 §8.10）
 
 ### 8.7 还差什么
@@ -508,8 +508,8 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 
 11. `director.footprint()` 的 draw call 是按实例结构数的（网格数 + 批数），和档位、可见性无关：low 档少画几道方片、少画两道环在这个数里看不出来，只有把网格并掉才会降。整帧的实测 draw call 峰值（`frame_draw_calls`）是准的。（ENG-2a 已补，见 §8.10）
 12. 接触表的近景裁框取「效果像素里最亮的 2%」的包围盒，弹道上几个和主体一样亮的单像素火星就能把它撑到半屏宽。（ENG-2a 已补，见 §8.10）
-13. 第 8 条的环境光缓存仍在配方里（按场景、按步数）；引擎提供统一的估计值后可以换掉。
-14. 按距离补发（`addSystem` 的 `spacing`）的粒子出生那一帧没跑过行为：颜色是 `startColor`、尺寸曲线没乘、shade 的 `age` 是 0，照这个样子画一帧。现在靠烟丝配方里的 shade 回调挡掉（`wispBornNode`）；别的配方用 `spacing` 会再碰到。引擎里补发之后补跑一次行为（或者把补发放到 `ps.update` 之前）就不用各配方自己挡。
+13. 第 8 条的环境光缓存仍在配方里（按场景、按步数）；引擎提供统一的估计值后可以换掉。（ENG-2b 已补，见 §8.11）
+14. 按距离补发（`addSystem` 的 `spacing`）的粒子出生那一帧没跑过行为：颜色是 `startColor`、尺寸曲线没乘、shade 的 `age` 是 0，照这个样子画一帧。现在靠烟丝配方里的 shade 回调挡掉（`wispBornNode`）；别的配方用 `spacing` 会再碰到。引擎里补发之后补跑一次行为（或者把补发放到 `ps.update` 之前）就不用各配方自己挡。（ENG-2b 已补，见 §8.11）
 
 还差的：
 
@@ -529,7 +529,7 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 - 量法照设计书 §3.4：特效材质的输出换成常量 1/255、混合换成 One + One，只画特效（`Director.renderUnits()`：这一帧真会画的网格与 quarks 批），渲到 1/4 分辨率（宽高各 1/2，D1 页面是 480 × 270）的 RGBA8 离屏目标，读回 R 通道。统计在 `meters.js overdrawStats`：覆盖率、fragments / covered、最大值、覆盖区逐像素层数的 p95（最近秩，§5.1）。
 - 和设计书的出入：
   - 换输出用的是 `renderer.contextNode` 的 `getOutput`（three r187 的 NodeMaterial 在 `fragmentNode` 为空时对最终输出调它），不覆写 quarks 的 `createBatch`。quarks 批也是 NodeMaterial，同一条路径就换掉了；渲染对象的缓存键带 contextNode 的 id，诊断用的着色器单独编译，正常画面的那份不动。混合状态不是节点，只能在同一个同步段里临时改材质的 blend 七项、画完立刻改回（中间没有 await）。
-  - `surviving` 不只扣 discard：本仓的特效材质都不 discard，只扣 discard 的话两种计数一样。这里改成「输出看得见」（`max(a, rgb) > 0.02`，与 vfxMask 同口径），只作参考，不对上限。
+  - `surviving` 不只扣 discard：本仓的特效材质都不 discard，只扣 discard 的话两种计数一样。这里改成「输出看得见」（`max(a, rgb) > 0.02`，与 vfxMask 同口径），只作参考，不对上限。（ENG-2b 起按材质的混合方式分判据，见 §8.11 第 12 条。）
   - 离屏目标没有深度缓冲：特效之间、特效与场景之间都不做深度剔除（sparcoon 也是把特效单独渲进离屏目标）。设了 `fragmentNode` 的材质换不了输出，计入 `unsupported`、不画；有 discard 的材质计入 `discard`。D1 两类都是 0。
 - 自测：初始化时画已知 2 / 1 / 40 层的方片，两种计数都要数对，不对就不可用，HUD 显示「N/A（原因）」，不显示 0。
 - 两种后端读数一致：命中帧（t = 1.25）整组 rasterized p95 11、最大 20、fragments 81543，WebGPU 与 WebGL2 逐项相同（`lab_check.py` 第 10 项 `10-overdraw-parity`）。读回行序对统计没有影响。
@@ -572,3 +572,42 @@ this.emitSweep( this.beads, { points: [ [ - 4.2, 0.4, 1.2 ], [ - 3.2, 1.4, 1.2 ]
 - 和整帧的关系：每帧 `renderer.info.render.drawCalls` = 当帧特效 + 其余（场景、bloom 等后处理的全屏绘制、深度载体）。`_meta.draw_calls_frame` 记 `frame_peak` / `vfx_peak`（全部特效批去重后的峰值）/ `non_vfx_peak`（每帧整帧减当帧特效的峰值），`frame_peak ≤ vfx_peak + non_vfx_peak`：high 38 = 16 + 22，low 25 = 15 + 10。各特效的 `draw_calls` 相加（8 + 14）大于 `vfx_peak`，因为火球命中时回收、两组不在同一帧到峰值，共用的批整帧也只画一次。`no_effect_peak`（没有特效在场那几帧）取决于实时帧有没有落在两轮之间，量不到时写「未测」。
 
 这一节对应的缺口：§8.6 第 2、7 条，§8.9 第 11、12 条，以及 §8.9「还差的」最后一条（写死的 `particles_note` 和贴图清单）。overdraw 超标怎么处理（砍哪几层、要不要换成不透明或软粒子写法）留给下一步决定。
+
+### 8.11 ENG-2b（2026-12-09）：ENG-1 遗留、Director 行为、ENG-2a 审查的 P2
+
+**D1 画面**：除第 10 条外逐像素不变。对照法：改动前后各拍一组 D1 帧（WebGPU / WebGL2 × high / low × seed 1 的 t = 0.3–1.5 s 与 seed 7 t = 1.2、seed 2 t = 1.25，共 44 帧，`__lab.capture`），逐像素比，差 0；同一版本拍两次也是差 0（方法本身确定）。第 10 条打开扰动通道后只有 high / med 档命中后 0.4 s 内的帧变了（12 帧），low 档和命中之前的帧仍逐像素不变。
+
+- 金标（`lab_check.py`，`?fx=D1&t=1.2&seed=7&paused=1&hud=0`，WebGPU）：4a85998a / 1.1746% → **5e5b5b21 / 1.1719%**。
+- 红线（`lab_check.py` 两轮循环，暗场 seed 1）：高亮峰值 high / med / low = 2.09 / 1.91 / 1.75%（不变），覆盖峰值 10.92 / 10.78 / 9.92%（不变），闪光 0 次/秒，全屏警报 0；整帧 draw call 峰值 high / med 38 → **40**（扭曲波网格 + 扰动合成），low 25 不变。
+
+| 条 | 改了什么 | 主要文件 |
+|---|---|---|
+| 1 | `DimRamp.issueReader( key, onRead )` 要签发钥匙；钥匙 `claimDimIssuer()` 只能领一次，`director.js` 加载时领走。自己 `new DimRamp()` 签不出读值函数，接法 c 的管线照样只认 Director 的 | `director-core.js`、`director.js` |
+| 2 | 实时压暗审计：Δt = 0 的相邻帧不算样本（但期间压暗变了照样记违规）；每个阶段按墙钟采满 600 ms（`PHASE_MIN_MS`，不管调用处写多少），断言里核对最短阶段 | `tests/browser/engine_check.py`、`test_engine_check.py` |
+| 3 | 宿主帧号：`beforeRender( { frameKey } )` / `setFrameKey( key )`，换号才推进压暗；没传时用 `document.timeline.currentTime`，同一个值 100 ms 没变（后台、没有 rAF）就按墙钟推进；传了 `clock` 时按时钟。`FrameGate` | `director-core.js`、`director.js` |
+| 4 | `markCanvasRender` 只标回调里最外层、当前目标为空的那次 `render`：回调里先画的离屏副视图、画布那次里面嵌套的离屏渲染都不算画布（不拷深度） | `director-core.js`；`game.html` 加 `setExtraView('nested')` |
+| 5 | 按距离发射累积小数路程（`distanceSpawnPlan`），慢速时档位比例照实；旧口径留作 `spacingMode: 'perStep'`（C02 拖尾用它保住画面）。补发的粒子出生那一帧按 0 岁补跑行为、那一帧颜色写 0（不画），C12 的 `wispBornNode` 去掉。K01 的 `VelocityDamp` 改成按传进来的 delta 算（补跑时 delta = 0，不能顺手阻尼一次） | `director.js`、`K01-quarks.js`、`C02`、`C12` |
+| 6 | `addInstanced( geometry, material, maxCount, weight )`：实例化网格，一次绘制；`count = 0` 时不画、不算 draw call，回收时释放实例缓冲。现有配方没换 | `director.js`；`game.html` `test.instanced` |
+| 7 | `onFloor: { bounce, friction }`：落地放回地面、竖直速度反向乘反弹系数（0–1）、水平乘 `friction`，事件只在第一次落地发；只支持世界空间、不能和 `kill` 一起用。扑尘速度跟着扑尘发射器相对实例的缩放（`scaleSpeed`，缺省 true；C01 碎块写 false 保住画面） | `director.js`；`game.html` `test.bounce` |
+| 8 | K01 拉伸面片改用 `streak: { seconds }`（长 ≈ 速度 × 秒数，按平均起始宽度换算）或 `{ perSpeed, aspect }`（长 = 宽 × (速度 × perSpeed + aspect)）；缺省 0.03 s（10 m/s 拖 0.3 m）。传旧名 `speedFactor` / `lengthFactor` 抛错。C01 / C02 / C12 换成新写法，换算出来的数和原来逐位相同 | `streak.js`（新）、`K01-quarks.js`、`C01` / `C02` / `C12` |
+| 9 | `director.ambientLight( sun )`：场景环境光估计（亮度、冷暖），按场景缓存。场景根加子树（`childadded`）、灯的强度 / 颜色 / 可见性变了、灯移出场景、`reset()`、`invalidateAmbient()` 立刻重算，其余最多 15 步兜底重扫。C01 换用它，自己的缓存删了 | `director-core.js` `AmbientEstimate`、`director.js`、`C01` |
+| 10 | 实验室 D1 管线 high / med 档打开扰动通道：冲击的扭曲波在 D1 页面和接触表里看得到（命中后 0.1–0.3 s 那几帧，目标和地面网格被偏移采样）。金标随之更新（上面） | `demo/engine/lab.js` |
+| 11 | overdraw 读数封顶（有像素 ≥ 255 层）：`peaks` 带 `saturated` / `saturatedSeen`；预算 JSON 每组带 `saturated`，`_meta.overdraw.saturated` 列出封顶的组；HUD 标「饱和」并变红（`overdrawHudLine`） | `overdraw.js`、`lab_check.py`、`hud.js` |
+| 12 | `surviving` 按材质原来的混合方式判「看得见」（`meters.js survivingRule`）：普通混合看 a、加法（SrcAlpha + One）看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02；其余混合不猜、按 max(a, rgb)。自测加了两块 alpha = 0 的加法方片（SrcAlpha + One 不算、One + One 算） | `meters.js`、`overdraw.js` |
+| 13 | 逐单元拆分前先 `director.beforeRender()`（seek 只推模拟，扰动网格的可见性在 beforeRender 里定） | `lab_check.py` |
+| 14 | 足迹的可见性判断用 `visibleUpTo`（查到实例根为止的整条上级链），去掉多余的 `per` | `director.js`、`director-core.js` |
+
+**预算 JSON 重导**（`lab_check.py --budget-out demo/engine/demos/d1.budget.json`，同环境）：`frame_draw_calls` 38 → 40、冲击组 `draw_calls` 14 → 15、`post_passes` 1 → 2（扰动通道）；每组带 `saturated`，D1 三档都没有封顶（`_meta.overdraw.saturated` 为空）。overdraw 读数的变化要分开看：
+
+- **冲击组 high / med 的 rasterized p95 13 → 10、11 → 9 不是变好**：扭曲波网格（`impact.waveMesh`）是一张大方片，峰值帧盖住离屏目标的 46%（每像素 1 层），覆盖区一下子从 11% 变成 46%，p95 是在覆盖区里取的，被这一大片 1 层稀释了；峰值帧也从第 71 步挪到第 83 / 86 步。去掉它，high 第 83 步是 11 层（`p95Without`）。它的填充成本是真的（1/4 分辨率下 6 万个片元，和烟一个量级），按设计书口径照算，没有把扰动网格排除在外；要不要另算留给下一步定。low 档没有扰动，rasterized 读数不变（冲击 10、火球 7）。
+- surviving 换判据后：火球 7 / 7 / 6 → 4 / 5 / 6（加法材质上 rgb × a 不到 0.02 的淡边不再算）；冲击 7 / 6 / 4 → 8 / 6 / 7。low 档冲击变大不是多算了：新判据逐片元只会少算（覆盖从 11% 降到 2%，片元 6223），p95 是在剩下的覆盖区里取的，淡的外圈去掉后剩下的是密的核心，p95 反而高。
+
+配方作者速查（新增）：
+
+- 拉伸火花：`burstSystem( { renderMode: RenderMode.StretchedBillBoard, startSize: [ 0.012, 0.03 ], streak: { seconds: 0.025 } } )`；烟丝这类「有最短长度」的：`streak: { perSpeed: 0.8, aspect: 4.2 }`。
+- 实例化网格：`const m = this.addInstanced( geo, mat, 12 ); m.setMatrixAt( i, mat4 ); m.count = n; m.instanceMatrix.needsUpdate = true;`
+- 反弹：`onFloor: { bounce: 0.5, friction: 0.8, puff: this.dust }`。
+- 环境光：`const a = this.director.ambientLight( sun ); a.lum, a.cool`（`lum` 为 null = 场景里没有这几类灯）。灯改在深层子节点上时宿主调 `fx.invalidateAmbient()`。
+- 宿主帧号：`fx.beforeRender( { frameKey: frameNo } )`。
+
+验证：`tests/engine/eng2b.test.mjs`（第 1、3、4、5、8、9、11、12、14 条的纯函数部分）、`tests/browser/test_engine_check.py`（第 2 条）、`test_lab_check.py`（第 11、13 条）先红后绿；浏览器侧 `engine_check.py` 新增 `scene-dim-framekey`、`trail-carry`、`instanced-mesh`、`floor-bounce`、`k01-streak`、`ambient-light`，`scene-dim-bind`、`main-canvas` 加了第 1、4 条的断言。

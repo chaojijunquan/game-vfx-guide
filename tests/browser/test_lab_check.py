@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from lab_check import OVERDRAW_METRIC, d1_budget, overdraw_peaks, shake_boxes
+from lab_check import JS_OVERDRAW_BREAKDOWN, OVERDRAW_METRIC, d1_budget, overdraw_peaks, shake_boxes
 from _metrics import expand_bbox
 
 
@@ -97,3 +97,29 @@ class D1BudgetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverdrawEng2bTest(unittest.TestCase):
+    """ENG-2a 审查的 P2：255 层饱和要一路带到峰值、预算 JSON；逐单元拆分前先同步可见性。"""
+
+    def test_saturation_is_carried_into_peaks_and_budget(self):
+        hot = _frame(10, (6, 255, 3), (6, 200, 3))
+        hot["groups"]["D1-fireball"]["rasterized"]["saturated"] = True
+        later = _frame(20, (7, 40, 3), (4, 30, 3))  # p95 更高、但这一帧没饱和
+        pk = overdraw_peaks([hot, later])
+        self.assertEqual(pk["D1-fireball"]["step"], 20)
+        self.assertTrue(pk["D1-fireball"]["saturated"])  # 整段里饱和过就带着（这一帧的 p95 读数封顶在 255 层以内，可能偏低）
+        self.assertFalse(pk["D1-impact"]["saturated"])
+        gpu = {"available": True, "backend": "WebGPU", "scale": 0.5, "size": [480, 270], "everySteps": 1, "untilStep": 20,
+               "frames": [hot, later], "breakdown": {}}
+        out = d1_budget({t: _budget(t) for t in ("high", "med", "low")}, {t: gpu for t in ("high", "med", "low")}, "test")
+        row = out["_meta"]["overdraw"]["tiers"]["high"]["D1-fireball"]
+        self.assertTrue(row["saturated"])
+        self.assertIn("D1-fireball", out["_meta"]["overdraw"]["saturated"])
+        self.assertNotIn("D1-impact", out["_meta"]["overdraw"]["saturated"])
+
+    def test_breakdown_syncs_visibility_after_seek(self):
+        js = JS_OVERDRAW_BREAKDOWN
+        i_seek, i_br = js.index("__lab.seek("), js.index("__lab.overdraw.breakdown()")
+        i_sync = js.index("beforeRender()", i_seek)
+        self.assertLess(i_sync, i_br)  # seek 之后、拆分之前先 beforeRender（扰动网格的可见性在 beforeRender 里设）

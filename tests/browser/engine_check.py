@@ -20,6 +20,10 @@ game.html 是一个最小「游戏」：自己的渲染器、场景、相机、�
   depth-copies                每帧全屏深度拷贝数（数 10 帧取平均）：high 1 次（所有软粒子批共用），med / low 0 次
   k01-tiles                   K01 转发序列帧参数（tiles / blendTiles / startTile / frameOverLife）
   hit-dir-reset / floor-y     emitHit 不传 dir 时 dir 归零；地面在 5 m 高时投射物把 floorY 传给冲击（有地环和焦痕）
+  ENG-2b                      scene-dim-framekey（宿主帧号优先于时间线去重）· main-canvas 的 nested（钩子回调里先画同相机离屏副视图不拷深度）·
+                              trail-carry（按距离发射累积小数路程、补发粒子出生那一帧补跑行为且不画）· instanced-mesh（addInstanced 一次绘制）·
+                              floor-bounce（onFloor 反弹、扑尘速度跟发射器缩放）· k01-streak（拉伸面片 streak 换算、旧名报错）·
+                              ambient-light（Director.ambientLight：灯增删改与 reset 立刻失效）· scene-dim-bind（自己 new 的 DimRamp 不能签发）
 
 用法：python tests/browser/engine_check.py [--backend both|webgpu|webgl] [--channel chrome] [--only 名字,名字]
 退出码：0 全部通过；1 有失败项；2 环境问题（没装 playwright、浏览器或服务器起不来）。
@@ -260,20 +264,24 @@ JS_DIM_PATHS = """async () => { const G = __g, d = G.director(); const out = {};
   out.writeApis = ['setSceneDim', 'useDimClock', 'adoptSceneDim'].filter((k) => k in p3); p3.render(); out.unbound = p3.sceneDim; p3.dispose();
   return out; }"""
 
-# 实时模式（不传 clock，真墙钟）的断言口径（第五轮）：每个阶段按墙钟采样 >= 0.6 s；逐个相邻呈现帧检查
-#   |Δ压暗| <= 0.0875 × min(Δt, DIM_FRAME_DT_MAX_S) / 0.1 s
+# 实时模式（不传 clock，真墙钟）的断言口径（第五轮；ENG-2b 第 2 条收紧）：每个阶段按墙钟采满 >= PHASE_MIN_MS（不管调用处写多少）；
+# 逐个相邻呈现帧检查 |Δ压暗| <= 0.0875 × min(Δt, DIM_FRAME_DT_MAX_S) / 0.1 s。
 # Δt 用 Director 自己这一帧读到的墙钟（nd._dimSrcLast，并核对它落在 beforeRender 前后两次 performance.now() 之间，确认是真墙钟）；
-# 有效相邻帧少于 10 个判失败（不许零样本通过）。bad = 违规帧数，worst = 最大超出量。
+# Δt = 0 的相邻帧（同一墙钟读数）不算样本（pairs 只数 Δt > 0 的），但这两帧之间压暗变了照样算违规；
+# 有效相邻帧少于 10 个判失败（不许零样本通过）。bad = 违规帧数，worst = 最大超出量，minPhaseMs = 最短的那个阶段实际采了多久。
+PHASE_MIN_MS = 600
 JS_DIM_RT_HELPERS = """
   const raf = () => new Promise((r) => requestAnimationFrame(r));
-  const DT_MAX = 100, PER100 = 0.0875;
+  const DT_MAX = 100, PER100 = 0.0875, PHASE_MIN_MS = """ + str(PHASE_MIN_MS) + """, PH = [];
   const audit = (rec) => { let pairs = 0, bad = 0, worst = 0, clockOk = true;
     for (let i = 0; i < rec.length; i++) { const r = rec[i]; if (!(r.t >= r.b - 1e-6 && r.t <= r.a + 1e-6) && !(i > 0 && r.t === rec[i - 1].t)) clockOk = false; }
     for (let i = 1; i < rec.length; i++) { const dt = rec[i].t - rec[i - 1].t; if (!(dt >= 0)) { clockOk = false; continue; }
-      pairs++; const lim = PER100 * Math.min(dt, DT_MAX) / 100 + 1e-9, d = Math.abs(rec[i].v - rec[i - 1].v);
+      if (dt > 0) pairs++;
+      const lim = PER100 * Math.min(dt, DT_MAX) / 100 + 1e-9, d = Math.abs(rec[i].v - rec[i - 1].v);
       if (d > lim) { bad++; worst = Math.max(worst, d - lim); } }
-    return { pairs, bad, worst, clockOk }; };
-  const phase = async (ms, frame) => { const t0 = performance.now(); let n = 0; while (performance.now() - t0 < ms || n < 10) { await frame(); n++; } return n; };
+    return { pairs, bad, worst, clockOk, minPhaseMs: PH.length ? Math.round(Math.min(...PH)) : 0, phases: PH.length }; };
+  const phase = async (ms, frame) => { const need = Math.max(ms, PHASE_MIN_MS), t0 = performance.now(); let n = 0;
+    while (performance.now() - t0 < need || n < 10) { await frame(); n++; } PH.push(performance.now() - t0); return n; };
 """
 
 JS_DIM_SWITCHBACK = """async () => { const G = __g, d = G.director(); const post = await import('/code/threejs/post.js');""" + JS_DIM_RT_HELPERS + """
@@ -328,6 +336,10 @@ JS_DIM_BIND = """async () => { const G = __g; const post = await import('/code/t
   const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true });
   try { pp._bindDim(() => 0.35); out.fnThrew = false; } catch (e) { out.fnThrew = true; }
   try { pp._bindDim(null); out.nullThrew = false; } catch (e) { out.nullThrew = true; }
+  // ENG-2b 第 1 条：自己 new 的 DimRamp 不能签发读值函数（snap 到 0.35 也到不了管线）；签发钥匙已被 director.js 领走
+  const core = await import('/code/threejs/director-core.js'); const mine = new core.DimRamp(); mine.snap(0.35);
+  try { pp._bindDim(mine.issueReader(() => 0)); out.selfIssued = true; } catch (e) { out.selfIssued = false; }
+  try { core.claimDimIssuer(); out.claimed = true; } catch (e) { out.claimed = false; }
   pp.render(); out.dimAfter = pp.sceneDim; pp.dispose(); return out; }"""
 
 # 第五轮 2：传了 opts.clock、步进模式下压暗按固定步推进，和渲染次数、外部时钟怎么走无关
@@ -340,6 +352,95 @@ JS_DIM_CLOCK_STEP = """() => { const G = __g, d = G.director(); let wall = 0;
     return vals; };
   const a = run(0), b = run(3); nd.dispose(); return { a, b }; }"""
 
+# ENG-2b 第 3 条：宿主帧号优先 —— 同一个 rAF 里换帧号就推进，跨 rAF 帧号不变就不推进；null 回到时间线
+JS_DIM_FRAMEKEY = """async () => { const G = __g, d = G.director(); const post = await import('/code/threejs/post.js'); const out = {};
+  const raf = () => new Promise((r) => requestAnimationFrame(r)); const busy = (ms) => { const t = performance.now(); while (performance.now() - t < ms) {} };
+  const nd = new d.constructor(G.renderer, new G.THREE.Scene(), G.camera, { tier: 'high' });
+  const pp = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); nd.usePipeline(pp);
+  // 模拟时间先走到包络顶（目标 0.35）：之后压暗只差在呈现帧推进（每帧限速），看得出哪一次推进了、哪一次没有
+  nd.reset(1); nd.requestDim(0.35, { attack: 0.1, hold: 10 }); for (let i = 0; i < 30; i++) nd.tick(1 / 60);
+  await raf(); nd.beforeRender({ frameKey: 1 }); busy(30); nd.beforeRender(); out.v1 = nd.dimValue();
+  busy(30); nd.beforeRender(); out.v1b = nd.dimValue();                                   // 同一帧号、同一 rAF：不推进
+  busy(30); nd.beforeRender({ frameKey: 2 }); out.v2 = nd.dimValue();                     // 同一 rAF 换帧号：推进
+  await raf(); await raf(); busy(30); nd.beforeRender({ frameKey: 2 }); out.v3 = nd.dimValue(); // 跨 rAF、帧号不变：不推进
+  nd.setFrameKey(null); await raf(); busy(30); nd.beforeRender(); out.v4 = nd.dimValue();  // 回到时间线：新 rAF 推进
+  // 释放后：宿主照样传帧号，同一帧号里两条管线读到同一个值，换号才推进
+  const pB = post.buildPipeline(G.renderer, G.scene, G.camera, { vfxMask: true }); nd.usePipeline(pB); nd.usePipeline(pp);
+  nd.dispose(); nd.setFrameKey(10); await raf(); pp.render(); busy(30); pB.render(); out.goneA = pp.sceneDim; out.goneB = pB.sceneDim;
+  nd.setFrameKey(11); busy(30); pp.render(); out.goneNext = pp.sceneDim;
+  pp.dispose(); pB.dispose(); return out; }"""
+
+# ENG-2b 第 5 条：按距离发射 —— 慢速（0.47 m/s、间距 0.1）累积口径 2 s 发 9 颗、首颗离起点和相邻都正好 0.1 m；旧口径每步至少 1 颗；
+# low 档（发射乘子 0.3，间距 1/3 m）累积口径 2 颗；补发的粒子出生那一帧补跑了行为（尺寸曲线 0.5 倍）、颜色写 0（不画），下一步颜色曲线接管
+JS_TRAIL = """() => { const G = __g, d = G.director(); G.setPaused(true); const out = {};
+  // 期望颗数按 Director 实际记下的起止位置算（第一步只记位置）：floor(路程 / 间距)；首颗离起点正好一个间距、相邻正好一个间距
+  // 起点 = spawn 那一刻发射器的世界位置（Director 从这里开始量路程）；0.47 m/s × 2 s = 0.94 m，避开正好整间距的边界
+  const run = (tier) => { d.setTier(tier); d.reset(1); d.spawn('test.trail', { speed: 0.47 }); const inst = __find('test.trail');
+    const sp = 0.1 / (tier === 'low' ? 0.3 : 1);
+    inst.group.updateMatrixWorld(true); const w0 = new G.THREE.Vector3(); inst.carry.ps.emitter.getWorldPosition(w0); const x0 = w0.x;
+    d.advance(120); const x1 = inst.carry.lastPos.x;
+    const xs = []; const ps = inst.carry.ps; for (let i = 0; i < ps.particleNum; i++) xs.push(ps.particles[i].position.x);
+    xs.sort((a, b) => a - b); let gapErr = xs.length ? Math.abs(xs[0] - x0 - sp) : 1; for (let i = 1; i < xs.length; i++) gapErr = Math.max(gapErr, Math.abs(xs[i] - xs[i - 1] - sp));
+    return { carry: ps.particleNum, want: Math.floor((x1 - x0) / sp + 1e-9), travel: +(x1 - x0).toFixed(5), perStep: inst.step.ps.particleNum, gapErr: +gapErr.toExponential(2) }; };
+  out.high = run('high'); out.low = run('low'); d.setTier('high');
+  // 出生那一帧：找一步刚补发的那颗
+  d.reset(1); d.spawn('test.trail', { speed: 0.47 }); const inst = __find('test.trail'); const ps = inst.carry.ps; let n0 = ps.particleNum, k = 0;
+  while (ps.particleNum === n0 && k < 60) { d.advance(1); k++; }
+  const born = ps.particles[ps.particleNum - 1];
+  out.born = { size: +born.size.x.toFixed(5), color: [born.color.x, born.color.y, born.color.z, born.color.w], age: +born.age.toFixed(5) };
+  d.advance(1); out.next = { color: +born.color.w.toFixed(3), size: +born.size.x.toFixed(5) };
+  d.reset(1); return out; }"""
+
+# ENG-2b 第 6 条：addInstanced —— 12 份一次绘制（draw call +1、三角形 +24），count = 0 时不画、不算；释放时实例缓冲一起释放
+JS_INSTANCED = """async () => { const G = __g, d = G.director(), r = G.renderer; G.setPaused(true); const out = {};
+  const info = async () => { await G.nextFrames(2); return { dc: r.info.render.drawCalls, tri: r.info.render.triangles }; };
+  d.reset(1); const base = await info();
+  d.spawn('test.instanced', {}); d.advance(1); const on = await info(); const inst = __find('test.instanced');
+  out.dDraw = on.dc - base.dc; out.dTri = on.tri - base.tri; out.fpLive = d.footprintLive().drawCalls; out.isInstanced = !!inst.orbs.isInstancedMesh;
+  out.units = d.renderUnits().filter((u) => u.defs.includes('test.instanced')).length;
+  inst.orbs.count = 0; d.advance(1); const off = await info(); out.offDraw = off.dc - base.dc; out.offFp = d.footprintLive().drawCalls;
+  out.offUnits = d.renderUnits().filter((u) => u.defs.includes('test.instanced')).length;
+  let disposed = 0; inst.orbs.addEventListener('dispose', () => disposed++); d.reset(1);
+  G.dispose(); await G.init(1); out.disposed = disposed; return out; }"""
+
+# ENG-2b 第 7 条：反弹 —— 一直不低于地面、第一次落地后弹起来的高度约 0.5² × 2 m、事件只在第一次落地触发；扑尘速度 A 缩半、B 不缩
+JS_BOUNCE = """() => { const G = __g, d = G.director(); G.setPaused(true); const out = {};
+  d.reset(1); d.spawn('test.bounce', { position: new G.THREE.Vector3(0, 0, 0), floorY: 0 }); const inst = __find('test.bounce');
+  let minY = 9, landed = -1, peakAfter = 0, steps = 0;
+  for (let i = 0; i < 240; i++) { d.advance(1); steps++; const ps = inst.ball.ps;
+    for (let k = 0; k < ps.particleNum; k++) { const y = ps.particles[k].position.y; minY = Math.min(minY, y); }
+    if (landed < 0 && inst.dust.ps.particleNum > 0) landed = i;
+    if (landed >= 0 && i > landed + 2 && i < landed + 60) peakAfter = Math.max(peakAfter, ps.particles[0].position.y); }
+  out.minY = +minY.toFixed(6); out.landedStep = landed; out.peakAfter = +peakAfter.toFixed(3); out.puffs = inst.dust.ps.particleNum; out.balls = inst.ball.ps.particleNum;
+  const speed = (ps) => ps.particleNum ? +ps.particles[0].velocity.length().toFixed(4) : null;
+  out.puffA = speed(inst.puffA.ps); out.puffB = speed(inst.puffB.ps);
+  const K = G.K01, VI = G.VFXInstance;
+  const rejects = (sys, onFloor) => { const x = new VI(d, { id: 'x' });
+    try { x.addSystem(K.rateSystem(Object.assign({ life: 1, material: K.additiveMaterial(null) }, sys)), { onFloor }); return false; } catch (e) { return true; } finally { x.group.removeFromParent(); } };
+  out.rejects = [rejects({}, { bounce: 0.5, kill: true }), rejects({}, { bounce: 1.5 }), rejects({ worldSpace: false }, { bounce: 0.5 })];
+  d.reset(1); return out; }"""
+
+# ENG-2b 第 8 条：拉伸面片 streak —— 旧名 speedFactor / lengthFactor 报错；缺省是看得出的拉伸；C01 火花与原来手算的换算逐位相同
+JS_STREAK = """() => { const G = __g, d = G.director(), K = G.K01; const out = {};
+  try { K.rateSystem({ life: 1, startSize: 0.02, renderMode: K.RenderMode.StretchedBillBoard, speedFactor: 0.02, material: K.additiveMaterial(null) }); out.oldNameThrew = false; } catch (e) { out.oldNameThrew = true; }
+  const def = K.rateSystem({ life: 1, startSize: [0.012, 0.03], renderMode: K.RenderMode.StretchedBillBoard, material: K.additiveMaterial(null) });
+  out.defaultLen10ms = +(0.021 * 10 * def.rendererEmitterSettings.speedFactor).toFixed(4);
+  d.preload('impact', 1); const imp = d._all.find((i) => i.def.id === 'impact');
+  out.sparkSF = imp.sparks.ps.rendererEmitterSettings.speedFactor; out.sparkWant = 0.025 / ((0.012 + 0.03) / 2);
+  return out; }"""
+
+# ENG-2b 第 9 条：Director.ambientLight —— 场景根加灯、改强度、藏灯、删灯都立刻反映；reset 后同一步也重算
+JS_AMBIENT = """() => { const G = __g, d = G.director(), T = G.THREE; G.setPaused(true); const out = {};
+  d.reset(1); const lum = () => { const a = d.ambientLight(0.5); return a.lum === null ? null : +a.lum.toFixed(5); };
+  out.base = lum(); const L = new T.AmbientLight(0xffffff, 2); G.scene.add(L); out.added = lum();
+  L.intensity = 4; out.changed = lum(); L.visible = false; out.hidden = lum(); L.visible = true; out.shown = lum();
+  G.scene.remove(L); out.removed = lum();
+  const H = new T.Group(); const L2 = new T.AmbientLight(0xffffff, 3); H.add(L2); G.scene.add(H); out.addedNested = lum(); G.scene.remove(H);
+  out.afterRemoveNested = lum(); d.advance(30); const cached = d.ambientLight(0.5);
+  const L3 = new T.AmbientLight(0xffffff, 1); const deep = new T.Group(); G.scene.add(deep); out.beforeDeep = lum(); deep.add(L3);
+  out.deepSameStep = lum(); d.reset(1); out.deepAfterReset = lum(); deep.removeFromParent(); d.reset(1); out.end = lum();
+  return out; }"""
+
 JS_MAIN_CANVAS = """async () => { const G = __g, r = G.renderer, d = G.director(); const dir = await import('/code/threejs/director.js');
   await G.goto(1.32); await G.nextFrames(3);
   const proto = Object.getPrototypeOf(r), orig = proto.copyFramebufferToTexture; const out = { hasConst: 'MAIN_CANVAS' in dir };
@@ -349,7 +450,8 @@ JS_MAIN_CANVAS = """async () => { const G = __g, r = G.renderer, d = G.director(
     return { side: tally.side, canvas: tally.canvas, depthSize: [d._depthTex.image.width, d._depthTex.image.height] }; };
   try { G.setExtraView('samesize');   // 先用主相机画同尺寸副视图，再直接画到画布
     out.auto = await run(null); out.canvas = await run(dir.MAIN_CANVAS); out.autoAgain = await run(null);
-    G.setCanvasHook(true); out.hooked = await run(dir.MAIN_CANVAS); }                // 宿主钩子标明画布（首选判断）
+    G.setCanvasHook(true); out.hooked = await run(dir.MAIN_CANVAS);                 // 宿主钩子标明画布（首选判断）
+    G.setExtraView('nested'); out.nested = await run(dir.MAIN_CANVAS); }            // ENG-2b：钩子回调里先画同相机副视图 —— 只有画布那次算
   finally { proto.copyFramebufferToTexture = orig; G.setExtraView(false); G.setCanvasHook(false); d.setMainTarget(null); await G.nextFrames(2); }
   return out; }"""
 
@@ -553,7 +655,8 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             console = w.log.snapshot()
             ok = (r.get("hasConst") and r["canvas"]["side"] == 0 and r["canvas"]["canvas"] == 20 and r["canvas"]["depthSize"] == [800, 450]
                   and r["auto"]["side"] == 20 and r["autoAgain"]["side"] == 20 and r["autoAgain"]["canvas"] == 0
-                  and r["hooked"]["side"] == 0 and r["hooked"]["canvas"] == 20 and not console)
+                  and r["hooked"]["side"] == 0 and r["hooked"]["canvas"] == 20
+                  and r["nested"]["side"] == 0 and r["nested"]["canvas"] == 20 and not console)
             return check(f"main-canvas-{be}", ok, method, console=console[:5], **r)
         finally:
             w.close()
@@ -819,7 +922,7 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         def dim_switchback():
             r = g.ev(JS_DIM_SWITCHBACK)
             m = r["marks"]
-            ok = (r["pairs"] >= 10 and r["bad"] == 0 and r["clockOk"] and abs(m["onB"] - 0.35) < 1e-9 and m["backToA"] >= 0.35 - 0.0875
+            ok = (r["pairs"] >= 10 and r["minPhaseMs"] >= PHASE_MIN_MS and r["bad"] == 0 and r["clockOk"] and abs(m["onB"] - 0.35) < 1e-9 and m["backToA"] >= 0.35 - 0.0875
                   and abs(m["backToB"] - m["dirAtB"]) < 1e-9 and m["end"] == 0)
             return check(f"scene-dim-switchback-{be}", ok, method, **r)
         guarded("scene-dim-switchback", dim_switchback)
@@ -828,7 +931,7 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         def dim_resetdim():
             r = g.ev(JS_DIM_RESETDIM)
             ok = (bool(r["threw"]) and abs(r["afterCall"] - r["before"]) < 1e-12 and r["before"] >= 0.34 and abs(r["after"] - r["before"]) < 1e-12
-                  and r["afterSoftReset"] == 0 and r["pairs"] >= 10 and r["bad"] == 0 and r["clockOk"]
+                  and r["afterSoftReset"] == 0 and r["pairs"] >= 10 and r["minPhaseMs"] >= PHASE_MIN_MS and r["bad"] == 0 and r["clockOk"]
                   and r["stepBefore"] >= 0.34 and r["stepAfter"] == 0 and r["stepPipe"] == 0)
             return check(f"scene-dim-resetdim-{be}", ok, method, **r)
         guarded("scene-dim-resetdim", dim_resetdim)
@@ -836,14 +939,14 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
         # 第五轮 4：Director 释放后，同一呈现帧各管线读到同一个值，并按限速回到 0
         def dim_disposed():
             r = g.ev(JS_DIM_DISPOSED)
-            ok = (r["before"] >= 0.34 and r["mismatch"] == 0 and r["end"] == 0 and r["pairs"] >= 10 and r["bad"] == 0 and r["clockOk"])
+            ok = (r["before"] >= 0.34 and r["mismatch"] == 0 and r["end"] == 0 and r["pairs"] >= 10 and r["minPhaseMs"] >= PHASE_MIN_MS and r["bad"] == 0 and r["clockOk"])
             return check(f"scene-dim-disposed-{be}", ok, method, **r)
         guarded("scene-dim-disposed", dim_disposed)
 
         # 第五轮 1：_bindDim 只认 Director 的读值函数
         def dim_bind():
             r = g.ev(JS_DIM_BIND)
-            ok = r["fnThrew"] and r["nullThrew"] and r["dimAfter"] == 0
+            ok = r["fnThrew"] and r["nullThrew"] and r["dimAfter"] == 0 and r["selfIssued"] is False and r["claimed"] is False
             return check(f"scene-dim-bind-{be}", ok, method, **r)
         guarded("scene-dim-bind", dim_bind)
 
@@ -853,6 +956,56 @@ def run_backend(browser, base: str, be: str, only: set[str] | None, results: lis
             ok = r["a"] == r["b"] and max(r["a"]) >= 0.34 and r["a"][0] > 0
             return check(f"scene-dim-clock-step-{be}", ok, method, same=r["a"] == r["b"], a=r["a"][:10], b=r["b"][:10])
         guarded("scene-dim-clock-step", dim_clock_step)
+
+        # ENG-2b 第 3 条：宿主帧号
+        def dim_framekey():
+            r = g.ev(JS_DIM_FRAMEKEY)
+            ok = (r["v1b"] == r["v1"] and r["v2"] > r["v1"] and r["v3"] == r["v2"] and r["v4"] > r["v3"]
+                  and r["goneA"] == r["goneB"] and r["goneNext"] != r["goneA"])
+            return check(f"scene-dim-framekey-{be}", ok, method, **r)
+        guarded("scene-dim-framekey", dim_framekey)
+
+        # ENG-2b 第 5 条：按距离发射累积小数路程、补发粒子出生那一帧
+        def trail():
+            r = g.ev(JS_TRAIL)
+            hi, lo, b = r["high"], r["low"], r["born"]
+            ok = (hi["carry"] == hi["want"] >= 9 and hi["gapErr"] < 1e-6 and hi["perStep"] >= 110 and lo["carry"] == lo["want"] >= 2 and lo["gapErr"] < 1e-6
+                  and lo["perStep"] >= 110 and abs(b["size"] - 0.025) < 1e-5 and b["color"] == [0, 0, 0, 0] and r["next"]["color"] == 1)
+            return check(f"trail-carry-{be}", ok, method, **r)
+        guarded("trail-carry", trail)
+
+        # ENG-2b 第 6 条：实例化网格
+        def instanced():
+            r = g.ev(JS_INSTANCED)
+            ok = (r["isInstanced"] and r["dDraw"] == 1 and r["dTri"] == 24 and r["fpLive"] == 1 and r["units"] == 1
+                  and r["offDraw"] == 0 and r["offFp"] == 0 and r["offUnits"] == 0 and r["disposed"] >= 1)
+            return check(f"instanced-mesh-{be}", ok, method, **r)
+        guarded("instanced-mesh", instanced)
+
+        # ENG-2b 第 7 条：反弹、扑尘速度
+        def bounce():
+            r = g.ev(JS_BOUNCE)
+            ok = (r["minY"] >= -1e-6 and r["landedStep"] > 0 and 0.3 <= r["peakAfter"] <= 0.7 and r["puffs"] == 3 and r["balls"] == 3
+                  and r["puffA"] is not None and abs(r["puffA"] - 1.0) < 1e-3 and abs(r["puffB"] - 2.0) < 1e-3 and r["rejects"] == [True, True, True])
+            return check(f"floor-bounce-{be}", ok, method, **r)
+        guarded("floor-bounce", bounce)
+
+        # ENG-2b 第 8 条：拉伸面片 streak
+        def streak():
+            r = g.ev(JS_STREAK)
+            ok = r["oldNameThrew"] and abs(r["defaultLen10ms"] - 0.3) < 1e-6 and r["sparkSF"] == r["sparkWant"]
+            return check(f"k01-streak-{be}", ok, method, **r)
+        guarded("k01-streak", streak)
+
+        # ENG-2b 第 9 条：环境光估计
+        def ambient():
+            r = g.ev(JS_AMBIENT)
+            b = r["base"] or 0
+            ok = (r["added"] is not None and r["added"] > b and r["changed"] > r["added"] and r["hidden"] == r["base"] and r["shown"] == r["changed"]
+                  and r["removed"] == r["base"] and r["addedNested"] is not None and r["addedNested"] > b and r["afterRemoveNested"] == r["base"]
+                  and r["deepAfterReset"] is not None and r["deepAfterReset"] > (r["beforeDeep"] or 0) and r["end"] == r["base"])
+            return check(f"ambient-light-{be}", ok, method, **r)
+        guarded("ambient-light", ambient)
 
         # 复核 5：局部空间的尘粒系统（发射器在别处、在动）——尘粒出现在落地点
         def local_dust():

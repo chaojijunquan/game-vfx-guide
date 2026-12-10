@@ -13,6 +13,7 @@
   其余开关：forceWebGL=1 · tier=low|med|high · worldScale=<数> · autofire=1（就绪后立刻放一发，测首播卡顿）· distortion=1（接法 c 开扰动通道）
   运行中：G.setPost(mode) 切接法（先 a 后 b 的 bloom 复现）；G.setExtraView(true | 'same' | 'samesize' | 'half') 每帧在主视图之前先渲一次：
   true = 另一台相机渲 256×256（小地图）；'same' = 主相机渲 256×256；'samesize' = 主相机渲到和画布同尺寸的副目标；'half' = 主相机渲 400×225（半分辨率主视图）；
+  'nested' = 同 samesize，但画在宿主钩子 markCanvasRender 的回调里、主画布之前（G.setCanvasHook(true) 时）；
   G.setBackdrop(true) 在扰动面片后面放一块按屏幕 x 编码颜色的背板（量扰动位移用）
   tests/browser/engine_check.py 通过 window.__g 驱动它；页面不弹任何对话框。
 -->
@@ -43,7 +44,7 @@ import { impactDef, embersDef } from '/code/threejs/recipes/C01-impact.js';
 import { scorchDef } from '/code/threejs/recipes/M15-ground-scorch.js';
 import { VFXInstance } from '/code/threejs/director.js';
 import { shockwaveMaterial, distortionGain } from '/code/threejs/distortion.js';
-import { rateSystem, additiveMaterial } from '/code/threejs/recipes/K01-quarks.js';
+import { rateSystem, additiveMaterial, gradient, curveKeys, RenderMode } from '/code/threejs/recipes/K01-quarks.js';
 import { screenUV, screenSize, vec3, float } from 'three/tsl';
 
 // 扰动网格测试预设（E3）：接法 a / b、以及不带 distortion 的接法 c 都不应画它
@@ -184,6 +185,112 @@ class TestEmit extends VFXInstance {
 
 }
 
+// ENG-2b 第 5 条：按距离发射 —— 累积口径（缺省）与旧口径（perStep）各一个，0.5 m/s 慢速移动、间距 0.1；尺寸曲线从 0.5 倍起
+class TestTrail extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		const mk = () => rateSystem( { life: 9, speed: 0, radius: 0, startSize: 0.05, material: additiveMaterial( null ),
+			size: curveKeys( [ [ 0, 0.5 ], [ 1, 1 ] ] ), color: gradient( [ [ 0, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ) } );
+		this.carry = this.addSystem( mk(), { layer: 'core', spacing: 0.1 } );
+		this.step = this.addSystem( mk(), { layer: 'core', spacing: 0.1, spacingMode: 'perStep' } );
+
+	}
+
+	start( p ) {
+
+		this.speed = p.speed ?? 0.5;
+		this.t = 0;
+		this._move();
+
+	}
+
+	_move() {
+
+		for ( const e of [ this.carry, this.step ] ) e.ps.emitter.position.set( - 2 + this.speed * this.t, 1.5, 0 );
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		this._move();
+		return this.t < 8;
+
+	}
+
+}
+
+// ENG-2b 第 7 条：落地反弹（反弹系数 0.5、水平摩擦 0.8），第一次落地扑一颗尘；扑尘速度跟着 puff 发射器的缩放（A 缺省，B scaleSpeed: false）
+class TestBounce extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		const sys = ( o ) => rateSystem( Object.assign( { life: 9, speed: 0, radius: 0, startSize: 0.05, material: additiveMaterial( null ) }, o ) );
+		this.dust = this.addSystem( sys( {} ), { layer: 'core' } );
+		this.ball = this.addSystem( sys( { force: [ 0, - 1, 0, 9.8 ] } ), {
+			layer: 'core', bursts: [ [ 0, 3 ] ], onFloor: { bounce: 0.5, friction: 0.8, puff: this.dust, puffCount: 1, cap: 8 }
+		} );
+		this.puffA = this.addSystem( sys( { speed: 2 } ), { layer: 'core' } );
+		this.puffB = this.addSystem( sys( { speed: 2 } ), { layer: 'core' } );
+		this.fallA = this.addSystem( sys( { force: [ 0, - 1, 0, 9.8 ] } ), { layer: 'core', bursts: [ [ 0, 1 ] ], onFloor: { puff: this.puffA, puffCount: 1, kill: true } } );
+		this.fallB = this.addSystem( sys( { force: [ 0, - 1, 0, 9.8 ] } ), { layer: 'core', bursts: [ [ 0, 1 ] ], onFloor: { puff: this.puffB, puffCount: 1, kill: true, scaleSpeed: false } } );
+
+	}
+
+	start( p ) {
+
+		this.ball.ps.emitter.position.set( 0, 2, 0 );
+		this.fallA.ps.emitter.position.set( 2, 1, 0 );
+		this.fallB.ps.emitter.position.set( 3, 1, 0 );
+		for ( const e of [ this.puffA, this.puffB ] ) e.ps.emitter.scale.setScalar( 0.5 * this.scale ); // 扑尘发射器缩到实例尺度的一半
+		for ( const e of [ this.ball, this.fallA, this.fallB ] ) this.fire( e );
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		return this.t < 8;
+
+	}
+
+}
+
+// ENG-2b 第 6 条：实例化网格（addInstanced）—— 12 份方片一次绘制；count = 0 时不画、不算 draw call
+class TestInstanced extends VFXInstance {
+
+	constructor( d, def ) {
+
+		super( d, def );
+		const mat = new THREE.MeshBasicNodeMaterial( { color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } );
+		this.orbs = this.addInstanced( new THREE.PlaneGeometry( 0.3, 0.3 ), mat, 12, 0 );
+
+	}
+
+	start() {
+
+		const m = new THREE.Matrix4();
+		for ( let i = 0; i < 12; i ++ ) this.orbs.setMatrixAt( i, m.makeTranslation( - 3 + i * 0.5, 2.5, 0 ) );
+		this.orbs.count = 12;
+		this.orbs.instanceMatrix.needsUpdate = true;
+		this.orbs.visible = true;
+		this.t = 0;
+
+	}
+
+	update( dt ) {
+
+		this.t += dt.core;
+		return this.t < 30;
+
+	}
+
+}
+
 const qs = new URLSearchParams( location.search );
 const forceWebGL = qs.get( 'forceWebGL' ) === '1';
 let postMode = qs.get( 'post' ) || 'none';
@@ -242,7 +349,13 @@ function makePipe() {
 	}
 
 	// 接法 a 直接画到画布；G.setCanvasHook(true) 时用宿主钩子在渲染入口标明「这次画到画布」（MAIN_CANVAS 的首选判断）
-	return { render: () => ( canvasHook ? markCanvasRender( renderer, () => renderer.render( scene, camera ) ) : renderer.render( scene, camera ) ), dispose() {} };
+	// G.setExtraView('nested')：同相机的同尺寸副视图画在钩子回调里面、主画布之前（ENG-2b 第 4 条：钩子只标画到画布的那次 render）
+	return { render: () => ( canvasHook ? markCanvasRender( renderer, () => {
+
+		if ( extraView === 'nested' ) renderExtra();
+		renderer.render( scene, camera );
+
+	} ) : renderer.render( scene, camera ) ), dispose() {} };
 
 }
 
@@ -266,6 +379,9 @@ async function init( seed = 1 ) {
 	director.register( { id: 'test.floor', maxPool: 1, preload: 1, budget: { maxParticles: 20 }, factory: ( d, def ) => new TestFloor( d, def ) } );
 	director.register( { id: 'test.emit', maxPool: 1, preload: 1, budget: { maxParticles: 200 }, factory: ( d, def ) => new TestEmit( d, def ) } );
 	director.register( { id: 'test.floor.local', maxPool: 1, preload: 1, budget: { maxParticles: 20 }, factory: ( d, def ) => new TestFloorLocal( d, def ) } );
+	director.register( { id: 'test.trail', maxPool: 1, preload: 1, budget: { maxParticles: 400 }, factory: ( d, def ) => new TestTrail( d, def ) } );
+	director.register( { id: 'test.bounce', maxPool: 1, preload: 1, budget: { maxParticles: 40 }, factory: ( d, def ) => new TestBounce( d, def ) } );
+	director.register( { id: 'test.instanced', maxPool: 1, preload: 1, budget: { maxParticles: 0 }, factory: ( d, def ) => new TestInstanced( d, def ) } );
 	director.on( 'hit', ( e ) => hits.push( { t: e.t, role: e.role, power: e.power, shake: e.shake, hitStop: e.hitStop, source: e.source, dir: e.dir.toArray() } ) );
 	attachPipe();
 	const t0 = performance.now();
@@ -304,7 +420,7 @@ miniCam.lookAt( 0, 0, 0 );
 function renderExtra() {
 
 	const prev = renderer.getRenderTarget();
-	renderer.setRenderTarget( extraView === 'samesize' ? sideRT : extraView === 'half' ? halfRT : extraRT );
+	renderer.setRenderTarget( extraView === 'samesize' || extraView === 'nested' ? sideRT : extraView === 'half' ? halfRT : extraRT );
 	renderer.render( scene, extraView === true ? miniCam : camera );
 	renderer.setRenderTarget( prev );
 
@@ -321,7 +437,7 @@ renderer.setAnimationLoop( () => {
 		// 预热期间（live = false）照样走游戏选定的管线渲染，只是不推进特效
 		if ( live && ! paused ) director.tick( dt );
 		director.beforeRender();
-		if ( extraView ) renderExtra();
+		if ( extraView && extraView !== 'nested' ) renderExtra();
 		pipe.render();
 
 	} else renderer.render( scene, camera );
@@ -343,6 +459,8 @@ G.pipe = () => pipe;
 G.hits = hits;
 G.renderer = renderer;
 G.scene = scene;
+G.K01 = { rateSystem, additiveMaterial, RenderMode };
+G.VFXInstance = VFXInstance;
 G.camera = camera;
 G.target = target;
 G.nextFrames = nextFrames;
@@ -383,10 +501,10 @@ G.setPost = ( mode ) => {
 
 G.setExtraView = ( on ) => {
 
-	extraView = [ 'same', 'samesize', 'half' ].includes( on ) ? on : !! on;
+	extraView = [ 'same', 'samesize', 'half', 'nested' ].includes( on ) ? on : !! on;
 	// 半分辨率主视图和场景 pass 用同样的采样数（主视图本来就该一致；软粒子的深度绑定按主视图的采样数编译）
 	if ( on === 'half' && halfRT.samples !== renderer.samples ) halfRT.samples = renderer.samples;
-	if ( on === 'samesize' && sideRT.samples !== renderer.samples ) sideRT.samples = renderer.samples; // 同尺寸副视图也同采样数：只考识别，不考采样数不一致
+	if ( ( on === 'samesize' || on === 'nested' ) && sideRT.samples !== renderer.samples ) sideRT.samples = renderer.samples; // 同尺寸副视图也同采样数：只考识别，不考采样数不一致
 
 };
 

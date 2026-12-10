@@ -110,6 +110,7 @@ JS_OVERDRAW_BREAKDOWN = """async (steps) => {
   const out = {};
   for (const [name, step] of Object.entries(steps)) {
     __lab.seek(step / 60);
+    __lab.director.beforeRender(); // seek 只推模拟；扰动网格等的可见性在 beforeRender 里定，拆分前先同步（和正常出图那一帧一样）
     const b = await __lab.overdraw.breakdown();
     const g = b && b.groups[name];
     out[name] = g ? { step: b.step, t: b.t, p95: g.p95, max: g.max, fragmentsPerCovered: g.fragmentsPerCovered, coveredPct: g.coveredPct,
@@ -130,6 +131,7 @@ def overdraw_peaks(frames: list[dict]) -> dict:
     """逐帧 overdraw 读数 → 每组（及 scene = 全部特效）rasterized p95 最大的那一帧。
 
     p95 相同时取单像素最大值更大的那一帧，再相同取最早的。peakMax 是整段里单像素最大值的最大值（不一定在 p95 峰值那一帧）。
+    saturated：整段里任何一帧读数封顶（有像素 >= 255 层，rasterized 或 surviving）—— 8 位通道数不上去，那几帧的 p95 可能偏低，峰值帧也可能挑错。
     """
     out: dict = {}
     for f in frames:
@@ -138,18 +140,20 @@ def overdraw_peaks(frames: list[dict]) -> dict:
             r, sv = g["rasterized"], g["surviving"]
             cur = out.get(name)
             peak_max = max(cur["peakMax"], r["max"]) if cur else r["max"]
+            sat = bool(cur and cur["saturated"]) or bool(r.get("saturated")) or bool(sv.get("saturated"))
             if cur is None or (r["p95"], r["max"]) > (cur["p95"], cur["max"]):
                 out[name] = {"p95": r["p95"], "max": r["max"], "fragmentsPerCovered": r["fragmentsPerCovered"], "coveredPct": r["coveredPct"],
                              "step": f["step"], "t": f["t"], "survivingP95": sv["p95"], "survivingMax": sv["max"],
                              "survivingFragmentsPerCovered": sv["fragmentsPerCovered"]}
             out[name]["peakMax"] = peak_max
+            out[name]["saturated"] = sat
     return out
 
 
 def _od_row(pk: dict) -> dict:
     return {"p95": pk["p95"], "max": pk["max"], "fragments_per_covered": round(pk["fragmentsPerCovered"], 3), "covered_pct": round(pk["coveredPct"], 3),
             "step": pk["step"], "t_s": round(pk["t"], 4), "surviving_p95": pk["survivingP95"], "surviving_max": pk["survivingMax"],
-            "peak_max": pk["peakMax"]}
+            "peak_max": pk["peakMax"], "saturated": pk["saturated"]}
 
 
 def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high") -> dict:
@@ -179,7 +183,10 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
             "unsupported": od.get("unsupported", []),
             "discard_materials": od.get("discard", 0),
             "breakdown": od.get("breakdown"),
-            "note": ("surviving = 输出看得见的片元（max(a, rgb) > 0.02，与 vfxMask 同口径），只作参考，不对上限；离屏目标没有深度缓冲，"
+            # 读数封顶的组（本档）：有像素 >= 255 层，8 位通道数不上去 —— 这些组的 p95 / 最大值是下限，不是实数
+            "saturated": sorted(name for name, v in pk.items() if v["saturated"]),
+            "note": ("surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、"
+                     "预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，"
                      "特效之间、特效与场景之间都不做深度剔除。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= p95 的像素上平均贡献几层，"
                      "p95Without = 去掉它之后本组的 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"),
         }
@@ -402,8 +409,11 @@ def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tup
 # ART-D1 第 7 版（放射火花线、火焰本体、尘环受光、暖色星芒）：3b6c078f / 1.3753% → 6de2963b / 1.3645%（同日，同环境）。
 # ART-D1 第 8 版（第 7 版审查后：地面环打断并收亮度、尘环提前、拖尾改烟丝、迎风缘撕开、白芯泪滴形、预兆环加宽起伏、烟团各不相同、
 # 网格合并）：6de2963b / 1.3645% → 4a85998a / 1.1746%（同日，同环境）。阈值没动。
-GOLDEN_HASH = "4a85998a"
-GOLDEN_BRIGHT = 1.1746
+# ENG-2b 第 10 条：实验室 D1 管线 high / med 档打开扰动通道（lab.js pipelineOptions），冲击的扭曲波（C01 wave，命中后 0–0.4 s）第一次画出来：
+# 4a85998a / 1.1746% → 5e5b5b21 / 1.1719%（同日，同环境）。只有 high / med 档命中后 0.4 s 内的帧变了（目标和地面网格被扭曲波偏移采样）；
+# low 档、命中之前的帧逐像素不变（D1 两种后端 × 两档 × 3 个 seed 共 28 帧对照）。其余 ENG-2b 改动前后 D1 逐像素不变。
+GOLDEN_HASH = "5e5b5b21"
+GOLDEN_BRIGHT = 1.1719
 
 
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:

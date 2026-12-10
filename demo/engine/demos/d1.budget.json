@@ -24,9 +24,9 @@
       "id": "D1-impact",
       "particles": 85,
       "emitters": 5,
-      "draw_calls": 14,
+      "draw_calls": 15,
       "draw_calls_max": 15,
-      "post_passes": 1,
+      "post_passes": 2,
       "texture_kb": 414,
       "duration_ms": 3250,
       "flash_times_ms": [
@@ -38,13 +38,13 @@
       "layer_lint": [],
       "bright_coverage_pct": 2.094,
       "fullscreen_flash": false,
-      "overdraw_layers": 13
+      "overdraw_layers": 10
     }
   ],
   "scene": {
     "peak_concurrent_effects": 4,
     "global_particles": 141,
-    "frame_draw_calls": 38,
+    "frame_draw_calls": 40,
     "gpu_frame_ms": 0.157,
     "bright_coverage_pct": 2.094
   },
@@ -58,13 +58,13 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 444,
+    "meter_samples": 445,
     "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
-      "frame_peak": 38,
-      "vfx_peak": 16,
-      "non_vfx_peak": 22,
+      "frame_peak": 40,
+      "vfx_peak": 17,
+      "non_vfx_peak": 24,
       "no_effect_peak": "未测：整段一直有特效在场"
     },
     "overdraw_layers": "overdraw_layers = 覆盖区逐像素层数的 p95（rasterized 计数，最近秩；source-notes/skill-content-plan.md §5.1），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
@@ -177,31 +177,34 @@
             "covered_pct": 3.887,
             "step": 47,
             "t_s": 0.7833,
-            "surviving_p95": 7,
-            "surviving_max": 12,
-            "peak_max": 15
+            "surviving_p95": 4,
+            "surviving_max": 8,
+            "peak_max": 14,
+            "saturated": false
           },
           "D1-impact": {
-            "p95": 13,
-            "max": 25,
-            "fragments_per_covered": 3.773,
-            "covered_pct": 11.357,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_p95": 7,
-            "surviving_max": 20,
-            "peak_max": 25
+            "p95": 10,
+            "max": 18,
+            "fragments_per_covered": 2.53,
+            "covered_pct": 46.072,
+            "step": 83,
+            "t_s": 1.3833,
+            "surviving_p95": 8,
+            "surviving_max": 11,
+            "peak_max": 26,
+            "saturated": false
           },
           "scene": {
             "p95": 11,
-            "max": 25,
-            "fragments_per_covered": 3.302,
-            "covered_pct": 15.752,
-            "step": 71,
-            "t_s": 1.1833,
+            "max": 19,
+            "fragments_per_covered": 2.737,
+            "covered_pct": 47.684,
+            "step": 88,
+            "t_s": 1.4667,
             "surviving_p95": 7,
-            "surviving_max": 20,
-            "peak_max": 25
+            "surviving_max": 10,
+            "peak_max": 26,
+            "saturated": false
           }
         },
         "med": {
@@ -212,44 +215,48 @@
             "covered_pct": 3.873,
             "step": 48,
             "t_s": 0.8,
-            "surviving_p95": 7,
-            "surviving_max": 12,
-            "peak_max": 14
+            "surviving_p95": 5,
+            "surviving_max": 8,
+            "peak_max": 14,
+            "saturated": false
           },
           "D1-impact": {
-            "p95": 11,
-            "max": 18,
-            "fragments_per_covered": 3.477,
-            "covered_pct": 11.366,
-            "step": 71,
-            "t_s": 1.1833,
+            "p95": 9,
+            "max": 17,
+            "fragments_per_covered": 2.416,
+            "covered_pct": 46.184,
+            "step": 86,
+            "t_s": 1.4333,
             "surviving_p95": 6,
-            "surviving_max": 16,
-            "peak_max": 18
+            "surviving_max": 9,
+            "peak_max": 19,
+            "saturated": false
           },
           "scene": {
-            "p95": 10,
-            "max": 18,
-            "fragments_per_covered": 3.13,
-            "covered_pct": 14.324,
-            "step": 71,
-            "t_s": 1.1833,
+            "p95": 9,
+            "max": 17,
+            "fragments_per_covered": 2.421,
+            "covered_pct": 48.164,
+            "step": 86,
+            "t_s": 1.4333,
             "surviving_p95": 6,
-            "surviving_max": 16,
-            "peak_max": 18
+            "surviving_max": 9,
+            "peak_max": 19,
+            "saturated": false
           }
         },
         "low": {
           "D1-fireball": {
             "p95": 7,
             "max": 10,
-            "fragments_per_covered": 1.853,
+            "fragments_per_covered": 1.844,
             "covered_pct": 3.748,
             "step": 52,
             "t_s": 0.8667,
             "surviving_p95": 6,
-            "surviving_max": 10,
-            "peak_max": 10
+            "surviving_max": 8,
+            "peak_max": 10,
+            "saturated": false
           },
           "D1-impact": {
             "p95": 10,
@@ -258,9 +265,10 @@
             "covered_pct": 11.3,
             "step": 70,
             "t_s": 1.1667,
-            "surviving_p95": 4,
+            "surviving_p95": 7,
             "surviving_max": 12,
-            "peak_max": 16
+            "peak_max": 16,
+            "saturated": false
           },
           "scene": {
             "p95": 10,
@@ -269,9 +277,10 @@
             "covered_pct": 13.347,
             "step": 71,
             "t_s": 1.1833,
-            "surviving_p95": 5,
+            "surviving_p95": 7,
             "surviving_max": 13,
-            "peak_max": 16
+            "peak_max": 16,
+            "saturated": false
           }
         }
       },
@@ -355,31 +364,40 @@
           ]
         },
         "D1-impact": {
-          "step": 71,
-          "t": 1.1833,
-          "p95": 13,
-          "max": 25,
-          "fragmentsPerCovered": 3.773,
-          "coveredPct": 11.356,
-          "hotPixels": 758,
+          "step": 83,
+          "t": 1.3833,
+          "p95": 10,
+          "max": 18,
+          "fragmentsPerCovered": 2.53,
+          "coveredPct": 46.072,
+          "hotPixels": 3698,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
               "name": "batch5[impact.smoke]",
               "kind": "batch",
-              "fragments": 10071,
-              "coveredPct": 1.62,
-              "max": 14,
-              "hotMean": 6.793,
-              "p95Without": 8
+              "fragments": 20706,
+              "coveredPct": 4.577,
+              "max": 10,
+              "hotMean": 3.641,
+              "p95Without": 7
             },
             {
               "name": "batch3[impact.billows]",
               "kind": "batch",
-              "fragments": 10376,
-              "coveredPct": 1.88,
-              "max": 14,
-              "hotMean": 3.1,
+              "fragments": 30175,
+              "coveredPct": 7.093,
+              "max": 15,
+              "hotMean": 3.506,
+              "p95Without": 8
+            },
+            {
+              "name": "impact.waveMesh",
+              "kind": "mesh",
+              "fragments": 59670,
+              "coveredPct": 46.042,
+              "max": 1,
+              "hotMean": 1,
               "p95Without": 11
             },
             {
@@ -388,35 +406,17 @@
               "fragments": 12432,
               "coveredPct": 9.593,
               "max": 1,
-              "hotMean": 0.884,
-              "p95Without": 14
+              "hotMean": 0.823,
+              "p95Without": 10
             },
             {
-              "name": "scorch.char",
+              "name": "impact.ring",
               "kind": "mesh",
-              "fragments": 3778,
-              "coveredPct": 2.915,
+              "fragments": 12553,
+              "coveredPct": 9.686,
               "max": 1,
-              "hotMean": 0.71,
-              "p95Without": 12
-            },
-            {
-              "name": "scorch.debris",
-              "kind": "mesh",
-              "fragments": 3775,
-              "coveredPct": 2.913,
-              "max": 1,
-              "hotMean": 0.71,
-              "p95Without": 12
-            },
-            {
-              "name": "scorch.dark",
-              "kind": "mesh",
-              "fragments": 3771,
-              "coveredPct": 2.91,
-              "max": 1,
-              "hotMean": 0.71,
-              "p95Without": 12
+              "hotMean": 0.654,
+              "p95Without": 10
             },
             {
               "name": "scorch.glow",
@@ -424,76 +424,68 @@
               "fragments": 3771,
               "coveredPct": 2.91,
               "max": 1,
-              "hotMean": 0.71,
-              "p95Without": 12
+              "hotMean": 0.541,
+              "p95Without": 10
             },
             {
-              "name": "impact.ring",
+              "name": "scorch.debris",
               "kind": "mesh",
-              "fragments": 3182,
-              "coveredPct": 2.455,
+              "fragments": 3775,
+              "coveredPct": 2.913,
               "max": 1,
-              "hotMean": 0.706,
-              "p95Without": 12
+              "hotMean": 0.539,
+              "p95Without": 10
+            },
+            {
+              "name": "scorch.dark",
+              "kind": "mesh",
+              "fragments": 3771,
+              "coveredPct": 2.91,
+              "max": 1,
+              "hotMean": 0.539,
+              "p95Without": 10
+            },
+            {
+              "name": "scorch.char",
+              "kind": "mesh",
+              "fragments": 3778,
+              "coveredPct": 2.915,
+              "max": 1,
+              "hotMean": 0.537,
+              "p95Without": 10
             },
             {
               "name": "batch6[impact.debris]",
               "kind": "batch",
-              "fragments": 347,
-              "coveredPct": 0.136,
-              "max": 7,
-              "hotMean": 0.412,
-              "p95Without": 13
-            },
-            {
-              "name": "impact.star",
-              "kind": "mesh",
-              "fragments": 2879,
-              "coveredPct": 2.221,
-              "max": 1,
-              "hotMean": 0.29,
-              "p95Without": 12
-            },
-            {
-              "name": "impact.blast",
-              "kind": "mesh",
-              "fragments": 807,
-              "coveredPct": 0.623,
-              "max": 1,
-              "hotMean": 0.282,
-              "p95Without": 12
-            },
-            {
-              "name": "impact.streaks",
-              "kind": "mesh",
-              "fragments": 206,
-              "coveredPct": 0.128,
-              "max": 3,
-              "hotMean": 0.178,
-              "p95Without": 13
-            },
-            {
-              "name": "batch4[impact.sparks]",
-              "kind": "batch",
-              "fragments": 129,
-              "coveredPct": 0.07,
-              "max": 6,
-              "hotMean": 0.162,
-              "p95Without": 13
+              "fragments": 346,
+              "coveredPct": 0.261,
+              "max": 2,
+              "hotMean": 0.042,
+              "p95Without": 10
             },
             {
               "name": "batch7[embers.rise]",
               "kind": "batch",
-              "fragments": 3,
-              "coveredPct": 0.002,
+              "fragments": 26,
+              "coveredPct": 0.02,
+              "max": 1,
+              "hotMean": 0.002,
+              "p95Without": 10
+            },
+            {
+              "name": "batch4[impact.sparks]",
+              "kind": "batch",
+              "fragments": 49,
+              "coveredPct": 0.038,
               "max": 1,
               "hotMean": 0,
-              "p95Without": 13
+              "p95Without": 10
             }
           ]
         }
       },
-      "note": "surviving = 输出看得见的片元（max(a, rgb) > 0.02，与 vfxMask 同口径），只作参考，不对上限；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= p95 的像素上平均贡献几层，p95Without = 去掉它之后本组的 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= p95 的像素上平均贡献几层，p95Without = 去掉它之后本组的 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
     },
     "tiers": {
       "high": {
@@ -510,16 +502,16 @@
         "D1-impact": {
           "particles": 85,
           "emitters": 5,
-          "draw_calls": 14,
+          "draw_calls": 15,
           "draw_calls_max": 15,
           "texture_kb": 414,
           "duration_ms": 3250,
           "bright_coverage_pct": 2.094,
-          "overdraw_layers": 13
+          "overdraw_layers": 10
         },
         "scene": {
           "global_particles": 141,
-          "frame_draw_calls": 38,
+          "frame_draw_calls": 40,
           "bright_coverage_pct": 2.094,
           "peak_concurrent_effects": 4
         },
@@ -539,16 +531,16 @@
         "D1-impact": {
           "particles": 58,
           "emitters": 5,
-          "draw_calls": 14,
+          "draw_calls": 15,
           "draw_calls_max": 15,
           "texture_kb": 414,
           "duration_ms": 3250,
           "bright_coverage_pct": 1.91,
-          "overdraw_layers": 11
+          "overdraw_layers": 9
         },
         "scene": {
           "global_particles": 92,
-          "frame_draw_calls": 38,
+          "frame_draw_calls": 40,
           "bright_coverage_pct": 1.91,
           "peak_concurrent_effects": 4
         },

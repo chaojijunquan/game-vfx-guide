@@ -314,7 +314,25 @@ export class PulseGuard {
 /** 小于这个位移（米）视为静止，不补发。 */
 export const DIST_EPS = 1e-6;
 
-/** 这一步要补发几颗：ceil(d / spacing)；静止或 spacing 非正时 0。 */
+/**
+ * 按距离发射的补发计划（ENG-2b：Director 累积小数路程，不再每步至少 1 颗，p2-notes §8.6 第 3 条）：
+ * carry = 上一颗出生后已经走过的路程（0 <= carry < spacing），d = 本步位移，spacing = 间距。
+ * 返回 { fracs: 本步每颗出生点在本段上的位置（0..1，按先后）, carry: 走完本步后的余数 }：路程每攒够一个间距出生一颗，
+ * 相邻两颗正好隔 spacing（跨步也一样）；不动（d <= DIST_EPS）不发、余数不变；spacing 非正时不发、余数归 0。
+ */
+export function distanceSpawnPlan( carry, d, spacing ) {
+
+	if ( ! ( spacing > 0 ) ) return { fracs: [], carry: 0 };
+	if ( ! ( d > DIST_EPS ) ) return { fracs: [], carry };
+	const c = Math.min( Math.max( 0, carry ), spacing );
+	const n = Math.floor( ( c + d ) / spacing + 1e-9 );
+	const fracs = [];
+	for ( let k = 1; k <= n; k ++ ) fracs.push( Math.min( 1, ( k * spacing - c ) / d ) );
+	return { fracs, carry: Math.max( 0, c + d - n * spacing ) };
+
+}
+
+/** 旧口径（spacingMode: 'perStep'）：这一步要补发几颗 = ceil(d / spacing)，只要在动每步至少 1 颗；静止或 spacing 非正时 0。 */
 export function distanceSpawnCount( d, spacing ) {
 
 	if ( ! ( d > DIST_EPS ) || ! ( spacing > 0 ) ) return 0;
@@ -531,9 +549,25 @@ export class DimGuard {
  * advanceBy(dtS)：步进 / 取证时按固定步推进（不经时间线，第一步也算时间）。
  * maxDtS：单次最多按多少秒算（实时游玩时 Director 传 DIM_FRAME_DT_MAX_S，切后台回来那一帧也不会一下变满）。
  * snap(v)：直接把显示值和目标设成 v —— 只给 Director.resetDim({ immediate: true }) 在步进 / 取证模式下用。
- * issueReader(onRead)：发一个读值函数给管线（post.js 的 _bindDim 只认这里发的，登记在本模块私有的 WeakSet 里，任意回调会被拒）。
+ * issueReader(key, onRead)：发一个读值函数给管线（post.js 的 _bindDim 只认这里发的，登记在本模块私有的 WeakSet 里，任意回调会被拒）。
+ *   key 是 claimDimIssuer() 领到的签发钥匙：整个模块只发一把，director.js 加载时领走（ENG-1 第五轮 1：自己 new 一个 DimRamp、
+ *   snap 到 0.35 再签发读值函数，就能绕过限速瞬改暗度）。没有钥匙的 DimRamp 改了也到不了管线。
  */
 const DIM_READERS = new WeakSet();
+const DIM_ISSUER = Symbol( 'VFX.dimIssuer' );
+let dimIssuerClaimed = false;
+
+/**
+ * 领压暗读值函数的签发钥匙。只能领一次：director.js 模块加载时领走，之后谁再领都抛错（第二个 Director 共用同一把，
+ * 别的代码先领走时 director.js 加载失败 —— 响亮地失败，不会悄悄让任意 DimRamp 签发）。
+ */
+export function claimDimIssuer() {
+
+	if ( dimIssuerClaimed ) throw new Error( 'claimDimIssuer：签发钥匙只能领一次（director.js 加载时已领走）；压暗读值函数只由 Director 签发' );
+	dimIssuerClaimed = true;
+	return DIM_ISSUER;
+
+}
 
 /** 是不是 DimRamp.issueReader 发的读值函数（post.js 绑定前校验）。 */
 export function isDimReader( fn ) {
@@ -567,8 +601,9 @@ export class DimRamp {
 
 	}
 
-	issueReader( onRead = null ) {
+	issueReader( key, onRead = null ) {
 
+		if ( key !== DIM_ISSUER ) throw new TypeError( 'DimRamp.issueReader 只给 Director 用（要 claimDimIssuer 领到的钥匙）；管线的压暗读值函数由 Director 签发' );
 		const fn = () => {
 
 			if ( onRead ) onRead();
@@ -613,22 +648,68 @@ export class DimRamp {
 
 const CANVAS_MARKS = new WeakMap();
 
+function addMark( renderer, k ) {
+
+	const n = ( CANVAS_MARKS.get( renderer ) || 0 ) + k;
+	if ( n > 0 ) CANVAS_MARKS.set( renderer, n );
+	else CANVAS_MARKS.delete( renderer );
+
+}
+
 /**
- * 宿主钩子：fn() 里的渲染是「主视图画到画布」（直绘画布的场景 pass 在渲染入口包一层）。可嵌套，抛错也会撤掉标记。返回 fn 的返回值。
- * Director 判断 MAIN_CANVAS 时先看这个标记（首选），没标时才读 three 的内部字段兜底。
+ * 宿主钩子：fn() 里画到画布的那一次 renderer.render 是「主视图画到画布」（直绘画布的场景 pass 在渲染入口包一层）。返回 fn 的返回值。
+ * 标记只覆盖那一次 render 本身（ENG-1 第五轮新发现 P1：原来覆盖整个回调，同相机先画 / 嵌套画离屏目标时也会被当成画布、误拷深度）：
+ *   - fn 期间临时接管 renderer.render：调用时用户目标（getRenderTarget()）是 null 的最外层那次 render 才标；
+ *   - 那次 render 里嵌套的 render（反射、拾取等离屏目标）期间撤掉标记，返回后再标回；
+ *   - fn 返回或抛错后还原 renderer.render（原来在原型上的不留自有属性）。可嵌套。
+ * renderAsync 或绕过 renderer.render 的绘制不经过这里，Director 按 three 内部字段兜底判断（isCanvasTarget）。
  */
 export function markCanvasRender( renderer, fn ) {
 
-	CANVAS_MARKS.set( renderer, ( CANVAS_MARKS.get( renderer ) || 0 ) + 1 );
+	const hadOwn = Object.prototype.hasOwnProperty.call( renderer, 'render' );
+	const prev = renderer.render;
+	let depth = 0, held = 0;
+	renderer.render = function ( ...args ) {
+
+		const toCanvas = depth === 0 && ( typeof this.getRenderTarget !== 'function' || this.getRenderTarget() === null );
+		const nested = depth > 0 && held > 0;
+		if ( toCanvas ) {
+
+			addMark( this, 1 );
+			held ++;
+
+		}
+
+		if ( nested ) addMark( this, - held ); // 主画布这次 render 里嵌套的离屏 render：期间不算画布
+		depth ++;
+		try {
+
+			return prev.apply( this, args );
+
+		} finally {
+
+			depth --;
+			if ( nested ) addMark( this, held );
+			if ( toCanvas ) {
+
+				held --;
+				addMark( this, - 1 );
+
+			}
+
+		}
+
+	};
+
 	try {
 
 		return fn();
 
 	} finally {
 
-		const n = CANVAS_MARKS.get( renderer ) - 1;
-		if ( n > 0 ) CANVAS_MARKS.set( renderer, n );
-		else CANVAS_MARKS.delete( renderer );
+		if ( hadOwn ) renderer.render = prev;
+		else delete renderer.render;
+		if ( held > 0 ) addMark( renderer, - held );
 
 	}
 
@@ -653,6 +734,228 @@ export function isCanvasTarget( renderer, rt ) {
 	if ( out && rt === out ) return true;
 	const fbs = renderer._frameBufferTargets, key = out || renderer._canvasTarget;
 	return !! ( fbs && typeof fbs.get === 'function' && key && fbs.get( key ) === rt );
+
+}
+
+/**
+ * 时间线（document.timeline）停住多久之后，同一个时间线值也算新的一帧（毫秒）：后台标签页里时间线不走，
+ * 宿主若用定时器继续渲染，不能让压暗卡住不动（ENG-1 第五轮 4）。一个呈现帧里 JS 跑不到 100 ms。暂定。
+ */
+export const DIM_STALE_FRAME_MS = 100;
+
+/**
+ * 「每个呈现帧只推进一次」的帧键门（压暗限速用，ENG-2b 第 3 条）。enter(key, src, nowMs) 返回这次要不要推进：
+ *   - src 'host'：宿主传入的帧号（Director.setFrameKey）—— 同号就是同一帧，不过期；
+ *   - src 'timeline'：document.timeline.currentTime —— 同值且离上次推进不到 DIM_STALE_FRAME_MS 才算同一帧；
+ *   - src 'clock'：opts.clock 的读数 —— 同值算同一帧；
+ *   - key 为 null / undefined（离屏 Worker 里没有时间线、宿主也没传）：不去重，每次都推进（读值之间按墙钟差推进，同一帧里两次读的值可能差一点）。
+ * 来源换了算新帧。reset() 清空（Director 换时钟来源时调）。
+ */
+export class FrameGate {
+
+	constructor() {
+
+		this.reset();
+
+	}
+
+	reset() {
+
+		this.key = undefined;
+		this.src = null;
+		this.at = - Infinity;
+
+	}
+
+	enter( key, src, nowMs ) {
+
+		if ( key === null || key === undefined ) {
+
+			this.reset();
+			return true;
+
+		}
+
+		if ( key === this.key && src === this.src && ! ( src === 'timeline' && nowMs - this.at >= DIM_STALE_FRAME_MS ) ) return false;
+		this.key = key;
+		this.src = src;
+		this.at = nowMs;
+		return true;
+
+	}
+
+}
+
+/** 从 obj 往上到 top（含）每一级都可见（ENG-2b 第 14 条：足迹、overdraw 诊断、渲染单元用同一个判据）。 */
+export function visibleUpTo( obj, top ) {
+
+	for ( let o = obj; o; o = o.parent ) {
+
+		if ( ! o.visible ) return false;
+		if ( o === top ) return true;
+
+	}
+
+	return true;
+
+}
+
+// ---------------------------------------------------------------------------
+// 场景环境光估计（ENG-2b 第 9 条：原来在 C01 配方里自己扫场景、自己缓存）
+// ---------------------------------------------------------------------------
+
+/** AmbientEstimate 的兜底重扫间隔（Director 的步数）：15 步 = 0.25 s（灯加在场景根以外的深层节点上时靠它跟上）。 */
+export const AMBIENT_TTL_STEPS = 15;
+
+const AMBIENT_KINDS = ( o ) => o.isAmbientLight || o.isHemisphereLight || o.isDirectionalLight;
+
+/**
+ * 场景的环境受光估计（给不发光的尘、烟用）：把场景里看得见的环境光、半球光、平行光（乘 sun）按线性加起来，折成
+ * lum（亮度，已除 π：朗伯面在这种光下的出射亮度 ÷ 反照率）和 cool（冷暖：0 暖 → 1 冷）。点光、聚光是局部的，不算。
+ * 一盏灯都没有（全是不受光材质的场景）时 lum = null，调用方回退。纯函数：只读对象的 visible / children / isXxxLight / color / intensity。
+ */
+export function sceneAmbient( scene, sun = 0.5, out = { lum: null, cool: 0.5 } ) {
+
+	let r = 0, g = 0, b = 0, n = 0;
+	if ( scene ) scene.traverseVisible( ( o ) => {
+
+		if ( ! o.isLight ) return;
+		const c = o.color, i = o.intensity;
+		if ( o.isAmbientLight ) {
+
+			r += c.r * i; g += c.g * i; b += c.b * i; n ++;
+
+		} else if ( o.isHemisphereLight ) {
+
+			const k = o.groundColor;
+			r += ( c.r + k.r ) * 0.5 * i; g += ( c.g + k.g ) * 0.5 * i; b += ( c.b + k.b ) * 0.5 * i; n ++;
+
+		} else if ( o.isDirectionalLight ) {
+
+			r += c.r * i * sun; g += c.g * i * sun; b += c.b * i * sun; n ++;
+
+		}
+
+	} );
+	out.lum = n ? ( 0.2126 * r + 0.7152 * g + 0.0722 * b ) / Math.PI : null;
+	out.cool = n ? Math.min( 1, Math.max( 0, 0.5 + ( b - r ) / ( 2 * Math.max( r, b, 1e-4 ) ) ) ) : 0.5;
+	return out;
+
+}
+
+function lightState( o, scene ) {
+
+	let vis = true, attached = false;
+	for ( let p = o; p; p = p.parent ) {
+
+		if ( ! p.visible ) vis = false;
+		if ( p === scene ) {
+
+			attached = true;
+			break;
+
+		}
+
+	}
+
+	const c = o.color, k = o.groundColor;
+	return [ attached && vis, c, c ? c.r : 0, c ? c.g : 0, c ? c.b : 0, o.intensity, k, k ? k.r : 0, k ? k.g : 0, k ? k.b : 0 ];
+
+}
+
+/**
+ * 按场景缓存的环境光估计（Director.ambientLight 用）。get(scene, sun, step) 返回 { lum, cool }（缓存对象本身，只读）。
+ * 立刻失效、重扫的情形：灯的颜色 / 强度 / 地面色改了、灯被删 / 藏 / 重新显示（扫描时记下全部这三类灯，每次 get 逐盏核对，O(灯数)）；
+ * 场景根上加进来的子树里有这三类灯（childadded 事件）；sun 变了；步数倒退；invalidate()（Director.reset 调）。
+ * 灯加在深层子节点上、场景根收不到事件时，最迟 AMBIENT_TTL_STEPS 步后的兜底重扫跟上；宿主也可以直接 invalidate。
+ */
+export class AmbientEstimate {
+
+	constructor( { ttlSteps = AMBIENT_TTL_STEPS } = {} ) {
+
+		this.ttl = ttlSteps;
+		this.value = { lum: null, cool: 0.5 };
+		this.scene = null;
+		this.lights = [];
+		this.step = - Infinity;
+		this.sun = NaN;
+		this.dirty = true;
+		this._onAdd = ( e ) => {
+
+			let hit = false;
+			const c = e && e.child;
+			if ( c && typeof c.traverse === 'function' ) c.traverse( ( o ) => {
+
+				if ( o.isLight && AMBIENT_KINDS( o ) ) hit = true;
+
+			} );
+			else if ( c && c.isLight && AMBIENT_KINDS( c ) ) hit = true;
+			if ( hit ) this.dirty = true;
+
+		};
+
+	}
+
+	invalidate() {
+
+		this.dirty = true;
+
+	}
+
+	_watch( scene ) {
+
+		if ( this.scene === scene ) return;
+		this.dispose();
+		this.scene = scene;
+		if ( scene && typeof scene.addEventListener === 'function' ) scene.addEventListener( 'childadded', this._onAdd );
+		this.dirty = true;
+
+	}
+
+	_lightsUnchanged() {
+
+		for ( const e of this.lights ) {
+
+			const now = lightState( e[ 0 ], this.scene );
+			const was = e[ 1 ];
+			for ( let i = 0; i < was.length; i ++ ) if ( now[ i ] !== was[ i ] ) return false;
+
+		}
+
+		return true;
+
+	}
+
+	get( scene, sun = 0.5, step = 0 ) {
+
+		this._watch( scene );
+		if ( this.dirty || sun !== this.sun || step < this.step || step - this.step >= this.ttl || ! this._lightsUnchanged() ) {
+
+			this.lights.length = 0;
+			if ( scene && typeof scene.traverse === 'function' ) scene.traverse( ( o ) => {
+
+				if ( o.isLight && AMBIENT_KINDS( o ) ) this.lights.push( [ o, lightState( o, scene ) ] );
+
+			} );
+			sceneAmbient( scene, sun, this.value );
+			this.step = step;
+			this.sun = sun;
+			this.dirty = false;
+
+		}
+
+		return this.value;
+
+	}
+
+	dispose() {
+
+		if ( this.scene && typeof this.scene.removeEventListener === 'function' ) this.scene.removeEventListener( 'childadded', this._onAdd );
+		this.scene = null;
+		this.lights.length = 0;
+		this.dirty = true;
+
+	}
 
 }
 

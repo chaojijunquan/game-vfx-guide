@@ -496,16 +496,18 @@ export class ProjectileInstance extends VFXInstance {
 		this.gather = this.addSystem( rateSystem( {
 			material: additiveMaterial( radialTexture( { size: 32, power: 1.5 } ), { emissive: 0.6 } ),
 			life: G.life, speed: 0, startSize: G.width, shape: new SphereEmitter( { radius: G.r, thickness: 0.25 } ),
-			renderMode: RenderMode.StretchedBillBoard, speedFactor: G.stretch / ( ( G.width[ 0 ] + G.width[ 1 ] ) / 2 ),
+			renderMode: RenderMode.StretchedBillBoard, streak: { seconds: G.stretch }, // 长 ≈ 速度 × stretch 秒（streak.js 按平均宽度换算）
 			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.25, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ),
 			shade: { ramp: [ [ 0, FIRE.deep ], [ 0.4, FIRE.main ], [ 0.8, FIRE.hi ], [ 1, FIRE.core ] ], hdr: [ [ 0, 1 ], [ 1, 2.2 ] ] },
 			behaviors: [ this.spiral ], renderOrder: 8
 		} ), { layer: 'core', baseRate: G.rate * 1.4 } );
 
-		// 飞行：拖尾烟丝（C12，预乘、拉伸面片），按距离发射 —— 高速时也不留缝；初速每步按弹速写（update）
+		// 飞行：拖尾烟丝（C12，预乘、拉伸面片），按距离发射 —— 高速时也不留缝；初速每步按弹速写（update）。
+		// spacingMode 'perStep'（旧口径：每步 ceil(位移 / 间距) 颗）+ update 里自己攒路程：保住 D1 定稿画面（ENG-2b 起 Director 缺省按路程累积，
+		// 改成累积口径后高速段每米的烟丝会少约四分之一，留给美术返工时一起调）
 		const TR = PROJECTILE_TRAIL;
 		this.flame = this.addSystem( smokeWispSystem( { seed: 3, soft: true, life: TR.life, width: TR.width, cone: TR.cone, radius: TR.radius, damp: TR.damp,
-			stretch: TR.stretch, minLen: TR.minLen } ), { layer: 'ambient', spacing: TR.spacing } );
+			stretch: TR.stretch, minLen: TR.minLen } ), { layer: 'ambient', spacing: TR.spacing, spacingMode: 'perStep' } );
 
 		// 掉落火星：真阻尼 + 重力，从弹体身上甩下来往下掉
 		this.embers = this.addSystem( rateSystem( {
@@ -758,8 +760,8 @@ export class ProjectileInstance extends VFXInstance {
 			const TR = PROJECTILE_TRAIL, fs = this.flame.ps.startSpeed, cap = TR.wakeMax * this.director.o.worldScale;
 			fs.a = Math.min( cap, this.vel * TR.wake[ 0 ] );
 			fs.b = Math.min( cap, this.vel * TR.wake[ 1 ] );
-			// 按距离发射的档位比例：Director 每步只要在动就至少补 1 颗（向上取整），弹体慢的那一段 low 档和 high 档发得一样多。
-			// 这里自己攒路程：攒够一个间距（已按档位放大）才放行这一步，其余步断开拖尾（那一步不发）
+			// 按距离发射的档位比例：perStep 口径每步只要在动就至少补 1 颗（向上取整），弹体慢的那一段 low 档和 high 档发得一样多。
+			// 这里自己攒路程：攒够一个间距（已按档位放大）才放行这一步，其余步断开拖尾（那一步不发）。换成 Director 的累积口径（spacingMode 缺省）就不用这段
 			const eff = TR.spacing * S / Math.max( 1e-3, this.flame.emitScale );
 			this.trailAcc += this.pos.distanceTo( this.prev );
 			if ( this.trailAcc >= eff ) this.trailAcc %= eff;

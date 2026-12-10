@@ -3,12 +3,13 @@
 // 公开接口（设计书 source-notes/skill-content-plan.md §3.1）：
 //   register(def) · preload(id, count) · warmup(renderOnce) · spawn(id, params) → VFXHandle · tick(dt)
 //   setTier(tier) · setSafety({ reducedFlash, reducedMotion }) · stats() · dispose()
-// 另有：advance(steps)（按固定步重放，?t= 跳转用）· reset(seed) · on(type, cb) · onStep(fn) · setHitStop(bool) · beforeRender()
+// 另有：advance(steps)（按固定步重放，?t= 跳转用）· reset(seed) · on(type, cb) · onStep(fn) · setHitStop(bool) · beforeRender({ frameKey })
+//       setFrameKey(key)（宿主传呈现帧号）· ambientLight(sun) / invalidateAmbient()（场景环境光估计，按场景缓存）
 //       usePipeline(pipe)（接法 c 打开 MRT）· footprint(id)（draw call 足迹：按档位与可见性数的峰值 + 结构上限、寿命）·
 //       trackFootprint(groups) / footprintGroup(name)（几个预设合成一个特效组的足迹）· parts(id) / textures(id)（预算 JSON 实读）·
 //       footprintLive()（最近一步特效真会画的 draw call）· renderUnits()（这一帧真会画的网格与批，overdraw 诊断用）· layerManifest(id)（层清单 + 检查）
 //       requestFlash / requestPulse / requestDim（闪光、整屏提亮、场景压暗都经守卫）· dimValue() · light() → LightHandle · releaseLight(h)
-// 实例（VFXInstance）：addSystem(ps, { layer, baseRate, baseBurst, sortEvery, spacing, bursts, onDeath, onFloor, rateCurve }) · addMesh ·
+// 实例（VFXInstance）：addSystem(ps, { layer, baseRate, baseBurst, sortEvery, spacing, spacingMode, bursts, onDeath, onFloor, rateCurve }) · addMesh · addInstanced ·
 //       addDistortion / showDistortion · fire(entry) · child(name, params)（def.children）· emitSweep(entry, { points, count, duration }) · breakTrail
 //
 // 关键约定：
@@ -37,10 +38,10 @@
 //     （发射器缩放、起始速度、ApplyForce、TurbulenceField），网格尺寸、偏移、光源距离与强度由配方乘 this.scale（p2-notes §6）。
 //   - 回退后端（WebGL2）：按 renderer.backend.isWebGPUBackend 预先关掉 atomic 与 T4 类 compute（冒烟 S3：atomic 静默失败）。
 //   - 光源固定数量（光池），不在运行时增删灯（增删会触发着色器重编译）。
-import { Group, Mesh, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
+import { Group, Mesh, InstancedMesh, DynamicDrawUsage, PlaneGeometry, MeshBasicNodeMaterial, PointLight, Vector2, Vector3, Color, DepthTexture, Matrix4, CustomBlending, OneFactor } from 'three/webgpu';
 import { vec3, screenUV, nodeObject, ViewportDepthTextureNode } from 'three/tsl';
 import { BatchedRenderer } from 'three.quarks/webgpu';
-import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog } from './director-core.js';
+import { PoolKernel, FlashLimiter, PulseGuard, DimGuard, DimRamp, DIM_FRAME_DT_MAX_S, isCanvasTarget, LightSlots, TIER_MULT, PRIORITY, distanceSpawnCount, distanceSpawnPlan, BurstTable, resolveChild, missingChildren, sweepDue, polylineAt, drawCallFootprint, mergeFootprints, EffectLog, claimDimIssuer, FrameGate, visibleUpTo, AmbientEstimate } from './director-core.js';
 import { textureKB } from './textures.js';
 import { VfxRng, deriveSeed, hashSeed, withVfxRng, withNativeRandom } from './rng.js';
 import { envelope, layerSpan } from './envelope.js';
@@ -53,6 +54,9 @@ import { sortBackToFront } from './shade-core.js';
 import { normalizeLayers, lintLayers, LINT_LIMITS } from './layer-lint.js';
 
 export { PRIORITY, TIER_MULT };
+
+/** 压暗读值函数的签发钥匙：本模块加载时领走（director-core 只发一把），只有 Director 自己的 DimRamp 能给管线签发读值函数（ENG-2b 第 1 条）。 */
+const DIM_KEY = claimDimIssuer();
 
 /**
  * quarks 性能 profile 在创建时定一次（opts.quarksTarget：'desktop' 默认 / 'mobile'），之后不再换：
@@ -229,9 +233,16 @@ class LandFlagReset {
 /** addSystem 的 onDeath / onFloor 规格：补默认值并校验。 */
 function eventSpec( o, what ) {
 
-	const spec = { child: o.child ?? null, puff: o.puff ?? null, puffCount: o.puffCount ?? EVENT_DEFAULTS.puffCount, chance: o.chance ?? 1, cap: o.cap ?? EVENT_DEFAULTS.cap, kill: !! o.kill, floorY: o.floorY ?? null };
-	if ( ! spec.child && ! spec.puff ) throw new Error( `addSystem ${ what }：要给 child（子特效名）或 puff（另一个 entry）` );
+	const spec = {
+		child: o.child ?? null, puff: o.puff ?? null, puffCount: o.puffCount ?? EVENT_DEFAULTS.puffCount, chance: o.chance ?? 1, cap: o.cap ?? EVENT_DEFAULTS.cap,
+		kill: !! o.kill, floorY: o.floorY ?? null, bounce: o.bounce ?? 0, friction: o.friction ?? 1, scaleSpeed: o.scaleSpeed ?? true
+	};
+	if ( ! spec.child && ! spec.puff && ! ( what === 'onFloor' && spec.bounce > 0 ) ) throw new Error( `addSystem ${ what }：要给 child（子特效名）、puff（另一个 entry）或 bounce（onFloor）` );
 	if ( ! ( spec.chance >= 0 && spec.chance <= 1 ) ) throw new Error( `addSystem ${ what }：chance 要在 0..1` );
+	if ( ! ( spec.bounce >= 0 && spec.bounce <= 1 ) ) throw new Error( `addSystem ${ what }：bounce 要在 0..1` );
+	if ( ! ( spec.friction >= 0 && spec.friction <= 1 ) ) throw new Error( `addSystem ${ what }：friction 要在 0..1` );
+	if ( spec.bounce > 0 && what !== 'onFloor' ) throw new Error( `addSystem ${ what }：bounce 只给 onFloor` );
+	if ( spec.bounce > 0 && spec.kill ) throw new Error( 'addSystem onFloor：bounce 和 kill 不能同用（落地即死就不会弹）' );
 	return spec;
 
 }
@@ -409,20 +420,30 @@ export class VFXInstance {
 	 * spacing：按移动距离发射（拖尾、轨迹）—— 发射器每移动 spacing 米（× 实例 scale）补一颗，沿本步路径等距插值、
 	 *   按在路径上的先后倒推年龄（越早经过的点越老），随机数走实例流；不动不发。高速时也不留缝（30 m/s、spacing 0.15 → 最大缝 <= 0.1575）。
 	 *   档位与全局上限：间距 ÷ 发射乘子（low 档间距放大到 1 / 0.3 倍）。和 baseRate 可同用（各发各的）。只支持 worldSpace 系统。
+	 *   路程累积小数（ENG-2b）：走过的路每攒够一个间距出生一颗，相邻两颗正好隔一个间距（跨步也一样），慢速时不会每步至少 1 颗，
+	 *   档位比例照实；补发的粒子出生那一帧按 0 岁补跑一次行为（尺寸曲线、shade 的寿命……），那一帧不画（颜色写 0），下一步起颜色曲线接管。
+	 * spacingMode：'carry'（缺省，上面的累积口径）| 'perStep'（旧口径：每步 ceil(位移 / 间距) 颗、最后一颗落在本步终点，只要在动每步至少 1 颗；
+	 *   只为保住已定稿画面的配方用）。
 	 * bursts：不等距爆点表 [[t, count], …]（E6）：fire(entry) 后从 0 计时，每到一个 t 在发射器处放 count × 发射乘子颗。
 	 * rateCurve：发射率曲线（E11），keyframes(...) 或 (t) => 倍数，t = 实例出场后按该层时间走的秒数；乘在 baseRate × phase 上。
 	 * onDeath / onFloor：粒子死亡 / 落到地面（y <= floorY，floorY 缺省取 spawn 参数 floorY ?? 0）时：
 	 *   { child: '子特效名'（def.children 里的名字）, puff: 另一个 entry（在落点放 puffCount 颗）, puffCount = 4, chance = 1, cap = 8, kill = false（onFloor：落地即死） }
+	 *   onFloor 另有 bounce = 0（反弹系数 0..1：落到地面时竖直速度反向并乘它，粒子留在地面以上；只支持 worldSpace 系统，不能和 kill 同用）、
+	 *   friction = 1（每次落地水平速度乘它）；事件（puff / child）只在第一次落地触发。
+	 *   scaleSpeed = true：puff 的速度跟着 puff 发射器相对实例尺度的缩放走（配方把扑尘发射器缩到 0.4 倍，尘团的初速也是 0.4 倍；
+	 *   原来只缩尺寸不缩速度，p2-notes §8.6 第 5 条）；false = 速度只按实例尺度。
 	 *   （缺省值见 EVENT_DEFAULTS）；落地判定与落点一律用世界坐标（局部空间系统按发射器的世界矩阵换算）。
 	 *   chance 用实例随机流（可重放），cap 是这个实例一次出场里最多触发几次。
 	 */
-	addSystem( ps, { layer = 'ambient', baseRate = 0, baseBurst = 0, sortEvery = 0, spacing = 0, bursts = null, onDeath = null, onFloor = null, rateCurve = null } = {} ) {
+	addSystem( ps, { layer = 'ambient', baseRate = 0, baseBurst = 0, sortEvery = 0, spacing = 0, spacingMode = 'carry', bursts = null, onDeath = null, onFloor = null, rateCurve = null } = {} ) {
 
 		if ( rateCurve && typeof rateCurve.at !== 'function' && typeof rateCurve !== 'function' ) throw new Error( 'addSystem：rateCurve 要是 keyframes(...) 或 (t) => 倍数' );
 
 		if ( spacing > 0 && ! ps.worldSpace ) throw new Error( 'addSystem：spacing（按距离发射）只支持 worldSpace 系统' );
+		if ( spacingMode !== 'carry' && spacingMode !== 'perStep' ) throw new Error( 'addSystem：spacingMode 只能是 \'carry\' 或 \'perStep\'' );
+		if ( onFloor && ( onFloor.bounce ?? 0 ) > 0 && ! ps.worldSpace ) throw new Error( 'addSystem：onFloor.bounce（反弹）只支持 worldSpace 系统' );
 		const entry = {
-			ps, layer, baseRate, baseBurst, sortEvery, spacing, lastPos: null, emitScale: 1,
+			ps, layer, baseRate, baseBurst, sortEvery, spacing, spacingMode, carry: 0, lastPos: null, emitScale: 1,
 			table: bursts ? new BurstTable( bursts ) : null, // 不等距爆点表 [[t, count], …]：fire(entry) 时从 0 开始按表放
 			onDeath: onDeath ? eventSpec( onDeath, 'onDeath' ) : null,
 			onFloor: onFloor ? eventSpec( onFloor, 'onFloor' ) : null,
@@ -475,7 +496,11 @@ export class VFXInstance {
 
 	}
 
-	/** 登记一个网格（核心、光晕、地面环……）；weight 是写进 emissive MRT 的倍率（0 = 不进 bloom）。 */
+	/**
+	 * 登记一个网格（核心、光晕、地面环……）；weight 是写进 emissive MRT 的倍率（0 = 不进 bloom）。
+	 * 也收 InstancedMesh（一次绘制画很多份，例如一串光团、一把碎块）：mesh.count = 0 时不算 draw call、不进 overdraw 诊断；
+	 * 新建实例化网格用 addInstanced。
+	 */
 	addMesh( mesh, weight = 1 ) {
 
 		markVfxMaterial( mesh.material, weight );
@@ -488,10 +513,27 @@ export class VFXInstance {
 
 	}
 
-	/** 按距离发射的系统断开拖尾（瞬移、换目标时调用）：下一步从发射器当前位置重新起算，不补中间这段。 */
+	/**
+	 * 新建并登记一个实例化网格（ENG-2b 第 6 条）：maxCount 份共用 geometry 与 material，一次绘制。
+	 * 出场时 count = 0（一份都不画）；配方每步写 mesh.count（<= maxCount）、mesh.setMatrixAt(i, m)（可选 setColorAt），
+	 * 再把 mesh.instanceMatrix.needsUpdate（与 instanceColor.needsUpdate）置 true。矩阵是实例组里的局部坐标，尺寸由配方乘 this.scale。
+	 */
+	addInstanced( geometry, material, maxCount, weight = 1 ) {
+
+		if ( ! ( maxCount >= 1 ) ) throw new Error( 'addInstanced：maxCount 要 >= 1' );
+		const mesh = new InstancedMesh( geometry, material, maxCount | 0 );
+		mesh.instanceMatrix.setUsage( DynamicDrawUsage );
+		mesh.count = 0;
+		mesh.userData.vfxMaxCount = maxCount | 0;
+		return this.addMesh( mesh, weight );
+
+	}
+
+	/** 按距离发射的系统断开拖尾（瞬移、换目标时调用）：下一步从发射器当前位置重新起算，不补中间这段（路程余数清零）。 */
 	breakTrail( entry ) {
 
 		entry.lastPos = null;
+		entry.carry = 0;
 
 	}
 
@@ -625,6 +667,7 @@ export class VFXInstance {
 			e.phase = 0;
 			e.pendingRestart = false;
 			e.lastPos = null;
+			e.carry = 0;
 			e.events.floor = e.events.death = 0;
 			e.eventQueue.length = 0;
 			e.curveT = 0;
@@ -728,6 +771,7 @@ export class VFXInstance {
 			if ( e.table ) e.table.stop();
 			e.sweep = null;
 			e.lastPos = null;
+			e.carry = 0;
 
 		}
 
@@ -752,6 +796,7 @@ export class VFXInstance {
 
 			m.geometry.dispose();
 			m.material.dispose();
+			if ( m.isInstancedMesh ) m.dispose(); // 实例矩阵 / 颜色缓冲
 
 		}
 
@@ -815,8 +860,10 @@ export class VFXDirector {
 		this._dimMs = 0;
 		this._dimSrc = null;
 		this._dimSrcLast = null;
-		this._dimRead = this._dimRamp.issueReader( () => this._onPipeDimRead() ); // 管线只认 DimRamp 发的读值函数
-		this._dimFrameKey = null;
+		this._dimRead = this._dimRamp.issueReader( DIM_KEY, () => this._onPipeDimRead() ); // 管线只认 Director 签发的读值函数
+		this._frameGate = new FrameGate(); // 每个呈现帧只推进一次压暗（帧键：宿主帧号 > document.timeline；opts.clock 时按时钟读数）
+		this._hostFrameKey = null;
+		this._ambient = new AmbientEstimate(); // 场景环境光估计（ambientLight），按场景缓存
 		this._disposed = false;
 		this._userMainTarget = null;
 		this._pipeMainTarget = null;
@@ -895,6 +942,7 @@ export class VFXDirector {
 		this._viewFrame = - 1;
 		this._camPos = new Vector3();
 		this._dpNow = new Vector3();
+		this._dpFracs = [];
 		this._dpP = new Vector3();
 		this._dpMat = new Matrix4();
 		this._viewChanged = false;
@@ -1346,15 +1394,31 @@ export class VFXDirector {
 		const spec = e.onFloor, ps = e.ps;
 		const floorY = ( spec.floorY ?? ( inst.params && inst.params.floorY ) ?? 0 );
 		if ( ! ps.worldSpace ) ps.emitter.updateMatrixWorld( true );
+		const bounce = spec.bounce > 0;
 		for ( let i = 0; i < ps.particleNum; i ++ ) {
 
 			const pt = ps.particles[ i ];
-			if ( pt.vfxLanded || pt.died ) continue;
+			if ( pt.died || ( pt.vfxLanded && ! bounce ) ) continue;
 			const q = this._worldPos( ps, pt.position );
 			if ( q.y > floorY ) continue;
-			pt.vfxLanded = true;
-			if ( spec.kill ) pt.age = pt.life;
-			this._queueEvent( e, 'floor', q.x, floorY, q.z );
+			if ( ! pt.vfxLanded ) {
+
+				pt.vfxLanded = true;
+				if ( spec.kill ) pt.age = pt.life;
+				this._queueEvent( e, 'floor', q.x, floorY, q.z );
+
+			}
+
+			if ( bounce ) {
+
+				// 反弹（只有世界空间系统）：放回地面，竖直速度反向乘反弹系数，水平速度乘 friction；之后每次碰地照样弹，越弹越低直到停住
+				pt.position.y = floorY;
+				const v = pt.velocity;
+				if ( v.y < 0 ) v.y = - v.y * spec.bounce;
+				v.x *= spec.friction;
+				v.z *= spec.friction;
+
+			}
 
 		}
 
@@ -1387,7 +1451,15 @@ export class VFXDirector {
 
 			const spec = q[ i + 3 ] ? e.onFloor : e.onDeath;
 			p.set( q[ i ], q[ i + 1 ], q[ i + 2 ] );
-			if ( spec.puff ) this._spawnAt( spec.puff, Math.max( 1, Math.round( spec.puffCount * spec.puff.emitScale ) ), p );
+			if ( spec.puff ) {
+
+				const pe = spec.puff, before = pe.ps.particleNum;
+				this._spawnAt( pe, Math.max( 1, Math.round( spec.puffCount * pe.emitScale ) ), p );
+				// 扑尘速度跟着 puff 发射器相对实例尺度的缩放（quarks 用法线矩阵抵消了发射器缩放对速度的作用，起始速度只按实例尺度乘过）
+				const k = spec.scaleSpeed ? pe.ps.emitter.scale.x / Math.max( 1e-6, inst.scale ) : 1;
+				if ( k !== 1 ) for ( let j = before; j < pe.ps.particleNum; j ++ ) pe.ps.particles[ j ].velocity.multiplyScalar( k );
+
+			}
 			if ( spec.child ) inst.child( spec.child, { position: p.clone(), floorY: inst.params && inst.params.floorY, scale: inst.spawnScale } );
 
 		}
@@ -1413,14 +1485,31 @@ export class VFXDirector {
 
 		const spacing = e.spacing * inst.scale / Math.max( 1e-3, e.emitScale );
 		const d = now.distanceTo( e.lastPos );
-		const n = e.emitScale > 0 && dt > 0 ? distanceSpawnCount( d, spacing ) : 0;
-		if ( n > 0 ) {
+		const fracs = this._dpFracs;
+		fracs.length = 0;
+		if ( e.emitScale > 0 && dt > 0 ) {
+
+			if ( e.spacingMode === 'perStep' ) {
+
+				const n = distanceSpawnCount( d, spacing );
+				for ( let k = 1; k <= n; k ++ ) fracs.push( k / n );
+
+			} else {
+
+				const plan = distanceSpawnPlan( e.carry, d, spacing );
+				for ( const f of plan.fracs ) fracs.push( f );
+				e.carry = plan.carry;
+
+			}
+
+		}
+
+		if ( fracs.length ) {
 
 			const m = this._dpMat.copy( ps.emitter.matrixWorld );
 			ps.normalMatrix.getNormalMatrix( ps.emitter.matrixWorld );
-			for ( let k = 1; k <= n; k ++ ) {
+			for ( const f of fracs ) {
 
-				const f = k / n;
 				const age = ( 1 - f ) * dt;
 				this._dpP.lerpVectors( e.lastPos, now, f );
 				m.setPosition( this._dpP );
@@ -1433,6 +1522,8 @@ export class VFXDirector {
 
 				}
 
+				bornBehaviors( ps, pt );
+
 			}
 
 		}
@@ -1441,9 +1532,13 @@ export class VFXDirector {
 
 	}
 
-	/** 渲染前每帧调用（暂停时也调）：同步 quarks 批材质（共用深度、MRT、软粒子开关）；深度载体贴到相机前。 */
-	beforeRender() {
+	/**
+	 * 渲染前每帧调用（暂停时也调）：同步 quarks 批材质（共用深度、MRT、软粒子开关）；深度载体贴到相机前。
+	 * frameKey：宿主的呈现帧号（同 setFrameKey；不传就沿用上次传的 / 自动）。
+	 */
+	beforeRender( { frameKey } = {} ) {
 
+		if ( frameKey !== undefined ) this.setFrameKey( frameKey );
 		this._syncBatches();
 		// 扰动网格：只在管线有 distortion 通道、档位不是 low 时画；倍率按减动设置
 		const allowDist = this._distortion && this.tier !== 'low';
@@ -1651,17 +1746,19 @@ export class VFXDirector {
 	}
 
 	/**
-	 * 实时模式下推进压暗：墙钟（单次最多按 DIM_FRAME_DT_MAX_S 算），传了 opts.clock 时按它。每个呈现帧只推进一次：
-	 * 墙钟按呈现帧去重（同一帧里再调不再推进），opts.clock 按时钟读数去重。
+	 * 实时模式下推进压暗：墙钟（单次最多按 DIM_FRAME_DT_MAX_S 算），传了 opts.clock 时按它。每个呈现帧只推进一次（FrameGate）：
+	 *   帧键优先用宿主传的帧号（setFrameKey / beforeRender({ frameKey })）；没传时用 document.timeline.currentTime
+	 *   （时间线停住超过 DIM_STALE_FRAME_MS 算新帧）；两样都没有（离屏 Worker）时不去重，每次读值按墙钟差推进。opts.clock 按时钟读数去重。
 	 */
 	_advanceRealtimeDim() {
 
 		const clock = this.o.clock;
 		const src = clock ? 'clock' : 'wall';
 		const now = clock ? clock() : defaultClock();
-		const key = clock ? now : presentFrameKey();
-		if ( key !== null && key === this._dimFrameKey && src === this._dimSrc ) return;
-		this._dimFrameKey = key;
+		if ( src !== this._dimSrc ) this._frameGate.reset();
+		const host = this._hostFrameKey;
+		const key = clock ? now : host !== null ? host : presentFrameKey();
+		if ( ! this._frameGate.enter( key, clock ? 'clock' : host !== null ? 'host' : 'timeline', now ) ) return;
 		this._feedDimClock( src, now );
 		this._stepDimRamp( clock ? Infinity : DIM_FRAME_DT_MAX_S );
 
@@ -1682,6 +1779,38 @@ export class VFXDirector {
 	_onPipeDimRead() {
 
 		if ( this._disposed ) this._advanceRealtimeDim();
+
+	}
+
+	/**
+	 * 宿主传当前呈现帧的帧号（ENG-2b 第 3 条）：任何每帧不同、同一帧内不变的值（自己的帧计数、rAF 的时间戳……）。
+	 * 之后压暗的「每个呈现帧只推进一次」按它去重：同一帧里 beforeRender 和各条管线读值都读到同一个值（Director 释放后管线读值也一样）。
+	 * 后台标签页（时间线停住）、离屏 Worker（没有 document.timeline）里要稳定去重就传它。null = 回到自动（document.timeline，
+	 * 停住超过 100 ms 视为新帧；没有时间线时不去重）。传过之后每帧都要传新值：同值视为同一帧，压暗不再推进。释放后仍可调用。
+	 */
+	setFrameKey( key ) {
+
+		this._hostFrameKey = key ?? null;
+		return this;
+
+	}
+
+	/**
+	 * 场景的环境受光估计 { lum, cool }（ENG-2b 第 9 条：原来 C01 配方自己扫场景、自己缓存）：环境光 + 半球光 + 平行光 × sun，
+	 * lum 已除 π（一盏灯都没有时 null，调用方回退），cool 0 暖 → 1 冷。按场景缓存：灯的颜色 / 强度改了、灯被删 / 藏、场景根上加了灯、
+	 * reset()、invalidateAmbient() 时立刻重算；其余情况最多 AMBIENT_TTL_STEPS 步（0.25 s）兜底重扫一次。返回缓存对象本身，只读。
+	 */
+	ambientLight( sun = 0.5 ) {
+
+		return this._ambient.get( this.scene, sun, this.steps );
+
+	}
+
+	/** 场景的灯改在了深层子节点上（场景根收不到事件）时，宿主可以调它让下一次 ambientLight 重算。 */
+	invalidateAmbient() {
+
+		this._ambient.invalidate();
+		return this;
 
 	}
 
@@ -1819,6 +1948,7 @@ export class VFXDirector {
 		this._peakParticles = 0;
 		this._fpLog.reset();
 		this._fpLive = mergeFootprints( [] );
+		this._ambient.invalidate(); // 换灯后 reset、同一步命中也不复用旧的环境光（ART-D1 第 8 版审查 P2）
 		this.flashLimiter.reset();
 		this.pulseGuard.reset();
 		this.dimGuard.reset(); // 只清目标；显示值按限速回到 0（reset 不能一帧回亮）。离屏取证要立即归零用 resetDim({ immediate: true })
@@ -1909,12 +2039,12 @@ export class VFXDirector {
 
 	}
 
-	/** 实例的足迹描述（drawCallFootprint 的输入）：网格（含扰动网格）自己可见、几何体画不画；系统所在批、发射器可见、在场粒子。 */
+	/** 实例的足迹描述（drawCallFootprint 的输入）：网格（含扰动网格）自己和上级一路可见到实例组（与 renderUnits 同一判据）、几何体画不画；系统所在批、发射器可见、在场粒子。 */
 	_fpDesc( inst ) {
 
 		const meshes = [];
-		for ( const m of inst.meshes ) meshes.push( { visible: m.visible, drawn: drawnOf( m ) } );
-		for ( const m of inst.distortions ) meshes.push( { visible: m.visible, drawn: drawnOf( m ) } );
+		for ( const m of inst.meshes ) meshes.push( { visible: visibleUpTo( m, inst.group ), drawn: drawnOf( m ) } );
+		for ( const m of inst.distortions ) meshes.push( { visible: visibleUpTo( m, inst.group ), drawn: drawnOf( m ) } );
 		const systems = [];
 		for ( const e of inst.systems ) systems.push( { batch: this.batch.systemToBatchIndex.get( e.ps ), visible: e.ps.emitter.visible, particles: e.ps.particleNum } );
 		return { active: !! inst.slot && inst.group.visible, meshes, systems };
@@ -1924,7 +2054,6 @@ export class VFXDirector {
 	/** 每个固定步末尾：按预设、按特效组（trackFootprint）、按全部特效记 draw call 峰值（这一步真会画的网格 + 有在场粒子的批）。 */
 	_noteFootprints() {
 
-		const per = new Map();
 		const all = [];
 		for ( const s of this.kernel.active() ) {
 
@@ -1932,9 +2061,7 @@ export class VFXDirector {
 			if ( ! inst ) continue;
 			const f = drawCallFootprint( this._fpDesc( inst ) );
 			all.push( [ inst.def.id, f ] );
-			const prev = per.get( inst.def.id );
-			if ( ! prev || f.drawCalls > prev.drawCalls ) per.set( inst.def.id, f ); // 单个预设取它最大的那个实例
-			this._fpLog.frame( inst.def.id, f, this.tier, this.time );
+			this._fpLog.frame( inst.def.id, f, this.tier, this.time ); // 同一预设几个实例同时在场：EffectLog 记的是其中最大的那个
 
 		}
 
@@ -2173,31 +2300,36 @@ export class VFXDirector {
 		c.material.dispose();
 		c.removeFromParent();
 		this._depthTex.dispose();
+		this._ambient.dispose();
 		this.root.removeFromParent();
 
 	}
 
 }
 
-/** 网格的几何体这一帧画不画（drawRange.count 为 0 时一个图元都不画）。 */
+/** 网格这一帧画不画：几何体 drawRange.count 为 0、实例化网格 count 为 0 时一个图元都不画。 */
 function drawnOf( m ) {
 
+	if ( m.isInstancedMesh && m.count === 0 ) return false;
 	const g = m.geometry;
 	return ! ( g && g.drawRange && g.drawRange.count === 0 );
 
 }
 
-/** 从 obj 往上到 top（含）每一级都可见。 */
-function visibleUpTo( obj, top ) {
+/**
+ * 补发的粒子（按距离发射，在 ps.update 之后放进去）出生那一帧：
+ *   1. 补跑一次行为 —— 按 0 岁算（和 quarks 在 update 里自己发出的粒子一样，出生那一帧的尺寸 / shade 寿命 / 速度倍率都是 0 岁的值），
+ *      delta = 0（力、阻尼、湍流、自转不走）。原来没跑，状态停在 startColor / startSize（p2-notes §8.9 第 14 条）；
+ *   2. 那一帧不画（颜色写 0）：补跑后颜色是颜色曲线 0 岁的值，曲线起点 alpha 0，但预乘材质 alpha 为 0 时 rgb 照样是加法的光，
+ *      照样是一串碎屑。下一步 ps.update 起颜色曲线接管。原来 C12 烟丝在着色里用 wispBornNode 挡，现在引擎统一做。
+ */
+function bornBehaviors( ps, pt ) {
 
-	for ( let o = obj; o; o = o.parent ) {
-
-		if ( ! o.visible ) return false;
-		if ( o === top ) return true;
-
-	}
-
-	return true;
+	const age = pt.age;
+	pt.age = 0;
+	for ( let j = 0; j < ps.behaviors.length; j ++ ) ps.behaviors[ j ].update( pt, 0 );
+	pt.age = age;
+	pt.color.set( 0, 0, 0, 0 );
 
 }
 

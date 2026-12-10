@@ -121,15 +121,14 @@ function fromBase64( b64 ) {
 
 }
 
-// 扰动通道（distortion.js）只给能力验证示范开：正式示范的管线不变（D1 确定性哈希不受影响）
-let wantDistortion = false;
-
 function pipelineOptions( tier, meterOn ) {
 
-	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT）与扰动，改物体级发光
+	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT）与扰动，改物体级发光。
+	// 扰动通道（distortion.js）high / med 档开：D1 冲击的扭曲波（C01 wave，0–0.4 s）要它才画（ENG-2b 第 10 条；原来只给能力验证示范开，
+	// D1 页面和接触表都看不到冲击波。打开后 D1 金标随之更新，见 tests/browser/lab_check.py GOLDEN_HASH 旁的说明）
 	if ( tier === 'low' ) return { bloom: false, vfxMask: meterOn };
 	// bloom 强度 / 半径 / 阈值 / 预夹用 post.js 的 BLOOM_DEFAULTS（0.35 / 0.25 / 0.8 / 9，P2C-ENG-1 E4；原来写死 0.6 / 0.3 / 0.7）
-	return { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: wantDistortion };
+	return { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: true };
 
 }
 
@@ -138,7 +137,6 @@ async function main() {
 	const status = $( 'status' );
 	// ?demo=caps：引擎能力验证示范（P2C-ENG-1；不在正式清单里，按需加载）
 	const capsDemo = qs.get( 'demo' ) === 'caps' ? ( await import( './demos/caps.js' ) ).CAPS : null;
-	wantDistortion = !! capsDemo;
 	const demoDef = capsDemo || DEMOS.find( ( d ) => d.id === P.fx );
 	let demoUsed = demoDef && ! demoDef.disabled ? demoDef : DEMOS[ 0 ];
 	if ( demoDef && demoDef.disabled ) notes.push( `${demoDef.id}「${demoDef.name}」P2c 实现，先显示 D1` );

@@ -464,7 +464,7 @@ function median( arr, m ) {
  * overdraw 诊断模式的常量（设计书 §3.4「overdraw（诊断模式）」行、§5.1 预算表 overdraw 行）：
  *   scale       离屏目标相对画布的边长比例：宽高各 1/2 = 像素数 1/4（「1/4 分辨率」按像素数算，自定）
  *   percentile  预算口径：特效覆盖区域内逐像素层数的 p95（最近秩），不取单像素最大值
- *   visible_min surviving 计数的可见判据：max(a, r, g, b) > 0.02，与 post.js vfxMrtNode 的 vfxMask 同口径
+ *   visible_min surviving 计数的可见阈值 0.02（与 post.js vfxMrtNode 的 vfxMask 同一个数）；比的是什么量按材质的混合方式定（survivingRule）
  *   max_layers  每层写 1/255，8 位通道最多数到 255 层
  */
 export const OVERDRAW_CONSTANTS = Object.freeze( {
@@ -474,6 +474,51 @@ export const OVERDRAW_CONSTANTS = Object.freeze( {
 	max_layers: 255,
 	sample_hz: 15
 } );
+
+/**
+ * surviving 计数「看得见」的判据，按材质的混合方式分（ENG-2b 第 12 条；原来一律 max(a, r, g, b) > 0.02，
+ * 加法混合 SrcAlpha + One 的片元 alpha = 0 时对画面没有贡献，也被算成看得见）。值 = 和 visible_min 比的量：
+ *   alpha          普通混合（SrcAlpha, OneMinusSrcAlpha）：画面 = 背景 × (1 − a) + 色 × a，a 定了它挡多少、亮多少
+ *   rgbTimesAlpha  加法混合（SrcAlpha, One）：只加 rgb × a
+ *   rgb            纯加法（One, One）：只加 rgb，alpha 不参与
+ *   premultiplied  预乘（One, OneMinusSrcAlpha）：加 rgb、按 a 挡背景，两样有一样就看得见（alpha = 0、rgb > 0 是纯加法的光）
+ *   any            其余（不混合、减法、乘法、自定义因子……）：不猜，max(a, rgb)
+ */
+export const SURVIVING_RULES = Object.freeze( {
+	alpha: 'a',
+	rgbTimesAlpha: 'max(r, g, b) × a',
+	rgb: 'max(r, g, b)',
+	premultiplied: 'max(a, r, g, b)',
+	any: 'max(a, r, g, b)'
+} );
+
+// three 的常量（数值照 three.core.js；本文件不 import three，Node 里也能跑）
+const B_NORMAL = 1, B_ADDITIVE = 2, B_CUSTOM = 5;
+const F_ONE = 201, F_SRC_ALPHA = 204, F_ONE_MINUS_SRC_ALPHA = 205, EQ_ADD = 100;
+
+/** 材质 → SURVIVING_RULES 的键（看原混合状态；诊断模式改混合之前取）。 */
+export function survivingRule( m ) {
+
+	if ( ! m ) return 'any';
+	let src, dst, eq = EQ_ADD;
+	if ( m.blending === B_NORMAL ) [ src, dst ] = m.premultipliedAlpha ? [ F_ONE, F_ONE_MINUS_SRC_ALPHA ] : [ F_SRC_ALPHA, F_ONE_MINUS_SRC_ALPHA ];
+	else if ( m.blending === B_ADDITIVE ) [ src, dst ] = m.premultipliedAlpha ? [ F_ONE, F_ONE ] : [ F_SRC_ALPHA, F_ONE ];
+	else if ( m.blending === B_CUSTOM ) {
+
+		src = m.blendSrc;
+		dst = m.blendDst;
+		if ( m.blendEquation !== undefined ) eq = m.blendEquation;
+
+	} else return 'any'; // NoBlending、减法、乘法：不猜
+
+	if ( eq !== EQ_ADD ) return 'any';
+	if ( src === F_SRC_ALPHA && dst === F_ONE_MINUS_SRC_ALPHA ) return 'alpha';
+	if ( src === F_SRC_ALPHA && dst === F_ONE ) return 'rgbTimesAlpha';
+	if ( src === F_ONE && dst === F_ONE ) return 'rgb';
+	if ( src === F_ONE && dst === F_ONE_MINUS_SRC_ALPHA ) return 'premultiplied';
+	return 'any';
+
+}
 
 const odHist = new Uint32Array( 256 );
 

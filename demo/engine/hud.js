@@ -1,6 +1,7 @@
 // hud.js —— 实验室读数面板（DOM 叠层，不进画面读回）
 // 读不到的值一律显示「N/A（原因）」，不显示 0。高亮屏占比 > 8% 变黄、> 10% 变红；闪光 > 3 次/秒变红；全屏闪警报红色。
-// overdraw 两行（?meter=overdraw 或 __lab.overdraw.setLive(true) 时有数）：覆盖区 p95 > 3 层（移动上限）变黄、> 5 层（PC 上限）变红。
+// overdraw 两行（?meter=overdraw 或 __lab.overdraw.setLive(true) 时有数）：覆盖区 p95 > 3 层（移动上限）变黄、> 5 层（PC 上限）变红；
+// 读数封顶 255 层标「饱和」、变红。
 import { LAB_CONSTANTS, PROBE_CONSTANTS } from '../../code/threejs/meters.js';
 
 const ROWS = [
@@ -104,34 +105,32 @@ export class Hud {
 		const keys = { rasterized: 'odRasterized', surviving: 'odSurviving' };
 		for ( const [ mode, key ] of Object.entries( keys ) ) {
 
-			if ( ! o || ! o.live && o.available !== false ) {
-
-				this.set( key, '—（?meter=overdraw 打开）', 'na' );
-				continue;
-
-			}
-
-			if ( o.available === false ) {
-
-				this.set( key, `N/A（${o.reason || '后端不支持'}）`, 'na' );
-				continue;
-
-			}
-
-			const r = o.readings && o.readings.total ? o.readings.total[ mode ] : null;
-			if ( ! r ) {
-
-				this.set( key, 'N/A（等待首个样本）', 'na' );
-				continue;
-
-			}
-
-			const pk = o.peaks[ mode ];
-			const lvl = Math.max( r.p95, pk.p95 ) > 5 ? 'bad' : Math.max( r.p95, pk.p95 ) > 3 ? 'warn' : 'ok';
-			this.set( key, `p95 ${r.p95} 层 · 平均 ${r.fragmentsPerCovered.toFixed( 2 )} · 最大 ${r.max} · 覆盖 ${r.coveredPct.toFixed( 2 )}%（峰值 p95 ${pk.p95}）`, lvl );
+			const l = overdrawHudLine( o, mode );
+			this.set( key, l.text, l.level );
 
 		}
 
 	}
+
+}
+
+/**
+ * overdraw 一行的文字和颜色级别（ok / warn / bad / na）。o = __lab.overdraw.state()（live / available / reason / readings / peaks）。
+ * 读数封顶（有像素 >= 255 层：8 位通道数不上去，真实层数更多、p95 可能偏低）时标「饱和」并按超标显示（ENG-2b 第 11 条）：
+ * 这一帧封顶看 readings.total[mode].saturated，之前封顶过看 peaks[mode].saturated / saturatedSeen。
+ */
+export function overdrawHudLine( o, mode ) {
+
+	if ( ! o || ! o.live && o.available !== false ) return { text: '—（?meter=overdraw 打开）', level: 'na' };
+	if ( o.available === false ) return { text: `N/A（${o.reason || '后端不支持'}）`, level: 'na' };
+	const r = o.readings && o.readings.total ? o.readings.total[ mode ] : null;
+	if ( ! r ) return { text: 'N/A（等待首个样本）', level: 'na' };
+	const pk = ( o.peaks && o.peaks[ mode ] ) || { p95: 0 };
+	const top = Math.max( r.p95, pk.p95 );
+	const sat = !! ( r.saturated || pk.saturated || pk.saturatedSeen );
+	const level = sat || top > 5 ? 'bad' : top > 3 ? 'warn' : 'ok';
+	const text = `p95 ${r.p95} 层 · 平均 ${r.fragmentsPerCovered.toFixed( 2 )} · 最大 ${r.max} · 覆盖 ${r.coveredPct.toFixed( 2 )}%（峰值 p95 ${pk.p95}）`
+		+ ( sat ? ' · 饱和：有像素 ≥ 255 层（8 位封顶，实际更多）' : '' );
+	return { text, level };
 
 }
