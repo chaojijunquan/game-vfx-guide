@@ -471,6 +471,33 @@
 				"med": "slash_glow_128.png",
 				"low": null
 			}
+		},
+		"dissolve_noise": {
+			"kind": "data",
+			"color": "data",
+			"wrap": "repeat",
+			"channels": "R 溶解前沿（域扭曲分形噪声）· G 裂纹（Worley F2 − F1，胞边 0）· B 细颗粒 · A 255",
+			"files": {
+				"high": "dissolve_noise_256.png",
+				"med": "dissolve_noise_256.png",
+				"low": "dissolve_noise_128.png"
+			}
+		},
+		"ash_flakes": {
+			"kind": "data",
+			"color": "data",
+			"wrap": "clamp",
+			"grid": [
+				4,
+				4
+			],
+			"frames": 16,
+			"channels": "每格一片不规则灰烬碎片：R 烧边（离边缘越近越亮）· G 颗粒明暗 · B 折痕受光 · A 覆盖度",
+			"files": {
+				"high": "ash_flakes_4x4_256.png",
+				"med": "ash_flakes_4x4_256.png",
+				"low": "ash_flakes_4x4_128.png"
+			}
 		}
 	}
 }

@@ -22,6 +22,9 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   11 d2       D2「三连刀光」：两种后端加载；三档红线（高亮、闪光、全屏警报）；hit 事件 role = first / link / final、色差脉冲峰值、
               刀光带列数与相邻段夹角、low 档只画刀身一条带也不发色差、减动模式不发色差、hitfeel=off 时顿帧 0 步；
               同一页 seek 两遍与重新加载的读回哈希一致，WebGPU 下对照全段金标（5 个时刻）；两种后端对照
+  12 d3      D3「溶解消失」：两种后端加载（页面默认机位 mid、报告为默认）；三档红线（高亮 <= 3%、闪光、全屏警报）；
+              溶解节奏（0.35 s 出场、1.6 s 后角色藏起、整段在 N9 的 1.6–3.6 s 里）、阈值走到终点、藏起后不再发射、三个粒子系统、
+              low 档不出魂烟也没有 bloom、层清单、暗角 0.4；确定性与全段金标（5 个时刻）；两种后端对照
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
 比对一律用页面里的读回数据（__lab.capture / __lab.compare），不靠截图。
@@ -34,6 +37,7 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   python tests/browser/lab_check.py --only-sheet          # 只导出 D1 接触表（美术迭代用）
   python tests/browser/lab_check.py --budget-out <文件>   # 另把 high 档实测预算 JSON 写出来（附 med / low 档读数、overdraw 层数实测）
   python tests/browser/lab_check.py --only-d2 --d2-budget-out <文件>   # 只跑 D2 那一项并导出 D2 预算 JSON（demo/engine/demos/d2.budget.json）
+  python tests/browser/lab_check.py --only-d3 --d3-budget-out <文件>   # 只跑 D3 那一项并导出 D3 预算 JSON（demo/engine/demos/d3.budget.json）
   python tests/browser/lab_check.py --budget-out <文件> --budget-tier-dir <目录>  # 另把三档各一份预算 JSON 写进目录（d1.budget.<档>.json）
 
 另外导出 D1 接触表 d1-contact-sheet.png（生命周期内按模拟时间均匀取 12 帧，3 列 × 4 行，宽 1278），存截图目录。
@@ -741,6 +745,206 @@ def run_d2(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         out["d2_budget_out"] = args.d2_budget_out
 
 
+# ---------------------------------------------------------------------------
+# D3「溶解消失」（ART-D3）：M01 溶解（角色材质 maskNode + 边缘发光壳 + 余烬 / 灰烬 / 魂烟 + 前沿光源）+ P12 常驻暗角
+# ---------------------------------------------------------------------------
+D3_QS = "fx=D3&seed=7&paused=1&hud=0"
+D3_CYCLE_SIM_S = 4.6  # 一轮（4.2 s）多一点：角色站 0.35 s → 溶解 1.6 s → 粒子散完约 1.35 s
+D3_BRIGHT_LIMIT_PCT = 3.0  # 设计书 §3.2 D3 行：期望读数 高亮峰值 <= 3%
+D3_N9_WINDOW_S = (1.6, 3.6)  # vfx-matrix §1.3 N9：1.6–3.6 s
+D3_VIGNETTE = 0.4  # 设计书 §3.2 D3 行：常驻暗角 0.4
+D3_MOBILE_NOTE = "手机用 low 档（没有 bloom、边缘发光壳不进 bloom、不出魂烟、余烬与灰烬约三成、撒点 800、贴图取 128 小图；暗角照开）。"
+# 全段金标（WebGPU，?fx=D3&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：前沿刚烧进兜帽 / 肩膀 / 躯干中段 / 腿 / 只剩飘散的灰。
+# 画面有意改动时重录并在这里写明原因。
+D3_GOLDEN_TIMES = (0.5, 0.95, 1.25, 1.6, 2.2)
+D3_GOLDEN: dict[str, tuple[str, float]] = {
+    # 2026-12-10 ART-D3 首次录制（Chrome 稳定版 headless，WebGPU）
+    "0.5": ("ae530ba2", 0.0),
+    "0.95": ("36f6dbf3", 0.0868),
+    "1.25": ("e199550a", 0.1736),
+    "1.6": ("207170fe", 0.0922),
+    "2.2": ("09e40f12", 0.0),
+}
+D3_PARITY_TIMES = (0.95, 1.25)
+# 截取存在 localStorage（同源每个约 200 K 字符，配额约 5 M 字符）。整套跑下来 D1、D2 留下的截取已经占了大半，
+# D3 再存十张会超配额（存不进去时 capture 照样返回哈希，只是 compare 找不到）。D3 用完自己的就删，不占后面第 10 项的位置。
+JS_DROP_CAPS = """(prefix) => {
+  const ks = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('vfxlab:cap:' + prefix)) ks.push(k); }
+  for (const k of ks) localStorage.removeItem(k);
+  return ks.length;
+}"""
+
+JS_D3_SEEK_CAPTURE = """async (ts) => {
+  const out = [];
+  for (const t of ts) {
+    __lab.seek(t);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const c = await __lab.capture('d3-' + t);
+    out.push({ t, hash: c.hash, brightPct: c.brightPct, backend: c.backend, tier: c.tier, time: c.time });
+  }
+  return out;
+}"""
+
+# 结构与节奏：从 0 逐步走完一轮（once），记溶解实例出场 / 角色藏起 / 全部回收的步号、三个粒子系统的峰值、阈值走完没有、层清单、管线的暗角
+JS_D3_RUN = """async (o) => {
+  const d = __lab.director;
+  __lab.seek(0);
+  const subj = d.scene.getObjectByName('revenant');
+  const D = subj.material.userData.dissolve;
+  const vis0 = subj.visible, thr0 = D.thr.value;
+  let first = -1, gone = -1, end = -1, shellSteps = 0, ember = 0, ash = 0, wisp = 0, light = 0, dc = 0, emitAfterGone = 0;
+  for (let s = 1; s <= o.steps; s++) {
+    await __vfx.step(1);
+    dc = Math.max(dc, d.footprintLive().drawCalls);
+    const inst = d._all.find((i) => i.def.id === 'dissolve' && i.slot && i.slot.active);
+    if (inst) {
+      if (first < 0) first = s;
+      if (inst.shell.visible) shellSteps++;
+      ember = Math.max(ember, inst.embers.ps.particleNum);
+      ash = Math.max(ash, inst.ash.ps.particleNum);
+      wisp = Math.max(wisp, inst.wisp.ps.particleNum);
+      if (inst.light && inst.light.active) light = Math.max(light, inst.light.light.intensity);
+      if (gone > 0) emitAfterGone = Math.max(emitAfterGone, inst.embers.phase + inst.ash.phase + inst.wisp.phase);
+    }
+    if (first > 0 && gone < 0 && !subj.visible) gone = s;
+    if (first > 0 && end < 0 && d.kernel.activeCount === 0) { end = s; break; }
+  }
+  const m = d.layerManifest('dissolve');
+  const core = await import('/code/threejs/recipes/dissolve-core.js');
+  const inst = d._all.find((i) => i.def.id === 'dissolve');
+  const range = inst && inst.range ? inst.range : null;
+  return { first, gone, end, shellSteps, ember, ash, wisp, light: +light.toFixed(3), drawCalls: dc, emitAfterGone,
+    vis0, thr0, thrEnd: +D.thr.value.toFixed(4), rangeEnd: range ? +range[1].toFixed(4) : null, visEnd: subj.visible,
+    casts: __vfx.casts(), lint: m ? m.lint.map((x) => x.code) : null, layerRoles: m ? [...new Set(m.layers.map((l) => l.role))] : [],
+    vignette: __lab.pipeOptions().vignette, bloom: !!__lab.pipeOptions().bloom, tier: d.tier, backend: __lab.backend,
+    duration: core.DISSOLVE.duration, edge: core.DISSOLVE.edge, active: d.kernel.activeCount };
+}"""
+
+
+def run_d3(lab: "Lab", page, have: list[str], primary: str | None, fq, method: str, results: list[dict], guarded, args, out: dict) -> None:
+    """D3 的浏览器检查：加载、三档红线（高亮 <= 3%）、溶解节奏与结构、确定性与全段金标、两种后端对照；--d3-budget-out 时另导出预算 JSON。"""
+    if not primary:
+        results.append(check("12-d3", None, method, reason="没有可用后端"))
+        return
+    for be in have:
+        def load(be=be):
+            info_ = lab.open(f"fx=D3&tier=high&meter=full&seed=1{fq(be)}")
+            page.wait_for_timeout(1200)
+            actual = page.evaluate("() => __vfx.actual()")
+            ok = actual["demo"] == "D3" and actual["cam"] is None and info_["backend"] == ("WebGPU" if be == "webgpu" else "WebGL2") and not lab.console
+            results.append(check(f"12-d3-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], cam=actual["cam"], console=list(lab.console)))
+        guarded(f"12-d3-load-{be}", load)
+
+    budgets, overdraw = {}, {}
+    for tier in ("high", "med", "low"):
+        def tiers(tier=tier):
+            lab.open(f"fx=D3&tier={tier}&meter=full&seed=1{fq(primary)}")
+            r = page.evaluate(JS_WAIT_SIM, D3_CYCLE_SIM_S)
+            ok = (r["peakBrightPct"] <= D3_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= RED["flashes_per_s"]
+                  and r["alarms"] == 0 and r["meterSamples"] > 0 and r["peakParticles"] > 0 and not lab.console)
+            results.append(check(f"12-d3-tier-{tier}", ok, method, bright_limit_pct=D3_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
+            if args.d3_budget_out:
+                budgets[tier] = page.evaluate("() => __lab.budgetJson()")
+                lab.open(f"fx=D3&tier={tier}&seed=1&meter=overdraw&paused=1&once=1&evidence=1&hud=0{fq(primary)}")
+                g = page.evaluate(JS_OVERDRAW_GPU, {"every": 1, "maxStep": 900})
+                if g.get("available"):
+                    pk = overdraw_peaks(g["frames"])
+                    g["breakdown"] = page.evaluate(JS_OVERDRAW_BREAKDOWN, {k: v["step"] for k, v in pk.items() if k != "scene"})
+                overdraw[tier] = g
+        guarded(f"12-d3-tier-{tier}", tiers)
+
+    # 溶解节奏与结构：0.35 s 出场、1.6 s 后角色藏起、整段在 N9 的 1.6–3.6 s 里；三个粒子系统都出了（low 档不出魂烟）；
+    # 阈值走到终点（全部吃掉）、角色藏起后不再发射；层清单没有问题、role >= 5；暗角三档都开、low 档没有 bloom
+    runs: dict = {}
+    for tag in ("high", "low"):
+        def structure(tag=tag):
+            lab.open(f"fx=D3&tier={tag}&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off{fq(primary)}")
+            r = page.evaluate(JS_D3_RUN, {"steps": 400})
+            runs[tag] = r
+            start, dur = round(0.35 * 60), round(r["duration"] * 60)
+            span = (r["end"] - r["first"]) / 60 if r["first"] > 0 and r["end"] > 0 else None
+            ok = (r["vis0"] and r["thr0"] == -1 and abs(r["first"] - start) <= 1 and r["gone"] > 0 and abs(r["gone"] - r["first"] - dur) <= 2
+                  and span is not None and D3_N9_WINDOW_S[0] <= span <= D3_N9_WINDOW_S[1] and not r["visEnd"]
+                  and r["rangeEnd"] is not None and abs(r["thrEnd"] - r["rangeEnd"]) < 1e-3 and r["emitAfterGone"] == 0
+                  and r["ember"] > 0 and r["ash"] > 0 and r["shellSteps"] >= dur - 2 and r["light"] > 0 and r["casts"] == 1
+                  and r["lint"] == [] and len(r["layerRoles"]) >= 5 and r["vignette"] == D3_VIGNETTE and r["active"] == 0 and not lab.console)
+            ok = ok and ((r["wisp"] > 0 and r["bloom"]) if tag == "high" else (r["wisp"] == 0 and not r["bloom"]))
+            results.append(check(f"12-d3-run-{tag}", ok, method, span_s=span, console=list(lab.console), **r))
+        guarded(f"12-d3-run-{tag}", structure)
+
+    # 确定性 + 全段金标：同一页 seek 两遍、换一页再来一遍，哈希都相同；WebGPU 下对照金标
+    def det():
+        lab.open(D3_QS + fq(primary))
+        a = page.evaluate(JS_D3_SEEK_CAPTURE, list(D3_GOLDEN_TIMES))
+        b = page.evaluate(JS_D3_SEEK_CAPTURE, list(D3_GOLDEN_TIMES))
+        lab.open(D3_QS + fq(primary) + "&r=2")
+        c = page.evaluate(JS_D3_SEEK_CAPTURE, list(D3_GOLDEN_TIMES))
+        lab.open(D3_QS + f"&t={D3_GOLDEN_TIMES[2]}" + fq(primary))
+        d = lab.capture("d3-load")
+        ha, hb, hc = [x["hash"] for x in a], [x["hash"] for x in b], [x["hash"] for x in c]
+        ok = ha == hb == hc and d["hash"] == ha[2] and len(set(ha)) == len(ha) and not lab.console
+        results.append(check("12-d3-determinism", ok, method, backend=a[0]["backend"], seekA=ha, seekB=hb, reload=hc, loadAtT=d["hash"], console=list(lab.console)))
+        out["d3_frames"] = {str(x["t"]): [x["hash"], x["brightPct"]] for x in a}
+        if a[0]["backend"] == "WebGPU":
+            got = {str(x["t"]): (x["hash"], float(x["brightPct"])) for x in a}
+            good = bool(D3_GOLDEN) and all(k in got and got[k][0] == v[0] and abs(got[k][1] - v[1]) < 5e-5 for k, v in D3_GOLDEN.items()) and len(D3_GOLDEN) == len(D3_GOLDEN_TIMES)
+            results.append(check("12-d3-golden", good, method, backend="WebGPU", got={k: list(v) for k, v in got.items()}, golden={k: list(v) for k, v in D3_GOLDEN.items()}))
+        else:
+            results.append(check("12-d3-golden", None, method, backend=a[0]["backend"], reason="主后端不是 WebGPU，跳过 D3 全段金标对照"))
+    guarded("12-d3-determinism", det)
+
+    # 确定性那几张截取只用了哈希，先删掉腾出配额（见 JS_DROP_CAPS）
+    guarded("12-d3-drop-caps", lambda: page.evaluate(JS_DROP_CAPS, "d3-"))
+    if "webgpu" in have and "webgl" in have:
+        for t in D3_PARITY_TIMES:
+            def parity(t=t):
+                lab.open(D3_QS + f"&t={t}")
+                ga = lab.capture(f"d3-par-gpu-{t}")
+                lab.open(D3_QS + f"&t={t}&forceWebGL=1")
+                gb = lab.capture(f"d3-par-gl-{t}")
+                c = lab.compare(f"d3-par-gpu-{t}", f"d3-par-gl-{t}")
+                page.evaluate(JS_DROP_CAPS, f"d3-par-")
+                store = [x.get("storeError") for x in (ga, gb) if x.get("storeError")]
+                ok = "error" not in c and c["meanAbsDiff"] <= RED["parity_mad"] and c["brightPctDiff"] <= RED["parity_bright_pp"]
+                results.append(check(f"12-d3-parity-t{t}", ok, method, compare=c, **({"storeError": store} if store else {})))
+            guarded(f"12-d3-parity-t{t}", parity)
+    else:
+        results.append(check("12-d3-parity", None, method, reason="需要两种后端都可用"))
+
+    if args.d3_budget_out and len(budgets) == 3:
+        by = (f"python tests/browser/lab_check.py --d3-budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
+              f"?fx=D3&tier=high|med|low&meter=full&seed=1{fq(primary)}，每档一轮完整溶解（模拟 {D3_CYCLE_SIM_S} s）；"
+              f"overdraw：?meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量")
+        doc = d1_budget(budgets, overdraw, by, "high", D3_MOBILE_NOTE)
+        peaks = {t: overdraw_peaks(o["frames"]) for t, o in overdraw.items() if o and o.get("available") and o.get("frames")}
+        doc["_meta"]["d3"] = {
+            "bright_limit_pct": D3_BRIGHT_LIMIT_PCT,
+            "bright_note": "设计书 §3.2 D3 行的期望读数：高亮峰值 <= 3%（比通用红线 10% 严）；bright_coverage_pct 是整段（bright: 'all'）峰值",
+            "n9_window_s": list(D3_N9_WINDOW_S),
+            "timing": {k: {"start_step": v["first"], "subject_gone_step": v["gone"], "end_step": v["end"],
+                           "span_s": round((v["end"] - v["first"]) / 60, 3) if v["first"] > 0 and v["end"] > 0 else None} for k, v in runs.items()},
+            "timing_note": "溶解实例在本轮 0.35 s 出场，1.6 s 后主体溶解完（角色藏起），粒子散完 = 导演层活跃数归零；span_s 落在 N9 模板 1.6–3.6 s 里",
+            "particles_peak": {k: {"embers": v["ember"], "ash": v["ash"], "wisp": v["wisp"]} for k, v in runs.items()},
+            "vignette": D3_VIGNETTE,
+            "flash_note": "没有闪光（溶解是持续 1.6 s 的边缘亮线，不申请局部闪光；flashes = []）",
+            "post_passes": {t: (b["effects"][0].get("post_passes") if b.get("effects") else None) for t, b in budgets.items()},
+            "budget_note": ("post_passes 按「项」算：管线里打开的全屏 pass（pipe.passCount：扰动采样、选择性 bloom 各 1 项）+ 暗角 1 项"
+                            "（暗角并在合成那一步里、不另开全屏 pass，pipe.passCount 不算它，导出时补记，lab.js）；low 档没有 bloom 和扰动，只剩暗角。"
+                            "draw_calls 只数特效（发光壳 1 + 三个粒子批）；被溶解的角色是游戏自己的网格（材质里多了 maskNode 和烧焦着色），不算特效的 draw call"),
+        }
+        shape = {t: {"draw_calls": b["effects"][0].get("draw_calls"), "draw_calls_max": b["effects"][0].get("draw_calls_max"),
+                     "post_passes": b["effects"][0].get("post_passes"), "bright": b["effects"][0].get("bright_coverage_pct"),
+                     "overdraw": (peaks.get(t) or {}).get("D3-dissolve", {}).get("layers")} for t, b in budgets.items()}
+        shape_ok = (all(v["draw_calls"] is not None and v["draw_calls_max"] is not None and v["draw_calls"] <= v["draw_calls_max"] for v in shape.values())
+                    and shape["high"]["post_passes"] == 3 and shape["med"]["post_passes"] == 3 and shape["low"]["post_passes"] == 1
+                    and all(v["bright"] is not None and v["bright"] <= D3_BRIGHT_LIMIT_PCT for v in shape.values())
+                    and all(v["overdraw"] is not None and v["overdraw"] <= PC_OVERDRAW_LIMITS[t] for t, v in shape.items()))
+        results.append(check("12-d3-budget-shape", shape_ok, method, limits=PC_OVERDRAW_LIMITS, **shape))
+        Path(args.d3_budget_out).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        out["d3_budget_out"] = args.d3_budget_out
+
+
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
     for be in want:
         def caps(be=be):
@@ -817,6 +1021,11 @@ def run(args) -> dict:
 
         if args.only_d2:
             run_d2(lab, page, have, primary, fq, method, results, guarded, args, out)
+            ctx.close()
+            return out
+
+        if args.only_d3:
+            run_d3(lab, page, have, primary, fq, method, results, guarded, args, out)
             ctx.close()
             return out
 
@@ -1121,6 +1330,10 @@ def run(args) -> dict:
         if not args.skip_d2:
             run_d2(lab, page, have, primary, fq, method, results, guarded, args, out)
 
+        # 12 D3「溶解消失」
+        if not args.skip_d3:
+            run_d3(lab, page, have, primary, fq, method, results, guarded, args, out)
+
         # 10 overdraw 诊断模式（两种后端）
         od_by_be: dict = {}
         for be in have:
@@ -1197,6 +1410,9 @@ def main() -> int:
     ap.add_argument("--d2-budget-out", help="把 D2 high 档实测预算 JSON 写到这个路径（demo/engine/demos/d2.budget.json；附三档读数、overdraw 实测、单刀屏占比）")
     ap.add_argument("--skip-d2", action="store_true", help="跳过第 11 项 D2 检查")
     ap.add_argument("--only-d2", action="store_true", help="只跑第 1 项加载和第 11 项 D2 检查（美术迭代、录金标、导出 D2 预算用）")
+    ap.add_argument("--d3-budget-out", help="把 D3 high 档实测预算 JSON 写到这个路径（demo/engine/demos/d3.budget.json；附三档读数、overdraw 实测、溶解节奏）")
+    ap.add_argument("--skip-d3", action="store_true", help="跳过第 12 项 D3 检查")
+    ap.add_argument("--only-d3", action="store_true", help="只跑第 1 项加载和第 12 项 D3 检查（美术迭代、录金标、导出 D3 预算用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
     ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")
     args = ap.parse_args()

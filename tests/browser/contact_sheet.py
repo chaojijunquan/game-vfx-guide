@@ -57,7 +57,7 @@ FILES = {
     "baseline.png": (FRAME_W, FRAME_H),
 }
 
-CAMS = ("action", "wuxia", "far", "iso", "fps", "shoulder", "side", "top")
+CAMS = ("action", "wuxia", "far", "iso", "fps", "shoulder", "side", "top", "mid", "close")
 CROP_WIDE = 0.60
 
 
@@ -639,6 +639,16 @@ def _capture_frames(page, base, qs, console, fx: str, cam: str | None) -> tuple[
     origin["endTime"] = end_time
     origin["endStep"] = end_step
     baseline = _shoot(page)
+    # 会把角色吃掉的示范（D3 溶解，__vfx.consumes）：特效结束后角色本来就不在了，残留检查改和「角色藏起来的基准帧」比（第 0 步拍，拍完还原）；
+    # 逐帧读数（本体框、特效占比）仍对第 0 步的原始基准帧算。其余示范两者是同一张
+    residual_base = baseline
+    origin["residualBaseline"] = "start"
+    if page.evaluate("() => !!(window.__vfx && window.__vfx.consumes)"):
+        if not page.evaluate("() => __vfx.hideSubject(true)"):
+            raise SheetError("demo says it consumes its subject but has no hideSubject()")
+        residual_base = _shoot(page)
+        page.evaluate("() => __vfx.hideSubject(false)")
+        origin["residualBaseline"] = "subject-hidden"
     th, te = origin["hitTime"], origin["endTime"]
     steps = frame_steps(th, te, 20)
     phases = frame_phases(th, 20)
@@ -653,7 +663,7 @@ def _capture_frames(page, base, qs, console, fx: str, cam: str | None) -> tuple[
     check_end_after_frames(steps, end_step)
     current = _step_to(page, end_step, current)
     tail = page.evaluate("() => ({ at: __lab.director.kernel.activeCount, casts: __vfx.casts() })")
-    pixels = [effect_pixel_count(_shoot(page), baseline)]
+    pixels = [effect_pixel_count(_shoot(page), residual_base)]
     tail.update(page.evaluate("""() => {
       const d = __lab.director;
       const n = Math.max(1, Math.round(__vfx.cycle * 60));
@@ -661,7 +671,7 @@ def _capture_frames(page, base, qs, console, fx: str, cam: str | None) -> tuple[
       for (let i = 0; i < n; i++) { d.step(); if (d.kernel.activeCount > maxActive) maxActive = d.kernel.activeCount; }
       return { maxActive, castsAfter: __vfx.casts(), cycleSteps: n, stepAfter: d.steps };
     }"""))
-    pixels.append(effect_pixel_count(_shoot(page), baseline))
+    pixels.append(effect_pixel_count(_shoot(page), residual_base))
     tail["effectPixels"] = pixels
     problem = residual_problem(tail)
     if problem:
@@ -719,6 +729,7 @@ def _write_group(page, base, console, dest: Path, fx: str, seed: int, bg: str, c
         "hitTime": origin["hitTime"],
         "endTime": origin["endTime"],
         "endStep": origin["endStep"],
+        "residualBaseline": origin.get("residualBaseline", "start"),
         "peakIndex": peak_i,
         "peakStep": peak_step,
         "impactIndices": impact,

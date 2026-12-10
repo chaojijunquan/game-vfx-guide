@@ -285,6 +285,8 @@ export function applyCamera( stage, preset ) {
 	};
 
 	if ( preset === 'action' ) orbit( 7.5, 20, 45, 32 );
+	else if ( preset === 'mid' ) orbit( 6.4, 9, 40, 38 ); // 中景：注视点（靶子脚下 + 1 m）处的视野高约 4.5 m，人形约占画面高 40%（D3 默认）
+	else if ( preset === 'close' ) orbit( 3.3, 5, 40, 38 ); // 近景：视野高约 2.4 m，人形约占画面高 75%
 	else if ( preset === 'wuxia' ) orbit( 8.5, 17, 45, 32 );
 	else if ( preset === 'far' ) orbit( 22, 30, 40, 32 );
 	else if ( preset === 'iso' ) orbit( 14, 50, 35, 45 );

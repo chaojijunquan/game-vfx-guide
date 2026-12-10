@@ -21,7 +21,7 @@
 //
 // 只用裸模块名 import（three/webgpu、three/tsl、three/addons/…），由 importmap 或打包器解析。
 import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending } from 'three/webgpu';
-import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, screenUV, screenSize, uniform } from 'three/tsl';
+import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, smoothstep, screenUV, screenSize, uniform } from 'three/tsl';
 import { bloom as bloomNodeFn } from 'three/addons/tsl/display/BloomNode.js';
 import { distortionMrtOf, DISTORTION_MAX, distortionGain } from './distortion.js';
 import { DIM_MAX, CHROMA_MAX, isDimReader, markCanvasRender } from './director-core.js';
@@ -37,6 +37,12 @@ export const BLOOM_DEFAULTS = Object.freeze( { strength: 0.35, radius: 0.25, thr
 export const BLOOM_MASK_LUM = 0.05;
 /** 色差脉冲的偏移系数：偏移（uv）= 离屏幕中心的 uv 距离 × 强度 × CHROMA_UV。强度上限见 director-core.js CHROMA_MAX。自定。 */
 export const CHROMA_UV = 0.06;
+/**
+ * 暗角（P12）：亮度 × (1 − 强度 × smoothstep(inner, outer, r))，r = 离屏幕中心的距离 × 2（边的中点 1、角 √2）。
+ * 强度 0.4 时角上压到 0.6、边的中点约 0.78，中间 r < inner 的一圈不动。inner / outer 自定（three CRT.js vignette 的同类写法，改成两端可调）。
+ */
+export const VIGNETTE_INNER = 0.5;
+export const VIGNETTE_OUTER = 1.45;
 
 const TODO_P2C = {
 	pixel: 'P06 像素化管线（D7）',
@@ -50,14 +56,15 @@ const TODO_P2C = {
  * @param {import('three/webgpu').Scene} scene
  * @param {import('three/webgpu').Camera} camera
  * @param {{ bloom?: false|{strength?:number,radius?:number,threshold?:number,resolutionScale?:number},
- *           vfxMask?: boolean, distortion?: boolean, shockwave?: boolean（= distortion）, ca?: boolean（P02 色差脉冲）, pixel?: boolean, retro?: boolean,
+ *           vfxMask?: boolean, distortion?: boolean, shockwave?: boolean（= distortion）, ca?: boolean（P02 色差脉冲）,
+ *           vignette?: false|number（P12 常驻暗角强度 0..1，true = 0.4）, pixel?: boolean, retro?: boolean,
  *           outline?: boolean, afterImage?: boolean }} options
  * @returns {{ pipeline: RenderPipeline, scenePass: any, bloomNode: any, colorNode: any, maskNode: any,
  *             passCount: number, mrt: boolean, options: object, render: () => void, dispose: () => void }}
  */
 export function buildPipeline( renderer, scene, camera, options = {} ) {
 
-	const opts = Object.assign( { bloom: false, vfxMask: true, distortion: false, shockwave: false, ca: false, pixel: false, retro: false, outline: false, afterImage: false }, options );
+	const opts = Object.assign( { bloom: false, vfxMask: true, distortion: false, shockwave: false, ca: false, vignette: false, pixel: false, retro: false, outline: false, afterImage: false }, options );
 	if ( opts.shockwave ) opts.distortion = true; // P04 屏幕冲击波 = 扰动通道（distortion.js）
 	for ( const key of Object.keys( TODO_P2C ) ) {
 
@@ -141,6 +148,19 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 	const keep = float( 1 ).sub( dimU.clamp( 0, DIM_MAX ).mul( float( 1 ).sub( maskNode ) ) );
 	finalColor = bloomNode ? vec4( color.rgb.mul( keep ).add( bloomNode.rgb ), 1 ) : vec4( color.rgb.mul( keep ), color.a );
 	if ( bloomNode ) maskNode = max( maskNode, step( BLOOM_MASK_LUM, luminance( bloomNode.rgb ) ) );
+	// 暗角（P12，D3 的常驻暗角）：压在最后的颜色上（场景 + 辉光一起），不另开全屏 pass；读数的 vfxMask 不受影响。
+	// 不开时一个节点都不多建（D1 / D2 的节点图与原来相同）
+	let vignetteU = null;
+	if ( opts.vignette ) {
+
+		const amount = opts.vignette === true ? 0.4 : opts.vignette;
+		if ( ! ( amount > 0 && amount <= 1 ) ) throw new RangeError( `post.js: vignette 强度要在 (0, 1]（收到 ${opts.vignette}）` );
+		vignetteU = uniform( amount );
+		const r = screenUV.sub( 0.5 ).length().mul( 2 );
+		const k = float( 1 ).sub( vignetteU.mul( smoothstep( VIGNETTE_INNER, VIGNETTE_OUTER, r ) ) );
+		finalColor = vec4( finalColor.rgb.mul( k ), finalColor.a );
+
+	}
 
 	const pipeline = new RenderPipeline( renderer );
 	pipeline.outputNode = finalColor;
@@ -150,6 +170,7 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 		pipeline, scenePass, bloomNode, colorNode: finalColor, maskNode, passCount,
 		mrt: hasMrt, // director.usePipeline(pipe) 据此决定特效材质要不要挂 MRT
 		distortion: !! opts.distortion, // 有扰动通道时 Director 才画扰动网格
+		vignette: vignetteU, // 暗角强度 uniform（没开时 null；游戏可以在运行中改 .value）
 		options: Object.freeze( { ...opts, bloom: bloomOpts } ),
 		/** 上一次 render() 用的压暗量（只读；值来自绑定的 Director）。 */
 		get sceneDim() {

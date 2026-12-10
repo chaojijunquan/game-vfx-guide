@@ -39,7 +39,7 @@ const P = {
 	reducedMotion: reducedParam ? reducedParam.has( 'motion' ) : prefersReduced,
 	hitfeel: qs.get( 'hitfeel' ) !== 'off',
 	bg: pick( 'bg', [ 'dark', 'noon', 'scene' ], 'dark' ),
-	cam: pick( 'cam', [ 'action', 'wuxia', 'far', 'iso', 'fps', 'shoulder', 'side', 'top' ], null ),
+	cam: pick( 'cam', [ 'action', 'wuxia', 'far', 'iso', 'fps', 'shoulder', 'side', 'top', 'mid', 'close' ], null ),
 	melee: qs.get( 'melee' ) === '1',
 	crowd: qs.has( 'crowd' ) ? Math.max( 0, parseInt( qs.get( 'crowd' ), 10 ) || 0 ) : 0,
 	once: qs.get( 'once' ) === '1',
@@ -126,12 +126,14 @@ function pipelineOptions( tier, meterOn, post = null ) {
 	// high：选择性 bloom 全分辨率；med：bloom 半分辨率；low：关 bloom（与 emissive MRT）与扰动，改物体级发光。
 	// 扰动通道（distortion.js）high / med 档开：D1 冲击的扭曲波（C01 wave，0–0.4 s）要它才画（ENG-2b 第 10 条；原来只给能力验证示范开，
 	// D1 页面和接触表都看不到冲击波。打开后 D1 金标随之更新，见 tests/browser/lab_check.py GOLDEN_HASH 旁的说明）
-	if ( tier === 'low' ) return { bloom: false, vfxMask: meterOn };
+	// 示范声明了 post.vignette 才开暗角（P12，D3 的常驻暗角；三档都开，合成那一步里乘、不另开 pass）。没声明的示范（D1 / D2）管线开关与原来逐项相同
+	const vignette = post && post.vignette ? { vignette: post.vignette } : {};
+	if ( tier === 'low' ) return Object.assign( { bloom: false, vfxMask: meterOn }, vignette );
 	// bloom 强度 / 半径 / 阈值 / 预夹用 post.js 的 BLOOM_DEFAULTS（0.35 / 0.25 / 0.8 / 9，P2C-ENG-1 E4；原来写死 0.6 / 0.3 / 0.7）
 	const opts = { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: true };
 	// 示范声明了 post.ca 才开色差通道（P02，D2 的终结击；low 档不开）。没声明的示范（D1）管线开关与原来逐项相同
 	if ( post && post.ca ) opts.ca = true;
-	return opts;
+	return Object.assign( opts, vignette );
 
 }
 
@@ -155,9 +157,11 @@ async function main() {
 	await renderer.init();
 
 	const stage = createStage( { bg: P.bg, aspect: W / H, melee: P.melee || demoUsed.melee === true } ); // 近战示范（D2）自带近战站位
-	if ( P.cam ) {
+	if ( P.cam || demoUsed.camera ) {
 
-		applyCamera( stage, P.cam );
+		// 没给 ?cam= 时用示范自己的默认机位（D3：mid）。它就是这个示范的「页面默认机位」，所以 camPreset 仍报告 null（接触表按默认机位核对）
+		applyCamera( stage, P.cam || demoUsed.camera );
+		if ( ! P.cam ) stage.camPreset = null;
 		stage.cameraBase.position.copy( stage.camera.position );
 		stage.cameraBase.quaternion.copy( stage.camera.quaternion );
 
@@ -442,8 +446,9 @@ async function main() {
 				// 示范自己量了闪光时刻（一个预设连放几次的连招，D2）就用它的；否则用各预设声明的 flashes
 				flash_times_ms: typeof demo.flashTimes === 'function' ? demo.flashTimes( key ) : [ ...flashes ].sort( ( a, b ) => a - b ),
 				// 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）。色差（P02）并在合成那一步里、不另开全屏 pass，pipe.passCount 不算它；
-				// 预算口径按「项」算（vfx_budget_check.py 把色差列为一项后处理），所以开了 ca 的示范这里加 1（D1 不开 ca，数字不变）
-				post_passes: gm.post ? pipe.passCount + ( pipe.options.ca === true ? 1 : 0 ) : 0,
+				// 预算口径按「项」算（vfx_budget_check.py 把色差列为一项后处理），所以开了 ca 的示范这里加 1（D1 不开 ca，数字不变）；
+				// 暗角（P12，D3）同理按一项算（vfx_budget_check.py 的 pc 档上限注释里列了暗角）
+				post_passes: gm.post ? pipe.passCount + ( pipe.options.ca === true ? 1 : 0 ) + ( pipe.options.vignette ? 1 : 0 ) : 0,
 				particles: state.groupParticles[ key ] || 0,
 				group: { drawCalls: g.drawCalls, drawCallsMax: g.drawCallsMax + extraMeshes },
 				defs: ids.map( probeDef )
@@ -782,6 +787,9 @@ async function main() {
 		casts: () => ( typeof demo.casts === 'function' ? demo.casts() : null ),
 		cycle: demoUsed.cycle,
 		caps: demo.caps || null,
+		// 会把角色吃掉的示范（D3 溶解）：接触表拍残留基准时要先把角色藏起来（hideSubject(true)），拍完还原
+		consumes: demoUsed.consumes === true,
+		hideSubject: ( on ) => ( typeof demo.hideSubject === 'function' ? ( demo.hideSubject( !! on ), true ) : false ),
 		hitTime: demo.hitTime ?? null,
 		// 只是示范自报的参考值；不再回退到循环周期（会截掉余韵）。取证终点以 measureEnd() 为准。
 		endTime: demo.endTime ?? null

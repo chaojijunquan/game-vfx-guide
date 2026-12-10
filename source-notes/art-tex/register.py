@@ -25,6 +25,7 @@ OUT = ROOT / "source-notes" / "asset-sources.md"
 
 BAKE = "本仓烘焙器生成（`source-notes/art-tex/baker.js` 流体模拟 + 体渲染，预设 `{preset}`，64 帧、每格 128 px，线性预乘空间整数倍盒式缩小）；命令见下文「重新生成」；`pack.py` 原样拷贝"
 CODE = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/slash.py` `{fn}`（{what}；{ss} 倍超采样后线性空间盒式平均，随机数是整数哈希），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
+CODE_D3 = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/dissolve.py` `{fn}`（{what}；随机数是整数哈希，重跑逐字节一致），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
 AI = "AI 生成：Google Gemini API `gemini-nano-banana-3`，2026-12-09，含 SynthID 隐形水印，经后处理"
 # 运行时贴图 → 来源。inputs 是 gen/prompts.json 里的生成名。
 RUNTIME = {
@@ -46,6 +47,10 @@ RUNTIME = {
     "slash_edge_512.png": CODE.format(fn="edge(512, 64)", what="D2 刀尖亮线：一条主线 + 两根细丝，由粗收尖", ss=4),
     "slash_edge_256.png": CODE.format(fn="edge(256, 32)", what="同上，med 档用的小图", ss=4),
     "slash_glow_128.png": CODE.format(fn="glow(128, 32)", what="D2 内层柔光（high / med 档）：刀头亮、往两侧淡出的软带，每一行跟着刀身那一行的熄灭年龄提前收到 0", ss=4),
+    "dissolve_noise_256.png": CODE_D3.format(fn="noise_png(256)", what="D3 溶解噪声（数据贴图，四方连续）：R 轻度域扭曲的 3 层分形噪声（溶解前沿，低频为主、前沿起伏成大块而不碎）· G 周期 Worley F2 − F1 裂纹 · B 高频细颗粒；各通道按 1%–99% 分位归一"),
+    "dissolve_noise_128.png": CODE_D3.format(fn="noise_png(128)", what="同上，low 档用的小图（256 的 2 × 2 盒式平均）"),
+    "ash_flakes_4x4_256.png": CODE_D3.format(fn="flakes_png(256)", what="D3 灰烬碎片图集 4 × 4：每片 5–8 个顶点的不规则多边形 + 撕裂毛刺，部分被咬掉一口或带洞，长宽比与朝向各不相同；R 烧边 · G 颗粒 · B 折痕受光 · A 覆盖度（4 倍超采样盒式平均）"),
+    "ash_flakes_4x4_128.png": CODE_D3.format(fn="flakes_png(128)", what="同上，low 档用的小图（同一组参数按 32 px 一格重新生成）"),
 }
 # 后处理函数的一句话说明（gen/proc_stage1.py）
 STEP_NOTE = {

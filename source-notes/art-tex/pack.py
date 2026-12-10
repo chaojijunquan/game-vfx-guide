@@ -31,6 +31,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import bake as B  # noqa: E402  只用 sRGB 编解码、抖动量化、盒式缩小
 import slash as SL  # noqa: E402  D2 刀光带的三张贴图（全程序化）
+import dissolve as DS  # noqa: E402  D3 溶解噪声与灰烬碎片（全程序化）
 
 GEN = HERE / "gen"
 DST = ROOT / "demo" / "assets" / "vfx-tex"
@@ -214,6 +215,8 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
     files["tiles_128.png"] = png(tiles(128))
     for name, arr in SL.build().items():  # D2 刀光带：代码生成，不依赖 gen/ 里的母版
         files[name] = png(arr)
+    for name, arr in DS.build().items():  # D3 溶解：代码生成
+        files[name] = png(arr)
     rows = np.nonzero(dust[..., 3].max(1) > 0.05)[0]
     track = None
     if baked is not None:
@@ -248,6 +251,13 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
                            "files": T("slash_edge_512.png", "slash_edge_256.png", None)},
             "slash_glow": {"kind": "ribbon", "color": "srgb", "alpha": "straight", "wrap": "clamp",
                            "files": T("slash_glow_128.png", "slash_glow_128.png", None)},
+            # D3 溶解（dissolve.py）。溶解噪声按物体空间三向投影采样（M01-dissolve.js），CPU 端找溶解边也读这份字节
+            "dissolve_noise": {"kind": "data", "color": "data", "wrap": "repeat",
+                               "channels": "R 溶解前沿（域扭曲分形噪声）· G 裂纹（Worley F2 − F1，胞边 0）· B 细颗粒 · A 255",
+                               "files": T("dissolve_noise_256.png", "dissolve_noise_256.png", "dissolve_noise_128.png")},
+            "ash_flakes": {"kind": "data", "color": "data", "wrap": "clamp", "grid": [4, 4], "frames": 16,
+                           "channels": "每格一片不规则灰烬碎片：R 烧边（离边缘越近越亮）· G 颗粒明暗 · B 折痕受光 · A 覆盖度",
+                           "files": T("ash_flakes_4x4_256.png", "ash_flakes_4x4_256.png", "ash_flakes_4x4_128.png")},
         },
     }
     return files, manifest
