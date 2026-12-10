@@ -11,6 +11,7 @@
 import * as THREE from 'three/webgpu';
 import { VFXDirector } from '../../code/threejs/director.js';
 import { buildPipeline } from '../../code/threejs/post.js';
+import { bindScreenWave } from '../../code/threejs/recipes/P04-screen-wave.js';
 import { VfxMeter, analyzeFrame, LAB_CONSTANTS, OVERDRAW_CONSTANTS } from '../../code/threejs/meters.js';
 import { OverdrawMeter, OVERDRAW_MODES } from '../../code/threejs/overdraw.js';
 import { buildBudgetJson } from './budget.js';
@@ -127,7 +128,9 @@ function pipelineOptions( tier, meterOn, post = null ) {
 	// 扰动通道（distortion.js）high / med 档开：D1 冲击的扭曲波（C01 wave，0–0.4 s）要它才画（ENG-2b 第 10 条；原来只给能力验证示范开，
 	// D1 页面和接触表都看不到冲击波。打开后 D1 金标随之更新，见 tests/browser/lab_check.py GOLDEN_HASH 旁的说明）
 	// 示范声明了 post.vignette 才开暗角（P12，D3 的常驻暗角；三档都开，合成那一步里乘、不另开 pass）。没声明的示范（D1 / D2）管线开关与原来逐项相同
+	// 示范声明了 post.screenWave 才开 P04 屏幕冲击波（D5；并进输出 shader，三档都开）。没声明的示范管线开关与原来逐项相同
 	const vignette = post && post.vignette ? { vignette: post.vignette } : {};
+	if ( post && post.screenWave ) vignette.screenWave = true;
 	if ( tier === 'low' ) return Object.assign( { bloom: false, vfxMask: meterOn }, vignette );
 	// bloom 强度 / 半径 / 阈值 / 预夹用 post.js 的 BLOOM_DEFAULTS（0.35 / 0.25 / 0.8 / 9，P2C-ENG-1 E4；原来写死 0.6 / 0.3 / 0.7）
 	const opts = { bloom: { resolutionScale: tier === 'high' ? 1 : 0.5 }, vfxMask: meterOn, distortion: true };
@@ -194,6 +197,7 @@ async function main() {
 	const meterOn = P.meter !== 'off';
 	let pipe = buildPipeline( renderer, scene, camera, pipelineOptions( director.tier, meterOn, demoUsed.post ) );
 	director.usePipeline( pipe ); // 接法 c：本引擎管线，特效材质挂 MRT（emissive / vfxMask）
+	bindScreenWave( pipe, director ); // P04（D5）：管线开了 screenWave 才接上这个 Director 的波源表
 	const meter = new VfxMeter( renderer );
 	let meterReason = '';
 	if ( P.meter === 'off' ) meterReason = '?meter=off';
@@ -242,6 +246,7 @@ async function main() {
 		pipe.dispose();
 		pipe = buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn, demoUsed.post ) );
 		director.usePipeline( pipe ); // low 档关 bloom 但仍有 vfxMask（读数开时），两种情况 MRT 都在；读数关 + low 档时才没有 MRT
+		bindScreenWave( pipe, director );
 		renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, PIXEL_RATIO_CAP[ tier ] ) );
 		renderer.setSize( W, H, false );
 		if ( meter.available ) meter.setSource( pipe );
@@ -450,7 +455,8 @@ async function main() {
 				// 管线是整帧共享的，记在命中特效上（bloom 按 1 项计）。色差（P02）并在合成那一步里、不另开全屏 pass，pipe.passCount 不算它；
 				// 预算口径按「项」算（vfx_budget_check.py 把色差列为一项后处理），所以开了 ca 的示范这里加 1（D1 不开 ca，数字不变）；
 				// 暗角（P12，D3）同理按一项算（vfx_budget_check.py 的 pc 档上限注释里列了暗角）
-				post_passes: gm.post ? pipe.passCount + ( pipe.options.ca === true ? 1 : 0 ) + ( pipe.options.vignette ? 1 : 0 ) : 0,
+				// P04 屏幕冲击波（D5）同理：并进输出 shader、不另开 pass，按一项算
+				post_passes: gm.post ? pipe.passCount + ( pipe.options.ca === true ? 1 : 0 ) + ( pipe.options.vignette ? 1 : 0 ) + ( pipe.options.screenWave ? 1 : 0 ) : 0,
 				particles: state.groupParticles[ key ] || 0,
 				group: { drawCalls: g.drawCalls, drawCallsMax: g.drawCallsMax + extraMeshes },
 				defs: ids.map( probeDef )
@@ -811,6 +817,7 @@ async function main() {
 		},
 		director, meter,
 		pipeOptions: () => pipe.options, // 当前管线开关（bloom 参数、distortion……）
+		screenWaveAmps: () => pipe.screenWaveAmps || [], // P04（D5）：上一次渲染写进输出 shader 的各槽冲击波幅度（没开 screenWave 时空）
 		cameraBase: stage.cameraBase.position.clone(),
 		stats: () => Object.assign( director.stats(), { drawCalls: state.drawCalls, cpuMs: state.cpuMs, gpuMs: state.gpuMs } ),
 		meterPeaks: () => Object.assign( {}, meter.peaks, { peaks: Object.assign( {}, state.peaks ) } ),

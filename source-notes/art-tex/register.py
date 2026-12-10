@@ -27,6 +27,7 @@ BAKE = "本仓烘焙器生成（`source-notes/art-tex/baker.js` 流体模拟 + �
 CODE = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/slash.py` `{fn}`（{what}；{ss} 倍超采样后线性空间盒式平均，随机数是整数哈希），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
 CODE_D3 = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/dissolve.py` `{fn}`（{what}；随机数是整数哈希，重跑逐字节一致），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
 CODE_D4 = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/shield.py` `{fn}`（{what}；随机数是整数哈希，重跑逐字节一致），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
+CODE_D5 = "代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/slam.py` `{fn}`（{what}；随机数是整数哈希，重跑逐字节一致；后处理：无，直接量化到 8 位），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex`"
 AI = "AI 生成：Google Gemini API `gemini-nano-banana-3`，2026-12-09，含 SynthID 隐形水印，经后处理"
 # 运行时贴图 → 来源。inputs 是 gen/prompts.json 里的生成名。
 RUNTIME = {
@@ -54,6 +55,8 @@ RUNTIME = {
     "ash_flakes_4x4_128.png": CODE_D3.format(fn="flakes_png(128)", what="同上，low 档用的小图（同一组参数按 32 px 一格重新生成）"),
     "ink_puff_2x2_256.png": CODE_D4.format(fn="puffs_png(256)", what="D4 格挡精防档的墨烟图集 2 × 2：每格一团域扭曲分形噪声 × 不规则径向衰减（几瓣起伏 + 2–4 缕卷须，长宽比与朝向各不相同）；R 浓淡 · G 低频高度场的方向导数受光 · B 侵蚀键（边缘低、团心高）· A 软边覆盖度，格边留 8% 透明"),
     "ink_puff_2x2_128.png": CODE_D4.format(fn="puffs_png(128)", what="同上，low 档用的小图（同一组参数按 64 px 一格重新生成）"),
+    "toon_dust_2x2_256.png": CODE_D5.format(fn="puffs_png(256)", what="D5 落地冲击波的卡通尘团图集 2 × 2：每格 5–8 个大小不一的球冠鼓包挤成一团（团心一个大鼓包、底下两个把底边撑平，轮廓按低频噪声微微起伏）；R 厚度 · G 球冠法线受光（左上前方）· B 侵蚀键（团心高、混低频噪声）· A 硬边覆盖度（1.5 纹素过渡），格边留 6% 透明"),
+    "toon_dust_2x2_128.png": CODE_D5.format(fn="puffs_png(128)", what="同上，low 档的小图（同一组参数按 64 px 一格重新生成；D5 low 档不出扬尘，清单照三档列出）"),
 }
 # 后处理函数的一句话说明（gen/proc_stage1.py）
 STEP_NOTE = {

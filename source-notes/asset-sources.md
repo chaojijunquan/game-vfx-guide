@@ -44,6 +44,8 @@
 | `demo/assets/vfx-tex/smoke_puff_256.png` | 256 × 256 | `1bdeea4c19b56c732797ed27ab83b001d94acb16` | AI 生成：Google Gemini API `gemini-nano-banana-3`，2026-12-09，含 SynthID 隐形水印，经后处理。母版 `c2t_smoke_00_straight.png`（提示词与母版的后处理见下文）；再经 `pack.py` `grey_premul`：取自阴影明暗（亮度 ÷ alpha）、按 98 分位归一，转成中性灰预乘（颜色留给运行时乘），缩到 256 |
 | `demo/assets/vfx-tex/tiles_128.png` | 128 × 128 | `b4fb96387f4913ccfedde128673975944a5bc2d9` | AI 生成：Google Gemini API `gemini-nano-banana-3`，2026-12-09，含 SynthID 隐形水印，经后处理。母版 `c1_tile_00_seamless.png`、`c1_tile_02_seamless.png`（提示词与母版的后处理见下文）；再经 `pack.py` `tiles`：同上，缩到 128 |
 | `demo/assets/vfx-tex/tiles_256.png` | 256 × 256 | `236235c95c892a07a48003fccd07cfe203176e0c` | AI 生成：Google Gemini API `gemini-nano-banana-3`，2026-12-09，含 SynthID 隐形水印，经后处理。母版 `c1_tile_00_seamless.png`、`c1_tile_02_seamless.png`（提示词与母版的后处理见下文）；再经 `pack.py` `tiles`：各按 2%–98% 分位归一，合包成数据贴图（R 细密卷曲湍流 · G 柔和分形团块 · B R 的 64 px 低频版），缩到 256 |
+| `demo/assets/vfx-tex/toon_dust_2x2_128.png` | 128 × 128 | `2239601e44a3cafe08deda19766d2e6ea251dca1` | 代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/slam.py` `puffs_png(128)`（同上，low 档的小图（同一组参数按 64 px 一格重新生成；D5 low 档不出扬尘，清单照三档列出）；随机数是整数哈希，重跑逐字节一致；后处理：无，直接量化到 8 位），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex` |
+| `demo/assets/vfx-tex/toon_dust_2x2_256.png` | 256 × 256 | `b98accacadb2ea7df0643b403113b41d4e74b136` | 代码生成，不是 AI 生图、不用外部素材：`source-notes/art-tex/slam.py` `puffs_png(256)`（D5 落地冲击波的卡通尘团图集 2 × 2：每格 5–8 个大小不一的球冠鼓包挤成一团（团心一个大鼓包、底下两个把底边撑平，轮廓按低频噪声微微起伏）；R 厚度 · G 球冠法线受光（左上前方）· B 侵蚀键（团心高、混低频噪声）· A 硬边覆盖度（1.5 纹素过渡），格边留 6% 透明；随机数是整数哈希，重跑逐字节一致；后处理：无，直接量化到 8 位），`pack.py` 写出；重新生成：`python source-notes/art-tex/pack.py --baked demo/assets/vfx-tex` |
 
 ## AI 生成图的母版（`source-notes/art-tex/gen/`）
 

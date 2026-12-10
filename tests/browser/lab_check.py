@@ -29,6 +29,10 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
               hit 事件顿帧建议值 65 / 85 ms、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
               拖尾丝、碎屑 med 及以上，墨烟三档都不出）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
               确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
+  14 d5      D5「落地冲击波」：两种后端加载；三档红线（闪光 0、全屏警报 0、高亮 <= 10%）；一次 hit（role slam、顿帧 70 ms）、落地前 0.24 s 出场、
+              落地后 3.36 s 回收（N3 / N13）、环 0.42 s（N1）、发射器数（high / med 3、low 1）、low 不出扬尘与尘冠、碎石块数、
+              P04 冲击波峰值 <= 0.06 且三档都写进输出 shader、减动 × 0.35、地裂 4–7 条、落点偏移 <= 0.35 m、层清单；确定性与全段金标（5 个时刻）；
+              两种后端对照；--d5-budget-out 时 overdraw 中景、近景各量一遍
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
 比对一律用页面里的读回数据（__lab.capture / __lab.compare），不靠截图。
@@ -43,6 +47,7 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   python tests/browser/lab_check.py --only-d2 --d2-budget-out <文件>   # 只跑 D2 那一项并导出 D2 预算 JSON（demo/engine/demos/d2.budget.json）
   python tests/browser/lab_check.py --only-d3 --d3-budget-out <文件>   # 只跑 D3 那一项并导出 D3 预算 JSON（demo/engine/demos/d3.budget.json）
   python tests/browser/lab_check.py --only-d4 --d4-budget-out <文件>   # 只跑 D4 那一项并导出 D4 预算 JSON（demo/engine/demos/d4.budget.json）
+  python tests/browser/lab_check.py --only-d5 --d5-budget-out <文件>   # 只跑 D5 那一项并导出 D5 预算 JSON（demo/engine/demos/d5.budget.json）
   python tests/browser/lab_check.py --budget-out <文件> --budget-tier-dir <目录>  # 另把三档各一份预算 JSON 写进目录（d1.budget.<档>.json）
 
 另外导出 D1 接触表 d1-contact-sheet.png（生命周期内按模拟时间均匀取 12 帧，3 列 × 4 行，宽 1278），存截图目录。
@@ -1294,6 +1299,244 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         out["d4_budget_out"] = args.d4_budget_out
 
 
+# ---------------------------------------------------------------------------
+# D5「落地冲击波」（ART-D5）：M13 贴地冲击环 + C09 地裂 + M15 凹坑 / 落尘 + K01 扬尘 / 砂砾 + 碎石 + P04 屏幕冲击波（并进输出 shader）
+# ---------------------------------------------------------------------------
+D5_QS = "fx=D5&seed=7&paused=1&hud=0"
+D5_CYCLE_SIM_S = 4.3  # 一轮（4.1 s）多一点：0.3 s 出场、0.54 s 落地、3.9 s 回收
+D5_WAVE_LIMIT = 0.06  # 设计书 §3.2 D5 行：扭曲幅度 <= 0.06（屏高单位）
+D5_WINDOWS = {"N1": (0.15, 0.9), "N3": (2.0, 3.4), "N13": (3.0, 6.0)}  # vfx-matrix N1 / N3 / N13 的时长模板（秒）
+D5_EMITTERS = {"high": 3, "med": 3, "low": 1}
+D5_MOBILE_NOTE = ("手机用 low 档（没有 bloom；P04 屏幕冲击波照开（并进输出 shader）；不出扬尘（两个发射器 low 档不建）、不画竖直尘冠；"
+                  "砂砾约三成、碎石 6 块、地裂数据贴图 128；只剩砂砾 1 个发射器）。")
+# 全段金标（WebGPU，?fx=D5&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：落地前阴影 / 落地后环与冲击波 / 环扩到大半、扬尘 / 碎石落地 / 地裂淡出中。
+# 画面有意改动时重录并在这里写明原因。
+D5_GOLDEN_TIMES = (0.5, 0.62, 0.75, 1.2, 2.6)
+D5_GOLDEN: dict[str, tuple[str, float]] = {
+    "0.5": ("1c94e603", 0.0), "0.62": ("734936f8", 0.0570), "0.75": ("31ca123f", 0.1058), "1.2": ("d901c9d0", 0.0), "2.6": ("70201f26", 0.0),
+}
+D5_PARITY_TIMES = (0.62, 1.2)
+
+# 结构与节奏：从 0 逐步走完一轮（once），记出场 / 落地 / 回收步号、hit 事件、各系统峰值、碎石块数、尘冠画了几步、冲击波读数、层清单
+JS_D5_RUN = """async (o) => {
+  const d = __lab.director;
+  __lab.seek(0);
+  const hits = [];
+  d.on('hit', (e) => hits.push({ t: +e.t.toFixed(4), role: e.role, hitStop: e.hitStop, shake: +e.shake.toFixed(4), power: e.power, source: e.source }));
+  let first = -1, land = -1, end = -1, conc = 0, crownSteps = 0, wavePeak = 0, rocks = 0, emitters = -1, info = null, ringEnd = -1;
+  const peak = { grit: 0, dustRing: 0, dustPlume: 0 };
+  for (let s = 1; s <= o.steps; s++) {
+    await __vfx.step(1);
+    d.beforeRender();
+    conc = Math.max(conc, d.kernel.activeCount);
+    for (const inst of d._all) {
+      if (inst.def.id !== 'slam' || !inst.slot || !inst.slot.active) continue;
+      if (first < 0) first = s;
+      if (land < 0 && inst.landed) land = s;
+      emitters = inst.systems.length;
+      if (inst.crown.visible) crownSteps++;
+      if (inst.landed && ringEnd < 0 && inst.U.ringA.value === 0) ringEnd = s;
+      rocks = Math.max(rocks, inst.rocks.count);
+      for (const k of Object.keys(peak)) peak[k] = Math.max(peak[k], inst[k] ? inst[k].ps.particleNum : 0);
+      wavePeak = Math.max(wavePeak, inst.wavePeak);
+      if (!info && inst.landed) info = inst.inspect();
+    }
+    if (first > 0 && end < 0 && d.kernel.activeCount === 0) { end = s; break; }
+  }
+  const lint = (id) => { const m = d.layerManifest(id); return m ? { lint: m.lint.map((x) => x.code), roles: [...new Set(m.layers.map((l) => l.role))] } : null; };
+  const demo = __vfx.demo();
+  const hitsRun = hits.slice(), activeRun = d.kernel.activeCount, castsRun = __vfx.casts();
+  // 管线里真的写进了冲击波：seek 到落地后 0.08 s（重放会再发一次 hit，不计），等两帧渲染，读输出 shader 的槽幅度
+  __lab.seek(o.waveAt);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const amps = __lab.screenWaveAmps();
+  return { first, land, end, conc, crownSteps, wavePeak, rocks, emitters, peak, hits: hitsRun, info, ringEnd, amps,
+    landings: demo.landings, waveMax: demo.waveMax, lintSlam: lint('slam'), tier: d.tier, backend: __lab.backend,
+    bloom: !!__lab.pipeOptions().bloom, screenWave: !!__lab.pipeOptions().screenWave, active: activeRun, casts: castsRun };
+}"""
+
+
+def _d5_run_ok(r: dict, tier: str) -> tuple[bool, dict]:
+    """JS_D5_RUN 的结果按档位判：一次 hit（role slam、顿帧 0.07）、落地前 0.24 s 出场、落地后 3.36 s 回收（N3 2–3.4 s；地裂 N13 3–6 s）、
+    环 0.42 s（N1 0.15–0.9 s）、发射器数（high / med 3、low 1）、low 不出扬尘也不画尘冠、碎石块数、冲击波峰值 <= 0.06 且三档都写进了输出 shader、
+    地裂 4–7 条、落点偏移 <= 0.35 m、层清单无问题。"""
+    T = {"high": 14, "med": 10, "low": 6}
+    ev = [h for h in r["hits"] if h["source"] == "slam"]
+    lead = (r["land"] - r["first"]) / 60 if r["land"] > 0 and r["first"] > 0 else None
+    after = (r["end"] - r["land"]) / 60 if r["end"] > 0 and r["land"] > 0 else None
+    ring = (r["ringEnd"] - r["land"]) / 60 if r["ringEnd"] > 0 and r["land"] > 0 else None
+    off = [math.hypot(*x["offset"]) for x in (r.get("landings") or [])]
+    facts = {"lead_s": lead, "after_land_s": after, "ring_s": ring, "emitters": r["emitters"], "want_emitters": D5_EMITTERS[tier],
+             "rocks": r["rocks"], "want_rocks": T[tier], "peak": r["peak"], "crownSteps": r["crownSteps"], "wavePeak": r["wavePeak"],
+             "amps": r["amps"], "cracks": (r.get("info") or {}).get("cracks"), "offsets": off}
+    dust_on = tier != "low"
+    ok = (len(ev) == 1 and ev[0]["role"] == "slam" and abs(ev[0]["hitStop"] - 0.07) < 1e-9
+          and lead is not None and abs(lead - 0.24) <= 1 / 60 + 1e-9
+          and after is not None and D5_WINDOWS["N3"][0] <= after <= D5_WINDOWS["N3"][1] + 0.05 and D5_WINDOWS["N13"][0] <= after <= D5_WINDOWS["N13"][1]
+          and ring is not None and D5_WINDOWS["N1"][0] <= ring <= D5_WINDOWS["N1"][1]
+          and r["emitters"] == D5_EMITTERS[tier] and r["rocks"] == T[tier]
+          and (r["peak"]["dustRing"] > 0 and r["peak"]["dustPlume"] > 0) == dust_on and (r["peak"]["dustRing"] + r["peak"]["dustPlume"] == 0) == (not dust_on)
+          and r["peak"]["grit"] > 0 and (r["crownSteps"] > 0) == dust_on
+          and 0.03 < r["wavePeak"] <= D5_WAVE_LIMIT and r["waveMax"] <= D5_WAVE_LIMIT
+          and r["screenWave"] and any(a > 0 for a in r["amps"]) and all(a <= D5_WAVE_LIMIT for a in r["amps"])
+          and facts["cracks"] is not None and 4 <= facts["cracks"] <= 7 and off and all(x <= 0.35 + 1e-9 for x in off)
+          and r["conc"] <= 1 and r["end"] > 0 and r["active"] == 0 and r["casts"] == 1
+          and r["lintSlam"]["lint"] == [] and len(r["lintSlam"]["roles"]) >= 5 and r["bloom"] == (tier != "low"))
+    return ok, facts
+
+
+def run_d5(lab: "Lab", page, have: list[str], primary: str | None, fq, method: str, results: list[dict], guarded, args, out: dict) -> None:
+    """D5 的浏览器检查：加载、三档红线（闪光 0、全屏警报 0、高亮 <= 10%）、结构与节奏、确定性与全段金标、两种后端对照；
+    --d5-budget-out 时另导出预算 JSON（overdraw 中景、近景各量一遍取大的）。"""
+    if not primary:
+        results.append(check("14-d5", None, method, reason="没有可用后端"))
+        return
+    for be in have:
+        def load(be=be):
+            info_ = lab.open(f"fx=D5&tier=high&meter=full&seed=1{fq(be)}")
+            page.wait_for_timeout(1200)
+            actual = page.evaluate("() => __vfx.actual()")
+            ok = actual["demo"] == "D5" and actual["cam"] is None and info_["backend"] == ("WebGPU" if be == "webgpu" else "WebGL2") and not lab.console
+            results.append(check(f"14-d5-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], cam=actual["cam"], console=list(lab.console)))
+        guarded(f"14-d5-load-{be}", load)
+
+    budgets, overdraw, overdraw_close, readings = {}, {}, {}, {}
+    for tier in ("high", "med", "low"):
+        def tiers(tier=tier):
+            lab.open(f"fx=D5&tier={tier}&meter=full&seed=1{fq(primary)}")
+            r = page.evaluate(JS_WAIT_SIM, D5_CYCLE_SIM_S)
+            ok = (r["peakBrightPct"] <= RED["bright_pct"] and r["peakFlashesPerS"] == 0
+                  and r["alarms"] == 0 and r["meterSamples"] > 0 and r["peakParticles"] > 0 and not lab.console)
+            readings[tier] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"], "peakParticles": r["peakParticles"]}
+            results.append(check(f"14-d5-tier-{tier}", ok, method, console=list(lab.console), **r))
+            if args.d5_budget_out:
+                budgets[tier] = page.evaluate("() => __lab.budgetJson()")
+                for cam, store in (("", overdraw), ("&cam=close", overdraw_close)):
+                    lab.open(f"fx=D5&tier={tier}&seed=1&meter=overdraw&paused=1&once=1&evidence=1&hud=0{cam}{fq(primary)}")
+                    g = page.evaluate(JS_OVERDRAW_GPU, {"every": 1, "maxStep": 600})
+                    if g.get("available"):
+                        pk = overdraw_peaks(g["frames"])
+                        g["breakdown"] = page.evaluate(JS_OVERDRAW_BREAKDOWN, {k: v["step"] for k, v in pk.items() if k != "scene"})
+                    store[tier] = g
+        guarded(f"14-d5-tier-{tier}", tiers)
+
+    runs: dict = {}
+    for tier in ("high", "med", "low"):
+        def structure(tier=tier):
+            lab.open(f"fx=D5&tier={tier}&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off{fq(primary)}")
+            r = page.evaluate(JS_D5_RUN, {"steps": 300, "waveAt": 0.62})
+            runs[tier] = r
+            ok, facts = _d5_run_ok(r, tier)
+            results.append(check(f"14-d5-run-{tier}", ok, method, console=list(lab.console), facts=facts,
+                                 **{k: v for k, v in r.items() if k not in ("hits", "info")}, hit_events=r["hits"], info=r["info"]))
+        guarded(f"14-d5-run-{tier}", structure)
+
+    # 减动：冲击波幅度 × 0.35（DISTORTION_REDUCED_GAIN），仍写进输出 shader
+    def reduced():
+        lab.open(f"fx=D5&tier=high&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off&reduced=motion{fq(primary)}")
+        r = page.evaluate(JS_D5_RUN, {"steps": 300, "waveAt": 0.62})
+        hi = runs.get("high") or {}
+        ok = r["wavePeak"] > 0 and hi.get("wavePeak") and abs(r["wavePeak"] / hi["wavePeak"] - 0.35) < 0.02 and not lab.console
+        results.append(check("14-d5-reduced-motion", ok, method, wavePeak=r["wavePeak"], wavePeakNormal=hi.get("wavePeak"), amps=r["amps"], console=list(lab.console)))
+    guarded("14-d5-reduced-motion", reduced)
+
+    def det():
+        lab.open(D5_QS + fq(primary))
+        a = page.evaluate(JS_D4_SEEK_CAPTURE, {"ts": list(D5_GOLDEN_TIMES), "prefix": "d5-"})
+        b = page.evaluate(JS_D4_SEEK_CAPTURE, {"ts": list(D5_GOLDEN_TIMES), "prefix": "d5-"})
+        lab.open(D5_QS + fq(primary) + "&r=2")
+        c = page.evaluate(JS_D4_SEEK_CAPTURE, {"ts": list(D5_GOLDEN_TIMES), "prefix": "d5-"})
+        lab.open(D5_QS + f"&t={D5_GOLDEN_TIMES[2]}" + fq(primary))
+        d = lab.capture("d5-load")
+        ha, hb, hc = [x["hash"] for x in a], [x["hash"] for x in b], [x["hash"] for x in c]
+        ok = ha == hb == hc and d["hash"] == ha[2] and len(set(ha)) == len(ha) and not lab.console
+        results.append(check("14-d5-determinism", ok, method, backend=a[0]["backend"], seekA=ha, seekB=hb, reload=hc, loadAtT=d["hash"], console=list(lab.console)))
+        out["d5_frames"] = {str(x["t"]): [x["hash"], x["brightPct"]] for x in a}
+        if a[0]["backend"] == "WebGPU":
+            got = {str(x["t"]): (x["hash"], float(x["brightPct"])) for x in a}
+            good = (bool(D5_GOLDEN) and all(k in got and got[k][0] == v[0] and abs(got[k][1] - v[1]) < 5e-5 for k, v in D5_GOLDEN.items())
+                    and len(D5_GOLDEN) == len(D5_GOLDEN_TIMES))
+            results.append(check("14-d5-golden", good, method, backend="WebGPU", got={k: list(v) for k, v in got.items()}, golden={k: list(v) for k, v in D5_GOLDEN.items()}))
+        else:
+            results.append(check("14-d5-golden", None, method, backend=a[0]["backend"], reason="主后端不是 WebGPU，跳过 D5 全段金标对照"))
+    guarded("14-d5-determinism", det)
+
+    guarded("14-d5-drop-caps", lambda: page.evaluate(JS_DROP_CAPS, "d5-"))
+    if "webgpu" in have and "webgl" in have:
+        for t in D5_PARITY_TIMES:
+            def parity(t=t):
+                lab.open(D5_QS + f"&t={t}")
+                ga = lab.capture(f"d5-par-gpu-{t}")
+                lab.open(D5_QS + f"&t={t}&forceWebGL=1")
+                gb = lab.capture(f"d5-par-gl-{t}")
+                c = lab.compare(f"d5-par-gpu-{t}", f"d5-par-gl-{t}")
+                page.evaluate(JS_DROP_CAPS, "d5-par-")
+                store = [x.get("storeError") for x in (ga, gb) if x.get("storeError")]
+                ok = "error" not in c and c["meanAbsDiff"] <= RED["parity_mad"] and c["brightPctDiff"] <= RED["parity_bright_pp"]
+                results.append(check(f"14-d5-parity-t{t}", ok, method, compare=c, **({"storeError": store} if store else {})))
+            guarded(f"14-d5-parity-t{t}", parity)
+    else:
+        results.append(check("14-d5-parity", None, method, reason="需要两种后端都可用"))
+
+    if args.d5_budget_out and len(budgets) == 3:
+        by = (f"python tests/browser/lab_check.py --d5-budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
+              f"?fx=D5&tier=high|med|low&meter=full&seed=1{fq(primary)}，每档一轮完整（模拟 {D5_CYCLE_SIM_S} s）；"
+              f"overdraw：?meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers 取两者里大的")
+        doc = d1_budget(budgets, overdraw, by, "high", D5_MOBILE_NOTE)
+        peaks_mid = {t: overdraw_peaks(o["frames"]) for t, o in overdraw.items() if o and o.get("available") and o.get("frames")}
+        peaks_close = {t: overdraw_peaks(o["frames"]) for t, o in overdraw_close.items() if o and o.get("available") and o.get("frames")}
+        peaks = _d4_merge_peaks(peaks_mid, peaks_close)
+        _d4_apply_peaks(doc, peaks, "high")
+        wave = {t: (runs.get(t) or {}).get("wavePeak") for t in ("high", "med", "low")}
+        doc["_meta"]["d5"] = {
+            "readings": readings,
+            "flash_note": "D5 不申请闪光（设计书 §3.2 D5 行：闪光 0）：flash_times_ms 为空；三档实测每秒闪光峰值见 readings（全 0）",
+            "distortion_amp": wave,
+            "distortion_limit": D5_WAVE_LIMIT,
+            "distortion_note": ("P04 屏幕冲击波（pmndrs ShockWaveEffect 的思路，amplitude 0.05、speed 3.5、waveSize 0.2）推开画面的最大偏移（屏高单位），"
+                                "三档相同（并进输出 shader，low 也开）；post.js 另把偏移总长夹到 0.06"),
+            "n_windows_s": {k: list(v) for k, v in D5_WINDOWS.items()},
+            "timing": {t: {"lead_s": round((v["land"] - v["first"]) / 60, 4), "after_land_s": round((v["end"] - v["land"]) / 60, 4),
+                           "ring_s": round((v["ringEnd"] - v["land"]) / 60, 4), "emitters": v["emitters"], "rocks": v["rocks"], "peak": v["peak"]}
+                       for t, v in runs.items() if v.get("land", -1) > 0 and v.get("end", -1) > 0},
+            "timing_note": ("实例在落地前 0.24 s 出场（落点阴影收拢），落地后 3.36 s 回收：N1 冲击段 = 环 0.42 s；N3 = 落地到回收；N13 = 地裂 0.22 揭示 + 0.34 停留 + 2.8 淡出。"
+                            "duration_ms 是 Director 实测寿命（从出场算，含落地前 0.24 s）"),
+            "scene_overdraw_layers": {t: (p.get("scene") or {}).get("layers") for t, p in peaks.items()},
+            "overdraw_by_cam": {t: {name: {"mid": (peaks_mid.get(t) or {}).get(name, {}).get("layers"), "close": (peaks_close.get(t) or {}).get(name, {}).get("layers")}
+                                    for name in sorted(set((peaks_mid.get(t) or {}).keys()) | set((peaks_close.get(t) or {}).keys()))}
+                                for t in ("high", "med", "low")},
+            "overdraw_close": {t: {name: _od_row(v, t) for name, v in p.items()} for t, p in peaks_close.items()},
+            "overdraw_close_breakdown": {t: (o or {}).get("breakdown") for t, o in overdraw_close.items()},
+            "post_passes": {t: [fx.get("post_passes") for fx in b.get("effects", [])] for t, b in budgets.items()},
+            "budget_note": ("post_passes 按「项」算：选择性 bloom（high / med）+ 扰动采样（high / med 的 distortion 通道，本示范不用）+ P04 屏幕冲击波（并进输出 shader、"
+                            "不另开 pass，照色差 / 暗角的口径按一项算）。draw_calls 只数特效；木桩是场景物体"),
+        }
+        shape = {}
+        for t, b in budgets.items():
+            fx = {e["id"]: e for e in b.get("effects", [])}
+            shape[t] = {
+                "draw_calls": {k: (v.get("draw_calls"), v.get("draw_calls_max")) for k, v in fx.items()},
+                "emitters": {k: v.get("emitters") for k, v in fx.items()},
+                "bright": max((v.get("bright_coverage_pct") or 0) for v in fx.values()) if fx else None,
+                "overdraw": {k: (peaks.get(t) or {}).get(k, {}).get("layers") for k in fx},
+                "flashes": [v.get("flash_times_ms") for v in fx.values()],
+                "post_passes": [v.get("post_passes") for v in fx.values()],
+                "wave": wave.get(t),
+            }
+        lim = PC_OVERDRAW_LIMITS
+        shape_ok = (all(all(dc is not None and mx is not None and dc <= mx for dc, mx in v["draw_calls"].values()) for v in shape.values())
+                    and all(v["bright"] is not None and v["bright"] <= RED["bright_pct"] for v in shape.values())
+                    and all(all(x is not None and x <= lim[t] - 1 for x in v["overdraw"].values()) for t, v in shape.items())
+                    and len(peaks_close) == 3 and len(peaks_mid) == 3
+                    and all(all(f == [] for f in v["flashes"]) for v in shape.values())
+                    and all(v["wave"] is not None and v["wave"] <= D5_WAVE_LIMIT for v in shape.values())
+                    and all(list(v["emitters"].values()) == [D5_EMITTERS[t]] for t, v in shape.items())
+                    and shape["high"]["post_passes"] == [3] and shape["med"]["post_passes"] == [3] and shape["low"]["post_passes"] == [1])
+        results.append(check("14-d5-budget-shape", shape_ok, method, limits=lim, **shape))
+        Path(args.d5_budget_out).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        out["d5_budget_out"] = args.d5_budget_out
+
+
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:
     for be in want:
         def caps(be=be):
@@ -1380,6 +1623,11 @@ def run(args) -> dict:
 
         if args.only_d4:
             run_d4(lab, page, have, primary, fq, method, results, guarded, args, out)
+            ctx.close()
+            return out
+
+        if args.only_d5:
+            run_d5(lab, page, have, primary, fq, method, results, guarded, args, out)
             ctx.close()
             return out
 
@@ -1692,6 +1940,10 @@ def run(args) -> dict:
         if not args.skip_d4:
             run_d4(lab, page, have, primary, fq, method, results, guarded, args, out)
 
+        # 14 D5 落地冲击波（ART-D5）
+        if not args.skip_d5:
+            run_d5(lab, page, have, primary, fq, method, results, guarded, args, out)
+
         # 10 overdraw 诊断模式（两种后端）
         od_by_be: dict = {}
         for be in have:
@@ -1774,6 +2026,9 @@ def main() -> int:
     ap.add_argument("--d4-budget-out", help="把 D4 high 档（精防）实测预算 JSON 写到这个路径（demo/engine/demos/d4.budget.json；附三档读数、overdraw 实测、格挡节奏与槽号）")
     ap.add_argument("--skip-d4", action="store_true", help="跳过第 13 项 D4 检查")
     ap.add_argument("--only-d4", action="store_true", help="只跑第 13 项 D4 检查（美术迭代、录金标、导出 D4 预算用）")
+    ap.add_argument("--d5-budget-out", help="把 D5 high 档实测预算 JSON 写到这个路径（demo/engine/demos/d5.budget.json；附三档读数、overdraw 中景 / 近景实测、冲击波幅度、节奏）")
+    ap.add_argument("--skip-d5", action="store_true", help="跳过第 14 项 D5 检查")
+    ap.add_argument("--only-d5", action="store_true", help="只跑第 14 项 D5 检查（美术迭代、录金标、导出 D5 预算用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
     ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")
     args = ap.parse_args()

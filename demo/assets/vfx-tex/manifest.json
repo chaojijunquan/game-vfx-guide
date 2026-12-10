@@ -514,6 +514,22 @@
 				"med": "ink_puff_2x2_256.png",
 				"low": "ink_puff_2x2_128.png"
 			}
+		},
+		"toon_dust": {
+			"kind": "data",
+			"color": "data",
+			"wrap": "clamp",
+			"grid": [
+				2,
+				2
+			],
+			"frames": 4,
+			"channels": "每格一团卡通尘团：R 厚度 · G 球冠受光 · B 侵蚀键（团心高）· A 硬边覆盖度",
+			"files": {
+				"high": "toon_dust_2x2_256.png",
+				"med": "toon_dust_2x2_256.png",
+				"low": "toon_dust_2x2_128.png"
+			}
 		}
 	}
 }

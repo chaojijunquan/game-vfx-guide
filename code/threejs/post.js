@@ -17,11 +17,14 @@
 // 已做实：bloom、vfxMask、distortion（= shockwave，P2C-ENG-1 E3：第四路 distortion 附件，扰动网格写采样偏移，合成时偏移采样并夹到
 // 720p 30 px，见 distortion.js）、ca（P02 色差脉冲，ART-D2：场景色的 R / B 两路沿径向各偏移采样一次，不加全屏 pass；强度由 Director 持有
 // —— director.requestChroma(强度, 秒)，管线渲染时读；不开 ca 时节点图与原来逐节点相同）。
+// screenWave（P04 屏幕冲击波，ART-D5）：pmndrs ShockWaveEffect 的 UV 推开算法自写成 TSL，并进输出 shader（不加全屏 pass、不要 MRT 附件，
+// 三档都能开）；最多 SCREEN_WAVE_SLOTS 道波，参数每次 render() 从绑定的读值函数取（recipes/P04-screen-wave.js 的 bindScreenWave）。
+// 偏移总长夹到 SCREEN_WAVE_MAX（屏高单位）。不开时一个节点都不多建（D1–D4 的节点图与金标不变）。
 // 其余开关接口已留好，打开会直接抛错并写明「P2c 实现」，不会静默忽略。
 //
 // 只用裸模块名 import（three/webgpu、three/tsl、three/addons/…），由 importmap 或打包器解析。
-import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending } from 'three/webgpu';
-import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, smoothstep, screenUV, screenSize, uniform } from 'three/tsl';
+import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending, Vector2, Vector4 } from 'three/webgpu';
+import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, smoothstep, screenUV, screenSize, uniform, cos, dot } from 'three/tsl';
 import { bloom as bloomNodeFn } from 'three/addons/tsl/display/BloomNode.js';
 import { distortionMrtOf, DISTORTION_MAX, distortionGain } from './distortion.js';
 import { DIM_MAX, CHROMA_MAX, isDimReader, markCanvasRender } from './director-core.js';
@@ -43,6 +46,10 @@ export const CHROMA_UV = 0.06;
  */
 export const VIGNETTE_INNER = 0.5;
 export const VIGNETTE_OUTER = 1.45;
+/** P04 屏幕冲击波（screenWave）同时在场的波数上限（每道一组 uniform；G4 R9b 建议 <= 4）。 */
+export const SCREEN_WAVE_SLOTS = 2;
+/** P04 偏移总长上限（屏高单位；设计书 §3.2 D5 行：扭曲幅度 <= 0.06）。 */
+export const SCREEN_WAVE_MAX = 0.06;
 
 const TODO_P2C = {
 	pixel: 'P06 像素化管线（D7）',
@@ -57,6 +64,7 @@ const TODO_P2C = {
  * @param {import('three/webgpu').Camera} camera
  * @param {{ bloom?: false|{strength?:number,radius?:number,threshold?:number,resolutionScale?:number},
  *           vfxMask?: boolean, distortion?: boolean, shockwave?: boolean（= distortion）, ca?: boolean（P02 色差脉冲）,
+ *           screenWave?: boolean（P04 屏幕冲击波，并进输出 shader）,
  *           vignette?: false|number（P12 常驻暗角强度 0..1，true = 0.4）, pixel?: boolean, retro?: boolean,
  *           outline?: boolean, afterImage?: boolean }} options
  * @returns {{ pipeline: RenderPipeline, scenePass: any, bloomNode: any, colorNode: any, maskNode: any,
@@ -65,6 +73,7 @@ const TODO_P2C = {
 export function buildPipeline( renderer, scene, camera, options = {} ) {
 
 	const opts = Object.assign( { bloom: false, vfxMask: true, distortion: false, shockwave: false, ca: false, vignette: false, pixel: false, retro: false, outline: false, afterImage: false }, options );
+	if ( ! opts.screenWave ) delete opts.screenWave; // 不开时 options 与原来逐项相同
 	if ( opts.shockwave ) opts.distortion = true; // P04 屏幕冲击波 = 扰动通道（distortion.js）
 	for ( const key of Object.keys( TODO_P2C ) ) {
 
@@ -109,6 +118,39 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 		sceneUV = screenUV.add( vec2( off.x.mul( screenSize.y.div( screenSize.x ) ), off.y.negate() ) );
 		color = color.sample( sceneUV );
 		passCount += 1;
+
+	}
+
+	// P04 屏幕冲击波（screenWave，ART-D5）：移植 pmndrs ShockWaveEffect（shock-wave.frag，Zlib）的思路 —— 波带 [radius, radius + waveSize] 里
+	// 按 (1 − cos θ) / 2 把采样点往波心拉（画面往外推），再乘 decay = max(extent − d², 0) / extent。和 pmndrs 不同的是距离 d 不用屏幕距离：
+	// 每道波带一个 2 × 2 矩阵 m（把相对波心的屏幕偏移 q，屏高单位、x 已乘纵横比，换成地面坐标 ÷ 归一化半径），所以波贴着地面、随透视压成椭圆，
+	// 只落在地面环附近，不会一路扩到整屏。推开方向沿屏幕上的径向。几道波的偏移相加后总长夹到 SCREEN_WAVE_MAX。
+	// 并进输出 shader：只是改场景色的采样坐标（多一次采样），不加全屏 pass、不要 MRT 附件，low 档也能开。
+	let waveSlots = null, waveRead = null;
+	if ( opts.screenWave ) {
+
+		waveSlots = [];
+		const aspect = screenSize.x.div( screenSize.y );
+		let woff = vec2( 0, 0 );
+		for ( let i = 0; i < SCREEN_WAVE_SLOTS; i ++ ) {
+
+			// c：波心（screenUV，y 向下）；m：(m.xy · q, m.zw · q) = 地面坐标；p：(radius, waveSize, amp, extent)，amp = 0 时这一槽不起作用
+			const c = uniform( new Vector2( 0.5, 0.5 ) ), m = uniform( new Vector4( 1, 0, 0, 1 ) ), p = uniform( new Vector4( - 1, 0.2, 0, 1.2 ) );
+			const q = screenUV.sub( c ).mul( vec2( aspect, 1 ) );
+			const g = vec2( dot( m.xy, q ), dot( m.zw, q ) );
+			const dist = g.length();
+			const x = dist.sub( p.x );
+			const band = step( 0, x ).mul( step( x, p.y ) );
+			const cs = float( 1 ).sub( cos( x.mul( Math.PI * 2 ).div( max( p.y, 1e-4 ) ) ) ).mul( 0.5 );
+			const decay = max( p.w.sub( dist.mul( dist ) ), 0 ).div( max( p.w, 1e-4 ) );
+			woff = woff.add( q.div( max( q.length(), 1e-5 ) ).mul( band.mul( cs ).mul( decay ).mul( p.z ) ) );
+			waveSlots.push( { c, m, p } );
+
+		}
+
+		woff = woff.mul( min( float( 1 ), float( SCREEN_WAVE_MAX ).div( max( woff.length(), 1e-6 ) ) ) );
+		sceneUV = sceneUV.sub( vec2( woff.x.div( aspect ), woff.y ) ).clamp( 0, 1 );
+		color = scenePass.getTextureNode( 'output' ).sample( sceneUV );
 
 	}
 
@@ -171,6 +213,7 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 		mrt: hasMrt, // director.usePipeline(pipe) 据此决定特效材质要不要挂 MRT
 		distortion: !! opts.distortion, // 有扰动通道时 Director 才画扰动网格
 		vignette: vignetteU, // 暗角强度 uniform（没开时 null；游戏可以在运行中改 .value）
+		screenWave: !! waveSlots, // 开了 P04 屏幕冲击波（输出 shader 里的 UV 推开）
 		options: Object.freeze( { ...opts, bloom: bloomOpts } ),
 		/** 上一次 render() 用的压暗量（只读；值来自绑定的 Director）。 */
 		get sceneDim() {
@@ -183,6 +226,22 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 
 			if ( ! isDimReader( fn ) ) throw new TypeError( '_bindDim 只接受 Director 的压暗读值函数（DimRamp.issueReader 发的）' );
 			dimRead = fn;
+
+		},
+		/**
+		 * P04：交进读冲击波参数的函数 fn(camera) → [{ cx, cy, m: [a, b, c, d], radius, waveSize, amp, extent }, …]（最多 SCREEN_WAVE_SLOTS 道，
+		 * 每次 render() 读一次；recipes/P04-screen-wave.js 的 bindScreenWave 交的是它的读值函数）。没开 screenWave 的管线读了也不用。
+		 */
+		_bindScreenWave( fn ) {
+
+			if ( typeof fn !== 'function' ) throw new TypeError( '_bindScreenWave 要一个返回冲击波参数列表的函数' );
+			waveRead = fn;
+
+		},
+		/** 上一次 render() 写进去的各槽冲击波幅度（屏高单位；没开 screenWave 时空数组）。 */
+		get screenWaveAmps() {
+
+			return waveSlots ? waveSlots.map( ( s ) => s.p.value.z ) : [];
 
 		},
 		/** 上一次 render() 用的色差强度（只读；值来自绑定的 Director，没开 ca 时恒为 0）。 */
@@ -202,6 +261,24 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 
 			dimU.value = dimRead ? Math.min( DIM_MAX, Math.max( 0, Number( dimRead() ) || 0 ) ) : 0;
 			if ( chromaU ) chromaU.value = chromaRead ? Math.min( CHROMA_MAX, Math.max( 0, Number( chromaRead() ) || 0 ) ) : 0;
+			if ( waveSlots ) {
+
+				const list = waveRead ? waveRead( camera ) : null;
+				for ( let i = 0; i < waveSlots.length; i ++ ) {
+
+					const w = list && list[ i ], s = waveSlots[ i ];
+					if ( w && w.amp > 0 ) {
+
+						s.c.value.set( w.cx, w.cy );
+						s.m.value.set( w.m[ 0 ], w.m[ 1 ], w.m[ 2 ], w.m[ 3 ] );
+						s.p.value.set( w.radius, w.waveSize, Math.min( SCREEN_WAVE_MAX, w.amp ), w.extent );
+
+					} else s.p.value.z = 0;
+
+				}
+
+			}
+
 			return pipeline.render();
 
 		},

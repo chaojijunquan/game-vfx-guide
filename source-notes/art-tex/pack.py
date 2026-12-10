@@ -33,6 +33,7 @@ import bake as B  # noqa: E402  只用 sRGB 编解码、抖动量化、盒式缩
 import slash as SL  # noqa: E402  D2 刀光带的三张贴图（全程序化）
 import dissolve as DS  # noqa: E402  D3 溶解噪声与灰烬碎片（全程序化）
 import shield as SH  # noqa: E402  D4 墨烟图集（全程序化）
+import slam as SM  # noqa: E402  D5 卡通尘团图集（全程序化）
 
 GEN = HERE / "gen"
 DST = ROOT / "demo" / "assets" / "vfx-tex"
@@ -220,6 +221,8 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
         files[name] = png(arr)
     for name, arr in SH.build().items():  # D4 护盾受击：代码生成
         files[name] = png(arr)
+    for name, arr in SM.build().items():  # D5 落地冲击波：代码生成
+        files[name] = png(arr)
     rows = np.nonzero(dust[..., 3].max(1) > 0.05)[0]
     track = None
     if baked is not None:
@@ -265,6 +268,10 @@ def build(baked: Path | None) -> tuple[dict[str, bytes], dict]:
             "ink_puff": {"kind": "data", "color": "data", "wrap": "clamp", "grid": [2, 2], "frames": 4,
                          "channels": "每格一团墨烟：R 浓淡 · G 团块受光 · B 侵蚀键（边缘低、团心高）· A 覆盖度",
                          "files": T("ink_puff_2x2_256.png", "ink_puff_2x2_256.png", "ink_puff_2x2_128.png")},
+            # D5 落地冲击波（slam.py）。卡通扬尘（M13-ground-slam.js dustNode 按 G 分 3 档色阶、按 B 侵蚀；low 档不出扬尘）
+            "toon_dust": {"kind": "data", "color": "data", "wrap": "clamp", "grid": [2, 2], "frames": 4,
+                          "channels": "每格一团卡通尘团：R 厚度 · G 球冠受光 · B 侵蚀键（团心高）· A 硬边覆盖度",
+                          "files": T("toon_dust_2x2_256.png", "toon_dust_2x2_256.png", "toon_dust_2x2_128.png")},
         },
     }
     return files, manifest
