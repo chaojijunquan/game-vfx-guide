@@ -18,6 +18,8 @@ verify_repo.py —— game-vfx-guide 仓库上线前自动化门禁自检：
   9. 浏览器验收（可选，加 --browser 才跑，默认门禁保持零依赖）：tests/browser/lab_check.py（Playwright 无头，含实验室六项
      与 engine_check.py 的引擎接入检查）。退出码 1（任何失败，含页面初始化失败、超时）即 FAIL；退出码 2 只表示环境问题
      （没装 playwright、浏览器或服务器起不来），记 SKIP；没装 playwright 时直接 SKIP
+  10. 贴图都已登记：demo/assets/vfx-tex/ 与 source-notes/art-tex/gen/ 下每个 PNG 都在 source-notes/asset-sources.md 里有一行，
+      尺寸与 sha1 和文件一致；登记里没有仓里不存在的文件；运行时清单 manifest.json 列的文件都在。两个目录都没有时 SKIP
 
 注意：本仓恰好是 three.js 特效仓，不设「禁止 three.js / .glb」检查（与 game-dev-guide 相反）。
 
@@ -49,6 +51,9 @@ SYNC_IGNORE = {"README.md"}
 VENDOR_DIR = ROOT / "demo" / "vendor"
 LICENSE_NAMES = {"license", "license.md", "license.txt", "copying", "copying.md", "copying.txt"}
 VENDOR_DOC_FILES = {"README.md", "PATCHES.md"}
+ASSET_DIRS = (ROOT / "demo" / "assets" / "vfx-tex", ROOT / "source-notes" / "art-tex" / "gen")
+ASSET_REGISTER = ROOT / "source-notes" / "asset-sources.md"
+ASSET_MANIFEST = ROOT / "demo" / "assets" / "vfx-tex" / "manifest.json"
 
 # P4 图文阶段按最终清单补全；示意图要求浅 / 深两套同名同数。
 REQUIRED_IMAGES = ("gif00-hero-showcase.gif", "lab-screenshot.png")
@@ -169,6 +174,52 @@ def check_code_sync() -> None:
             errors.append(f"[SYNC] Content drift between code/{r.as_posix()} and examples/{r.as_posix()}")
     if not src_files:
         notes.append("[INFO] [SYNC] code/ 下还没有参考实现文件（P2 补齐），镜像检查空跑通过")
+
+
+def check_asset_sources() -> None:
+    """贴图都已登记（来源、尺寸、sha1）：登记由 source-notes/art-tex/register.py 生成，这里只核对，不依赖 Pillow。"""
+    import hashlib
+    import json
+    import struct
+
+    pngs = [p for d in ASSET_DIRS if d.is_dir() for p in sorted(d.glob("*.png"))]
+    if not pngs and not ASSET_REGISTER.exists():
+        notes.append("[SKIP] [ASSET] 没有贴图目录，素材登记检查跳过")
+        return
+    if not ASSET_REGISTER.is_file():
+        errors.append(f"[ASSET] 有贴图但缺登记 {rel(ASSET_REGISTER)}（跑 python source-notes/art-tex/register.py）")
+        return
+    text = ASSET_REGISTER.read_text(encoding="utf-8")
+    rows = {m.group(1): (int(m.group(2)), int(m.group(3)), m.group(4), m.group(5).strip())
+            for m in re.finditer(r"^\| `([^`]+\.png)` \| (\d+) × (\d+) \| `([0-9a-f]{40})` \| (.*) \|$", text, re.M)}
+    for p in pngs:
+        key, data = rel(p), p.read_bytes()
+        row = rows.get(key)
+        if row is None:
+            errors.append(f"[ASSET] 贴图没有登记来源：{key}")
+            continue
+        size = struct.unpack(">II", data[16:24]) if data[:8] == b"\x89PNG\r\n\x1a\n" else (0, 0)
+        if (row[0], row[1]) != size:
+            errors.append(f"[ASSET] {key} 登记的尺寸 {row[0]} × {row[1]} 与文件 {size[0]} × {size[1]} 不一致")
+        if row[2] != hashlib.sha1(data).hexdigest():
+            errors.append(f"[ASSET] {key} 登记的 sha1 与文件不一致（贴图改过之后要重跑 register.py）")
+        if not row[3]:
+            errors.append(f"[ASSET] {key} 的来源一栏是空的")
+    for key in sorted(rows):
+        if not (ROOT / key).is_file():
+            errors.append(f"[ASSET] 登记里有、仓里没有：{key}")
+    if ASSET_MANIFEST.is_file():
+        manifest = json.loads(ASSET_MANIFEST.read_text(encoding="utf-8"))
+        listed = {f for t in manifest.get("textures", {}).values() for f in t.get("files", {}).values() if f}
+        for f in sorted(listed):
+            if not (ASSET_MANIFEST.parent / f).is_file():
+                errors.append(f"[ASSET] manifest.json 列了 {f}，目录里没有")
+        for p in sorted(ASSET_MANIFEST.parent.glob("*.png")):
+            if p.name not in listed:
+                errors.append(f"[ASSET] {rel(p)} 不在 manifest.json 里（没有哪一档用它）")
+    elif ASSET_DIRS[0].is_dir():
+        errors.append(f"[ASSET] 缺运行时贴图清单 {rel(ASSET_MANIFEST)}")
+    notes.append(f"[INFO] [ASSET] {len(pngs)} 张贴图都已登记来源（{rel(ASSET_REGISTER)}）")
 
 
 def check_markdown_links() -> None:
@@ -367,6 +418,7 @@ def main() -> int:
     check_markdown_links()
     check_images(args.allow_missing_assets)
     check_vendor_licenses()
+    check_asset_sources()
     check_script_self_tests()
     check_node_tests()
     if args.browser:
@@ -383,7 +435,7 @@ def main() -> int:
     print(
         f"[PASS] All repository gates passed in {mode}: 0 BOM, LF scripts, "
         f"{len(SKILLS)} self-contained skills <= {SKILL_MAX_LINES} lines, byte-synced code, "
-        f"0 broken links, vendor licenses ok, script self-tests green, engine unit tests green or skipped."
+        f"0 broken links, vendor licenses ok, textures registered, script self-tests green, engine unit tests green or skipped."
     )
     return 0
 

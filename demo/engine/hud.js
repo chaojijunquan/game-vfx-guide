@@ -126,7 +126,8 @@ export function overdrawHudLine( o, mode ) {
 	const r = o.readings && o.readings.total ? o.readings.total[ mode ] : null;
 	if ( ! r ) return { text: 'N/A（等待首个样本）', level: 'na' };
 	const pk = ( o.peaks && o.peaks[ mode ] ) || { p95: 0 };
-	// 层数读数 = layers（max(覆盖区 p95, ≥2 层像素的 p95)，ENG-2b-FIX）；旧读数没有 layers 时退回 p95
+	// 层数读数 = layers（第 N 高像素的层数，N 按离屏目标像素数等比缩放；覆盖像素少于 N 时取覆盖区 p95 —— meters.js overdrawStats，ENG-2b-FIX2）；
+	// 旧读数没有 layers 时退回 p95
 	const lay = ( x ) => ( x.layers ?? x.p95 ?? 0 );
 	const top = Math.max( lay( r ), lay( pk ) );
 	const sat = !! ( r.saturated || pk.saturated || pk.saturatedSeen );

@@ -397,7 +397,7 @@ function telegraphMaterial() {
  * quarks 行为：旋入。每步把速度改成「朝 center 的向心分量 + 绕 axis 的切向分量」，向心随寿命加快（越近越快）；
  * 进到 kill 以内就结束寿命。center / axis 由配方每步写（世界坐标）。无随机数（确定性）。
  */
-class SpiralIn {
+export class SpiralIn {
 
 	constructor( { pull, swirl, kill } ) {
 

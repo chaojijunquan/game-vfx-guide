@@ -260,7 +260,7 @@ def d1_budget(budgets: dict, overdraw: dict, exported_by: str, tier: str = "high
                 for fid, v in low.items() if isinstance(v, dict) and "draw_calls" in v}
         meta["mobile_tier"] = {
             "tier": "low",
-            "note": ("手机用 low 档（没有 bloom 与扭曲、余烬不出、粒子约三成）。本文件的顶层数字是 " + tier + " 档；low 档读数在 tiers.low，"
+            "note": ("手机用 low 档（没有 bloom 与扭曲、贴图取小图、爆炸用纯单帧不加载烘焙图集、不画尘团、粒子约三成）。本文件的顶层数字是 " + tier + " 档；low 档读数在 tiers.low，"
                      "按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数"),
             "limits": MOBILE_LIMITS,
             "over_limit": {k: v for k, v in over.items() if v},
@@ -460,13 +460,16 @@ def shake_boxes(m: dict, w: int, h: int) -> tuple[tuple[int, int, int, int], tup
 # ENG-2b 第 10 条：实验室 D1 管线 high / med 档打开扰动通道（lab.js pipelineOptions），冲击的扭曲波（C01 wave，命中后 0–0.4 s）第一次画出来：
 # 4a85998a / 1.1746% → 5e5b5b21 / 1.1719%（同日，同环境）。只有 high / med 档命中后 0.4 s 内的帧变了（目标和地面网格被扭曲波偏移采样）；
 # low 档、命中之前的帧逐像素不变（D1 两种后端 × 两档 × 3 个 seed 共 28 帧对照）。其余 ENG-2b 改动前后 D1 逐像素不变。
-GOLDEN_HASH = "5e5b5b21"
-GOLDEN_BRIGHT = 1.1719
+# ART-TEX 阶段 2：D1 改用贴图配方（C02b / C01b：烘焙序列帧 + 单帧精灵 + 运行时细节平铺图，贴图在 demo/assets/vfx-tex/），画面整个换了：
+# 5e5b5b21 / 1.1719% → 5fc734d3 / 1.7768%（2026-12-09，本机 Chrome 无头）。引擎核心与管线没动；全程序化的旧画法还在 game.html 里用。
+GOLDEN_HASH = "5fc734d3"
+GOLDEN_BRIGHT = 1.7768
 # 飞行段金标（ENG-2b-FIX2，审查 P2）：上面那一帧在命中之后，弹体已停发烟丝，按距离补发粒子这类回归在那一帧看不出来。
 # t = 0.9 high 档 seed 1：火球在飞、每步都在补发烟丝（ENG-2b-FIX 改出生帧后这一帧多了一条暗红烟丝：d81e804f → 5330d5f0）。
 GOLDEN_FLIGHT_QS = "fx=D1&t=0.9&seed=1&paused=1&hud=0&tier=high"
-GOLDEN_FLIGHT_HASH = "5330d5f0"
-GOLDEN_FLIGHT_BRIGHT = 0.5317
+# ART-TEX 阶段 2（同上）：5330d5f0 / 0.5317% → ce1703f7 / 0.3472%。这一帧火球在飞：火舌序列帧、火团头、按路程累积补发的烟丝都在画。
+GOLDEN_FLIGHT_HASH = "ce1703f7"
+GOLDEN_FLIGHT_BRIGHT = 0.3472
 
 
 def run_caps(browser, base: str, want: list[str], method: str, results: list[dict], guarded) -> None:

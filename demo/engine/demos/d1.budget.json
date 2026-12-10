@@ -4,31 +4,31 @@
   "effects": [
     {
       "id": "D1-fireball",
-      "particles": 76,
+      "particles": 35,
       "emitters": 3,
-      "draw_calls": 8,
-      "draw_calls_max": 8,
+      "draw_calls": 6,
+      "draw_calls_max": 6,
       "post_passes": 0,
-      "texture_kb": 52,
-      "duration_ms": 1850,
+      "texture_kb": 2164,
+      "duration_ms": 1767,
       "flash_times_ms": [],
       "start_ms": 0,
       "has_low_tier_fallback": true,
-      "layer_count": 6,
+      "layer_count": 7,
       "layer_lint": [],
-      "bright_coverage_pct": 1.221,
+      "bright_coverage_pct": 0.608,
       "fullscreen_flash": false,
-      "overdraw_layers": 9,
-      "overdraw_hot_area": 0.3341
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.01
     },
     {
       "id": "D1-impact",
-      "particles": 85,
-      "emitters": 5,
-      "draw_calls": 15,
-      "draw_calls_max": 15,
+      "particles": 30,
+      "emitters": 2,
+      "draw_calls": 6,
+      "draw_calls_max": 6,
       "post_passes": 2,
-      "texture_kb": 414,
+      "texture_kb": 2822,
       "duration_ms": 3250,
       "flash_times_ms": [
         0
@@ -37,18 +37,18 @@
       "has_low_tier_fallback": true,
       "layer_count": 8,
       "layer_lint": [],
-      "bright_coverage_pct": 2.094,
+      "bright_coverage_pct": 2.65,
       "fullscreen_flash": false,
-      "overdraw_layers": 19,
-      "overdraw_hot_area": 7.1211
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.0031
     }
   ],
   "scene": {
-    "peak_concurrent_effects": 4,
-    "global_particles": 141,
-    "frame_draw_calls": 40,
-    "gpu_frame_ms": 0.356,
-    "bright_coverage_pct": 2.094
+    "peak_concurrent_effects": 3,
+    "global_particles": 65,
+    "frame_draw_calls": 30,
+    "gpu_frame_ms": 0.11,
+    "bright_coverage_pct": 2.65
   },
   "accessibility": {
     "reduced_flash": true,
@@ -60,24 +60,38 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 444,
+    "meter_samples": 445,
     "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
-      "frame_peak": 40,
-      "vfx_peak": 17,
-      "non_vfx_peak": 24,
-      "no_effect_peak": "未测：整段一直有特效在场"
+      "frame_peak": 30,
+      "vfx_peak": 8,
+      "non_vfx_peak": 23,
+      "no_effect_peak": 21
     },
     "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
-    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕、余烬）不并入，hdr 是按材质系数估算的值",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
     "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
-    "particles_note": "D1-fireball = fireball（gather 126/s、flame 每 0.13 m 一颗、embers 36/s；网格 5 个），本档峰值 76 颗；D1-impact = impact（billows 爆发 12 + 爆点表 5 次、sparks 爆发 14、smoke 爆发 18、debris 爆发 16；网格 6 个） + scorch（纯网格 4 个） + embers（rise 40/s；只在 med / high 出），本档峰值 85 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "particles_note": "D1-fireball = fireball（gather 63/s、smoke 每 0.312 m 一颗、embers 30/s；网格 3 个），本档峰值 35 颗；D1-impact = impact（sparks 爆发 14、embers 爆发 16；网格 3 个） + scorch（纯网格 1 个），本档峰值 30 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
     "textures": {
       "D1-fireball": [
         {
-          "key": "star:64:4:22",
-          "kb": 22,
+          "key": "atlas:fire_loop_8x8_512.png",
+          "kb": 1366,
+          "defs": [
+            "fireball"
+          ]
+        },
+        {
+          "key": "atlas:tiles_256.png",
+          "kb": 342,
+          "defs": [
+            "fireball"
+          ]
+        },
+        {
+          "key": "atlas:fire_ball_256.png",
+          "kb": 342,
           "defs": [
             "fireball"
           ]
@@ -97,8 +111,8 @@
           ]
         },
         {
-          "key": "radial:16:1.2:false",
-          "kb": 2,
+          "key": "atlas:ember_2x2_128.png",
+          "kb": 86,
           "defs": [
             "fireball"
           ]
@@ -106,15 +120,30 @@
       ],
       "D1-impact": [
         {
-          "key": "star:64:4:22",
-          "kb": 22,
+          "key": "atlas:fire_burst_256.png",
+          "kb": 342,
           "defs": [
             "impact"
           ]
         },
         {
-          "key": "puff:64:5:0.9:0.8",
-          "kb": 22,
+          "key": "atlas:tiles_256.png",
+          "kb": 342,
+          "defs": [
+            "impact",
+            "scorch"
+          ]
+        },
+        {
+          "key": "atlas:explosion_8x8_512.png",
+          "kb": 1366,
+          "defs": [
+            "impact"
+          ]
+        },
+        {
+          "key": "atlas:dust_burst_256.png",
+          "kb": 342,
           "defs": [
             "impact"
           ]
@@ -127,32 +156,17 @@
           ]
         },
         {
-          "key": "puff:64:11:0.9:0.55",
-          "kb": 22,
+          "key": "atlas:ember_2x2_128.png",
+          "kb": 86,
           "defs": [
             "impact"
           ]
         },
         {
-          "key": "radial:16:0.4:true",
-          "kb": 2,
-          "defs": [
-            "impact",
-            "embers"
-          ]
-        },
-        {
-          "key": "crack:256:{\"seed\":5,\"rays\":13,\"cells\":6,\"warp\":0.08}",
+          "key": "atlas:decal_256.png",
           "kb": 342,
           "defs": [
             "scorch"
-          ]
-        },
-        {
-          "key": "radial:16:1.3:false",
-          "kb": 2,
-          "defs": [
-            "embers"
           ]
         }
       ]
@@ -173,188 +187,188 @@
       "tiers": {
         "high": {
           "D1-fireball": {
-            "layers": 9,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 9,
-            "covered_p95": 7,
-            "p95_multi": 9,
-            "max": 13,
-            "fragments_per_covered": 1.984,
-            "covered_pct": 4.608,
-            "step": 45,
-            "t_s": 0.75,
-            "surviving_layers": 4,
-            "surviving_p95": 6,
-            "surviving_max": 8,
-            "peak_max": 14,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 6,
+            "fragments_per_covered": 1.974,
+            "covered_pct": 4.468,
+            "step": 50,
+            "t_s": 0.8333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.3341
+            "hot_area_pct": 0.01
           },
           "D1-impact": {
-            "layers": 19,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 14,
-            "covered_p95": 7,
-            "p95_multi": 14,
-            "max": 26,
-            "fragments_per_covered": 1.931,
-            "covered_pct": 46.042,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_layers": 12,
-            "surviving_p95": 12,
-            "surviving_max": 20,
-            "peak_max": 26,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 7,
+            "fragments_per_covered": 1.67,
+            "covered_pct": 21.04,
+            "step": 70,
+            "t_s": 1.1667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 7.1211
+            "hot_area_pct": 0.0031
           },
           "scene": {
-            "layers": 19,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 13,
-            "covered_p95": 7,
-            "p95_multi": 13,
-            "max": 26,
-            "fragments_per_covered": 1.972,
-            "covered_pct": 49.715,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_layers": 12,
-            "surviving_p95": 10,
-            "surviving_max": 20,
-            "peak_max": 26,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 7,
+            "fragments_per_covered": 1.638,
+            "covered_pct": 24.165,
+            "step": 70,
+            "t_s": 1.1667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 7.2238
+            "hot_area_pct": 0.01
           }
         },
         "med": {
           "D1-fireball": {
-            "layers": 9,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 9,
-            "covered_p95": 7,
-            "p95_multi": 9,
-            "max": 13,
-            "fragments_per_covered": 2.002,
-            "covered_pct": 3.938,
-            "step": 51,
-            "t_s": 0.85,
-            "surviving_layers": 4,
-            "surviving_p95": 6,
-            "surviving_max": 8,
-            "peak_max": 14,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 6,
+            "fragments_per_covered": 1.914,
+            "covered_pct": 4.253,
+            "step": 49,
+            "t_s": 0.8167,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.4375
+            "hot_area_pct": 0.0054
           },
           "D1-impact": {
-            "layers": 16,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 12,
-            "covered_p95": 7,
-            "p95_multi": 12,
-            "max": 19,
-            "fragments_per_covered": 1.858,
-            "covered_pct": 46.042,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_layers": 9,
-            "surviving_p95": 9,
-            "surviving_max": 16,
-            "peak_max": 19,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 6,
+            "fragments_per_covered": 1.665,
+            "covered_pct": 21.04,
+            "step": 70,
+            "t_s": 1.1667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 7.2423
+            "hot_area_pct": 0.0062
           },
           "scene": {
-            "layers": 16,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 12,
-            "covered_p95": 7,
-            "p95_multi": 12,
-            "max": 19,
-            "fragments_per_covered": 1.88,
-            "covered_pct": 48.328,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_layers": 9,
-            "surviving_p95": 8,
-            "surviving_max": 16,
-            "peak_max": 19,
+            "layers_multi": 4,
+            "covered_p95": 3,
+            "p95_multi": 4,
+            "max": 6,
+            "fragments_per_covered": 1.637,
+            "covered_pct": 22.48,
+            "step": 70,
+            "t_s": 1.1667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 7.2832
+            "hot_area_pct": 0.0062
           }
         },
         "low": {
           "D1-fireball": {
-            "layers": 8,
+            "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 8,
-            "covered_p95": 6,
-            "p95_multi": 8,
-            "max": 10,
-            "fragments_per_covered": 1.827,
-            "covered_pct": 4.562,
-            "step": 45,
-            "t_s": 0.75,
-            "surviving_layers": 4,
-            "surviving_p95": 6,
-            "surviving_max": 8,
-            "peak_max": 10,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.442,
+            "covered_pct": 2.88,
+            "step": 16,
+            "t_s": 0.2667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 2,
+            "peak_max": 3,
             "saturated": false,
             "hot_area_limit": 3,
-            "hot_area_pct": 0.6867
+            "hot_area_pct": 0
           },
           "D1-impact": {
-            "layers": 14,
+            "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 12,
-            "covered_p95": 10,
-            "p95_multi": 12,
-            "max": 16,
-            "fragments_per_covered": 3.229,
-            "covered_pct": 11.329,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_layers": 8,
-            "surviving_p95": 8,
-            "surviving_max": 13,
-            "peak_max": 16,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.161,
+            "covered_pct": 17.986,
+            "step": 68,
+            "t_s": 1.1333,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 1,
+            "peak_max": 3,
             "saturated": false,
             "hot_area_limit": 3,
-            "hot_area_pct": 6.8187
+            "hot_area_pct": 0
           },
           "scene": {
-            "layers": 14,
+            "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 12,
-            "covered_p95": 10,
-            "p95_multi": 12,
-            "max": 16,
-            "fragments_per_covered": 2.953,
-            "covered_pct": 13.347,
-            "step": 71,
-            "t_s": 1.1833,
-            "surviving_layers": 8,
-            "surviving_p95": 7,
-            "surviving_max": 13,
-            "peak_max": 16,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.442,
+            "covered_pct": 2.88,
+            "step": 16,
+            "t_s": 0.2667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 2,
+            "peak_max": 3,
             "saturated": false,
             "hot_area_limit": 3,
-            "hot_area_pct": 6.8673
+            "hot_area_pct": 0
           }
         }
       },
@@ -363,260 +377,150 @@
       "discard_materials": 0,
       "breakdown": {
         "D1-fireball": {
-          "step": 45,
-          "t": 0.75,
-          "layers": 9,
-          "p95": 7,
-          "p95Multi": 9,
-          "max": 13,
-          "fragmentsPerCovered": 1.984,
-          "coveredPct": 4.608,
-          "hotPixels": 160,
+          "step": 50,
+          "t": 0.8333,
+          "layers": 4,
+          "p95": 3,
+          "p95Multi": 4,
+          "max": 6,
+          "fragmentsPerCovered": 1.974,
+          "coveredPct": 4.468,
+          "hotPixels": 227,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
-              "name": "fireball.orbs",
-              "kind": "mesh",
-              "fragments": 6761,
-              "coveredPct": 3.62,
-              "max": 9,
-              "hotMean": 7.287,
+              "name": "batch1[fireball.smoke]",
+              "kind": "batch",
+              "fragments": 709,
+              "coveredPct": 0.461,
+              "max": 3,
+              "hotMean": 1.181,
               "layersWithout": 3,
               "p95Without": 3
             },
             {
-              "name": "fireball.shell",
+              "name": "fireball.flame",
               "kind": "mesh",
-              "fragments": 1787,
-              "coveredPct": 1.362,
-              "max": 2,
-              "hotMean": 1,
-              "layersWithout": 8,
-              "p95Without": 6
-            },
-            {
-              "name": "fireball.tongues",
-              "kind": "mesh",
-              "fragments": 598,
-              "coveredPct": 0.461,
+              "fragments": 3508,
+              "coveredPct": 2.707,
               "max": 1,
               "hotMean": 1,
-              "layersWithout": 8,
-              "p95Without": 6
+              "layersWithout": 3,
+              "p95Without": 2
             },
             {
-              "name": "batch1[fireball.flame]",
-              "kind": "batch",
-              "fragments": 412,
-              "coveredPct": 0.221,
-              "max": 3,
-              "hotMean": 0.188,
-              "layersWithout": 9,
-              "p95Without": 7
-            },
-            {
-              "name": "fireball.core",
+              "name": "fireball.haze",
               "kind": "mesh",
-              "fragments": 173,
-              "coveredPct": 0.133,
-              "max": 2,
-              "hotMean": 0.113,
-              "layersWithout": 9,
-              "p95Without": 7
-            },
-            {
-              "name": "fireball.telegraph",
-              "kind": "mesh",
-              "fragments": 1849,
-              "coveredPct": 1.427,
+              "fragments": 2500,
+              "coveredPct": 1.929,
               "max": 1,
-              "hotMean": 0.069,
-              "layersWithout": 9,
-              "p95Without": 7
+              "hotMean": 1,
+              "layersWithout": 3,
+              "p95Without": 2
+            },
+            {
+              "name": "fireball.head",
+              "kind": "mesh",
+              "fragments": 4560,
+              "coveredPct": 3.519,
+              "max": 1,
+              "hotMean": 0.96,
+              "layersWithout": 3,
+              "p95Without": 3
             },
             {
               "name": "batch0[fireball.gather]",
               "kind": "batch",
-              "fragments": 264,
-              "coveredPct": 0.194,
-              "max": 2,
-              "hotMean": 0.025,
-              "layersWithout": 9,
-              "p95Without": 7
+              "fragments": 122,
+              "coveredPct": 0.094,
+              "max": 1,
+              "hotMean": 0.141,
+              "layersWithout": 4,
+              "p95Without": 3
             },
             {
               "name": "batch2[fireball.embers]",
               "kind": "batch",
-              "fragments": 4,
-              "coveredPct": 0.003,
+              "fragments": 32,
+              "coveredPct": 0.025,
               "max": 1,
-              "hotMean": 0.019,
-              "layersWithout": 9,
-              "p95Without": 7
+              "hotMean": 0.141,
+              "layersWithout": 4,
+              "p95Without": 3
             }
           ]
         },
         "D1-impact": {
-          "step": 71,
-          "t": 1.1833,
-          "layers": 19,
-          "p95": 7,
-          "p95Multi": 14,
-          "max": 26,
-          "fragmentsPerCovered": 1.931,
-          "coveredPct": 46.042,
-          "hotPixels": 170,
+          "step": 70,
+          "t": 1.1667,
+          "layers": 4,
+          "p95": 3,
+          "p95Multi": 4,
+          "max": 7,
+          "fragmentsPerCovered": 1.67,
+          "coveredPct": 21.04,
+          "hotPixels": 796,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
-              "name": "batch5[impact.smoke]",
-              "kind": "batch",
-              "fragments": 10071,
-              "coveredPct": 1.62,
-              "max": 14,
-              "hotMean": 8.135,
-              "layersWithout": 16,
-              "p95Without": 6
-            },
-            {
-              "name": "batch3[impact.billows]",
-              "kind": "batch",
-              "fragments": 10376,
-              "coveredPct": 1.88,
-              "max": 14,
-              "hotMean": 4.159,
-              "layersWithout": 18,
-              "p95Without": 6
-            },
-            {
-              "name": "batch6[impact.debris]",
-              "kind": "batch",
-              "fragments": 347,
-              "coveredPct": 0.136,
-              "max": 7,
-              "hotMean": 1.047,
-              "layersWithout": 18,
-              "p95Without": 7
+              "name": "impact.burst",
+              "kind": "mesh",
+              "fragments": 22500,
+              "coveredPct": 17.361,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 3,
+              "p95Without": 3
             },
             {
               "name": "impact.waveMesh",
               "kind": "mesh",
-              "fragments": 59670,
-              "coveredPct": 46.042,
+              "fragments": 15377,
+              "coveredPct": 11.865,
               "max": 1,
-              "hotMean": 1,
-              "layersWithout": 18,
-              "p95Without": 13
+              "hotMean": 0.931,
+              "layersWithout": 3,
+              "p95Without": 3
             },
             {
-              "name": "impact.glow",
+              "name": "scorch.decal",
               "kind": "mesh",
-              "fragments": 12432,
-              "coveredPct": 9.593,
+              "fragments": 4327,
+              "coveredPct": 3.339,
               "max": 1,
-              "hotMean": 1,
-              "layersWithout": 18,
-              "p95Without": 6
+              "hotMean": 0.931,
+              "layersWithout": 3,
+              "p95Without": 2
             },
             {
-              "name": "scorch.char",
+              "name": "impact.dust",
               "kind": "mesh",
-              "fragments": 3778,
-              "coveredPct": 2.915,
+              "fragments": 2948,
+              "coveredPct": 2.275,
               "max": 1,
-              "hotMean": 0.647,
-              "layersWithout": 18,
-              "p95Without": 6
+              "hotMean": 0.931,
+              "layersWithout": 3,
+              "p95Without": 3
             },
             {
-              "name": "scorch.debris",
-              "kind": "mesh",
-              "fragments": 3775,
-              "coveredPct": 2.913,
-              "max": 1,
-              "hotMean": 0.647,
-              "layersWithout": 18,
-              "p95Without": 6
-            },
-            {
-              "name": "scorch.dark",
-              "kind": "mesh",
-              "fragments": 3771,
-              "coveredPct": 2.91,
-              "max": 1,
-              "hotMean": 0.647,
-              "layersWithout": 18,
-              "p95Without": 6
-            },
-            {
-              "name": "scorch.glow",
-              "kind": "mesh",
-              "fragments": 3771,
-              "coveredPct": 2.91,
-              "max": 1,
-              "hotMean": 0.647,
-              "layersWithout": 18,
-              "p95Without": 6
-            },
-            {
-              "name": "impact.ring",
-              "kind": "mesh",
-              "fragments": 3182,
-              "coveredPct": 2.455,
-              "max": 1,
-              "hotMean": 0.647,
-              "layersWithout": 18,
-              "p95Without": 6
-            },
-            {
-              "name": "batch4[impact.sparks]",
+              "name": "batch4[impact.embers]",
               "kind": "batch",
-              "fragments": 129,
-              "coveredPct": 0.07,
-              "max": 6,
-              "hotMean": 0.406,
-              "layersWithout": 19,
-              "p95Without": 7
+              "fragments": 291,
+              "coveredPct": 0.138,
+              "max": 5,
+              "hotMean": 0.171,
+              "layersWithout": 4,
+              "p95Without": 3
             },
             {
-              "name": "impact.streaks",
-              "kind": "mesh",
-              "fragments": 206,
-              "coveredPct": 0.128,
-              "max": 3,
-              "hotMean": 0.4,
-              "layersWithout": 19,
-              "p95Without": 7
-            },
-            {
-              "name": "impact.star",
-              "kind": "mesh",
-              "fragments": 2879,
-              "coveredPct": 2.221,
-              "max": 1,
-              "hotMean": 0.353,
-              "layersWithout": 19,
-              "p95Without": 7
-            },
-            {
-              "name": "impact.blast",
-              "kind": "mesh",
-              "fragments": 807,
-              "coveredPct": 0.623,
-              "max": 1,
-              "hotMean": 0.353,
-              "layersWithout": 19,
-              "p95Without": 7
-            },
-            {
-              "name": "batch7[embers.rise]",
+              "name": "batch3[impact.sparks]",
               "kind": "batch",
-              "fragments": 3,
-              "coveredPct": 0.002,
-              "max": 1,
-              "hotMean": 0,
-              "layersWithout": 19,
-              "p95Without": 7
+              "fragments": 90,
+              "coveredPct": 0.046,
+              "max": 4,
+              "hotMean": 0.068,
+              "layersWithout": 4,
+              "p95Without": 3
             }
           ]
         }
@@ -627,93 +531,93 @@
     "tiers": {
       "high": {
         "D1-fireball": {
-          "particles": 76,
+          "particles": 35,
           "emitters": 3,
-          "draw_calls": 8,
-          "draw_calls_max": 8,
-          "texture_kb": 52,
-          "duration_ms": 1850,
-          "bright_coverage_pct": 1.221,
-          "overdraw_layers": 9,
-          "overdraw_hot_area": 0.3341
+          "draw_calls": 6,
+          "draw_calls_max": 6,
+          "texture_kb": 2164,
+          "duration_ms": 1767,
+          "bright_coverage_pct": 0.608,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.01
         },
         "D1-impact": {
-          "particles": 85,
-          "emitters": 5,
-          "draw_calls": 15,
-          "draw_calls_max": 15,
-          "texture_kb": 414,
+          "particles": 30,
+          "emitters": 2,
+          "draw_calls": 6,
+          "draw_calls_max": 6,
+          "texture_kb": 2822,
           "duration_ms": 3250,
-          "bright_coverage_pct": 2.094,
-          "overdraw_layers": 19,
-          "overdraw_hot_area": 7.1211
+          "bright_coverage_pct": 2.65,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0031
         },
         "scene": {
-          "global_particles": 141,
-          "frame_draw_calls": 40,
-          "bright_coverage_pct": 2.094,
-          "peak_concurrent_effects": 4
+          "global_particles": 65,
+          "frame_draw_calls": 30,
+          "bright_coverage_pct": 2.65,
+          "peak_concurrent_effects": 3
         },
         "peak_flashes_per_s": 0
       },
       "med": {
         "D1-fireball": {
-          "particles": 49,
+          "particles": 22,
           "emitters": 3,
-          "draw_calls": 8,
-          "draw_calls_max": 8,
-          "texture_kb": 52,
-          "duration_ms": 1850,
-          "bright_coverage_pct": 1.215,
-          "overdraw_layers": 9,
-          "overdraw_hot_area": 0.4375
+          "draw_calls": 6,
+          "draw_calls_max": 6,
+          "texture_kb": 2164,
+          "duration_ms": 1750,
+          "bright_coverage_pct": 0.594,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0054
         },
         "D1-impact": {
-          "particles": 58,
-          "emitters": 5,
-          "draw_calls": 15,
-          "draw_calls_max": 15,
-          "texture_kb": 414,
+          "particles": 18,
+          "emitters": 2,
+          "draw_calls": 6,
+          "draw_calls_max": 6,
+          "texture_kb": 2822,
           "duration_ms": 3250,
-          "bright_coverage_pct": 1.91,
-          "overdraw_layers": 16,
-          "overdraw_hot_area": 7.2423
+          "bright_coverage_pct": 2.645,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0062
         },
         "scene": {
-          "global_particles": 92,
-          "frame_draw_calls": 40,
-          "bright_coverage_pct": 1.91,
-          "peak_concurrent_effects": 4
+          "global_particles": 40,
+          "frame_draw_calls": 30,
+          "bright_coverage_pct": 2.645,
+          "peak_concurrent_effects": 3
         },
         "peak_flashes_per_s": 0
       },
       "low": {
         "D1-fireball": {
-          "particles": 24,
+          "particles": 11,
           "emitters": 3,
-          "draw_calls": 8,
-          "draw_calls_max": 8,
-          "texture_kb": 52,
-          "duration_ms": 1700,
-          "bright_coverage_pct": 1.221,
-          "overdraw_layers": 8,
-          "overdraw_hot_area": 0.6867
+          "draw_calls": 5,
+          "draw_calls_max": 6,
+          "texture_kb": 820,
+          "duration_ms": 1750,
+          "bright_coverage_pct": 0.556,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0
         },
         "D1-impact": {
-          "particles": 34,
-          "emitters": 4,
-          "draw_calls": 13,
-          "draw_calls_max": 14,
-          "texture_kb": 412,
+          "particles": 9,
+          "emitters": 2,
+          "draw_calls": 4,
+          "draw_calls_max": 5,
+          "texture_kb": 880,
           "duration_ms": 3250,
-          "bright_coverage_pct": 1.75,
-          "overdraw_layers": 14,
-          "overdraw_hot_area": 6.8187
+          "bright_coverage_pct": 3.35,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0
         },
         "scene": {
-          "global_particles": 55,
-          "frame_draw_calls": 25,
-          "bright_coverage_pct": 1.75,
+          "global_particles": 19,
+          "frame_draw_calls": 15,
+          "bright_coverage_pct": 3.35,
           "peak_concurrent_effects": 3
         },
         "peak_flashes_per_s": 0
@@ -721,20 +625,13 @@
     },
     "mobile_tier": {
       "tier": "low",
-      "note": "手机用 low 档（没有 bloom 与扭曲、余烬不出、粒子约三成）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "note": "手机用 low 档（没有 bloom 与扭曲、贴图取小图、爆炸用纯单帧不加载烘焙图集、不画尘团、粒子约三成）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
       "limits": {
         "draw_calls": 15,
         "emitters": 4,
         "overdraw_layers": 3
       },
-      "over_limit": {
-        "D1-fireball": {
-          "overdraw_layers": 8
-        },
-        "D1-impact": {
-          "overdraw_layers": 14
-        }
-      }
+      "over_limit": {}
     },
     "exported_by": "python tests/browser/lab_check.py --budget-out，2026-12-09，Playwright 无头（channel=chrome），?fx=D1&tier=high|med|low&meter=full&seed=1，每档两个完整循环（模拟 7.4 s）；overdraw：?meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量"
   }

@@ -1,38 +1,46 @@
 // D1 —— 火球投射 + 命中（N2 N1 · S4 写实 · fire）
-// 配方：C02 投射物三段 · C12 火转烟 · C01 冲击叠层 · K01 quarks 批 · M15 地面焦痕 · 瞬时光源（光池）
-// 关键参数（设计书 §3.2 D1 行，出处 G2 §1.2 ultra Fireball / G2 §1.1 rollshade impact）：蓄力 0.7 s、平均 18 m/s；冲击叠层按 power 开关。
-// 画面按 G6 美术标尺 §8.1 D1 行（ART-D1 返工，2026-12-09；各层取值的出处写在配方的具名常量上）：
-//   蓄力    旋入的收拢轨迹 + 两道往掌心收的预兆火环（宽窄、半径被噪声推得不匀，断成几段），弹体先胀后收
-//   飞行    先一冲再越飞越快；火焰本体（流动的火焰纹理、被撕开的迎风缘、偏前的泪滴形白热小芯、暗红破边）+ 火舌（3 条后弯）+
-//           12 个递减光团尾 + 掉落火星 + 拖尾烟丝（拉伸面片：被尾流拉开、相互搭接，不是一串圆团）
-//   命中    暖色星芒 → 小热核 + 8 道放射火花线 → 12 颗七色标火球团（朝来向一侧喷，不盖住目标）+ 5 次次级小爆 → 火星针 14 →
-//           碎块 16 + 尘环 18（晚 30 ms，贴地推开；按场景环境光上色，头四成寿命被火照亮）→
-//           3 道地面环（逐道晚 70 ms；一出来就是断开的几段弧，外沿不齐、宽窄起伏）→ 扭曲波（接法 c 且管线开 distortion 才画；实验室的 D1 管线没开）
-//   焦痕    冲击那一刻裂纹白热 → 橙 → 红 → 冷成暗痕（焦黑底 + 三层裂纹贴花），留 3.2 s，末段被噪声啃掉
-// 三档：high 软粒子 + 选择性 bloom；med 发射 × 0.6、bloom 半分辨率；low 发射 × 0.3、无软粒子、无 bloom（光晕加强改物体级发光）、
-//       余烬预设不创建（tierMask）。火球团和尘环在 med / low 档补颗数（C01 的 tierGain），免得只剩三四团不成形。
-//       low 档另外少画：放射火花线 8 → 5 道、地面环 3 → 1 道、光团尾 12 → 6 个。手机用 low 档（读数与对照见 d1.budget.json 的 _meta.tiers / mobile_tier）。
-// 绘制：火球 5 个网格 + 3 批粒子 = 8 次；冲击 5 个网格 + 4 批 + 焦痕 4 个网格（+ 余烬 1 批，med / high）= 13 / 14 次。
+// 配方：C02b 贴图火球 · C01b 贴图冲击（含焦痕贴花）· K01 quarks 批 · 瞬时光源（光池）· 贴图清单 demo/assets/vfx-tex/（atlas.js 加载）
+// 关键参数（设计书 §3.2 D1 行，出处 G2 §1.2 ultra Fireball / G2 §1.1 rollshade impact）：蓄力 0.7 s、平均 18 m/s。
+// 画面（ART-TEX 阶段 2，2026-12-09：用贴图代替多层粒子与网格叠层；做法与读数见 source-notes/p2-notes.md「ART-TEX 阶段 2」）：
+//   蓄力    旋入的收拢轨迹 + 掌心一团火（单帧火团，流动扭曲）先胀后收，火舌朝上舔
+//   飞行    先一冲再越飞越快；火团头（单帧 + 流动扭曲 + 光晕）+ 火舌尾（流体烘焙的循环序列帧，转到尾巴方向并拉长）+ 拖尾烟丝（暗层）+ 掉落余烬 + 热浪扰动
+//   命中    一张面片里：单帧火团（头半秒的细节，白热 → 降温 → 从暗处熄）交给烘焙的「爆炸转烟」序列帧（管运动），加径向辉光；
+//           贴地尘团（单帧，横向推开、往上翻，按场景环境光上色）+ 余烬 + 火星针 + 冲击波扰动（环形面片）+ 瞬时光源
+//   焦痕    一张贴地面片：焦痕 + 放射裂纹，冲击那一刻裂缝发烫 → 橙 → 红 → 冷成暗缝，留 3.2 s，末段被噪声啃掉
+// 三档：贴图在加载时按档位取（high / med 大图 + 烘焙爆炸；low 小图、纯单帧爆炸、不画尘团）。high 软粒子 + 选择性 bloom；
+//       med 发射 × 0.6、bloom 半分辨率；low 发射 × 0.3、无 bloom（光晕加强）、无扰动。运行中切档不换贴图。
+//       手机用 low 档（读数与对照见 d1.budget.json 的 _meta.tiers / mobile_tier）。
+// 绘制：火球 2 张面片 + 热浪 1 + 3 批粒子（收拢轨迹、烟丝、余烬）；冲击 2 张面片 + 冲击波 1 + 2 批粒子 + 焦痕 1。
 // 期望读数（§3.2）：高亮峰值 <= 6%；闪光 <= 1 次 / 秒。
-import { projectileDef } from '../../../code/threejs/recipes/C02-projectile.js';
-import { impactDef, embersDef } from '../../../code/threejs/recipes/C01-impact.js';
-import { scorchDef } from '../../../code/threejs/recipes/M15-ground-scorch.js';
+// 全程序化的旧画法（C02 / C01 / M15，不用贴图）还在，tests/browser/game.html 用它。
+import { loadAtlasSet } from '../../../code/threejs/atlas.js';
+import { projectileAtlasDef } from '../../../code/threejs/recipes/C02b-projectile-atlas.js';
+import { impactAtlasDef, scorchDecalDef } from '../../../code/threejs/recipes/C01b-impact-atlas.js';
+
+/** 贴图目录（不随技能包分发；来源登记见 source-notes/asset-sources.md）。 */
+export const D1_ATLAS_BASE = new URL( '../../assets/vfx-tex/', import.meta.url ).href;
 
 export const D1 = {
 	id: 'D1',
 	name: '火球投射 + 命中',
 	covers: 'N2 N1',
 	style: 'S4 写实（fire）',
-	recipes: 'C02 C01 C12 K01 M15 + 瞬时光源',
+	recipes: 'C02b C01b K01 + 贴图清单 + 瞬时光源',
 	cycle: 3.6, // 每 3.6 s 放一发（确定性：按模拟时间排程）
-	effectIds: { fireball: [ 'fireball' ], impact: [ 'impact', 'scorch', 'embers' ] },
+	effectIds: { fireball: [ 'fireball' ], impact: [ 'impact', 'scorch' ] },
+
+	/** setup 之前调：按档位加载贴图（档位在加载时定，运行中切档不换贴图）。 */
+	async preload( { tier } ) {
+
+		await loadAtlasSet( D1_ATLAS_BASE, { tier } );
+
+	},
 
 	setup( { director, stage, slots = null, once = false } ) {
 
-		director.register( projectileDef( { id: 'fireball', impact: 'impact' } ) );
-		director.register( impactDef() );
-		director.register( scorchDef() );
-		director.register( embersDef() );
+		director.register( projectileAtlasDef( { id: 'fireball', impact: 'impact' } ) );
+		director.register( impactAtlasDef() );
+		director.register( scorchDecalDef() );
 		let casts = 0;
 		const cast = ( d, from, to ) => {
 

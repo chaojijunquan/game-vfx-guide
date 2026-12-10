@@ -1,0 +1,120 @@
+{
+	"note": "选用的 10 张 AI 生成图的生成记录（从阶段 1 的生成清单裁出来，只留选用的）。原始输出（raw，1024 px 的 jpg / png）没有进仓，仓里留的是后处理后的母版（本目录的 PNG）。",
+	"generator": "Google Gemini API",
+	"model": "gemini-nano-banana-3",
+	"date": "2026-12-09",
+	"watermark": "SynthID 隐形水印（生成时由服务端加入；后处理里的缩放、裁剪、通道重组之后是否还能检出没有验证）",
+	"postprocess_script": "proc_stage1.py（阶段 1 的后处理脚本原样留档；它读的 raw 目录不在仓里，所以不能在仓里重跑，只作步骤说明）",
+	"items": [
+		{
+			"name": "c3_fire_00",
+			"category": "fire",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c3_fire_00_0.jpg",
+			"postprocess": "black_to_premul(size=512)",
+			"master": "c3_fire_00_premul.png",
+			"prompt": "Game VFX sprite, single element: an explosion fireball at its peak: white-hot core grading to yellow, orange, then deep red at the billowing edges, rolling turbulent lobes. Volumetric, emissive, photoreal render, rich color gradient from white-hot to dark red. Isolated on a pure solid black background (#000000), centered with generous empty black margin on all sides, nothing touching the image edges. No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c3_fire_07",
+			"category": "fire",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c3_fire_07_0.jpg",
+			"postprocess": "black_to_premul(size=512)",
+			"master": "c3_fire_07_premul.png",
+			"prompt": "Game VFX sprite, single element: a dense cluster of small rolling fire puffs merged into a fireball, orange and yellow with red edges. Volumetric, emissive, photoreal render, rich color gradient from white-hot to dark red. Isolated on a pure solid black background (#000000), centered with generous empty black margin on all sides, nothing touching the image edges. No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c2t_smoke_00",
+			"category": "smoke",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "transparent",
+			"raw_file": "c2t_smoke_00_0.png",
+			"postprocess": "transparent(size=512)",
+			"master": "c2t_smoke_00_straight.png",
+			"prompt": "Game VFX sprite, single element: a dense dark charcoal-gray billowing smoke puff, cauliflower-like rolling volumes, soft semi-transparent wispy edges. Strong volumetric shading lit from the upper left. Photoreal. Transparent background, centered with margin, nothing touching the edges. No text, no watermark."
+		},
+		{
+			"name": "c6t_dust_02",
+			"category": "dust",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "transparent",
+			"raw_file": "c6t_dust_02_0.png",
+			"postprocess": "transparent(size=512, desat=True)",
+			"master": "c6t_dust_02_straight.png",
+			"prompt": "Game VFX sprite, single element: a heavy dust burst from a large impact, rising billows with a wide flat base, neutral light gray, no tint. Strong volumetric 3D shading lit from the upper left, soft semi-transparent wispy edges, photoreal, not cartoon. Transparent background, centered with generous margin, nothing touching the image edges. No text, no watermark, no border."
+		},
+		{
+			"name": "c4_ember_01",
+			"category": "ember",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c4_ember_01_0.jpg",
+			"postprocess": "black_to_premul(size=256)",
+			"master": "c4_ember_01_premul.png",
+			"prompt": "Game VFX particle sprite: a scattered cluster of a dozen glowing orange-yellow ember sparks of varying sizes, some slightly motion-streaked. Isolated on a pure solid black background (#000000), centered with generous empty black margin on all sides, nothing touching the image edges. No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c4_ember_05",
+			"category": "ember",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c4_ember_05_0.jpg",
+			"postprocess": "black_to_premul(size=256)",
+			"master": "c4_ember_05_premul.png",
+			"prompt": "Game VFX particle sprite: a few drifting floating embers, small irregular orange glowing bits with faint trails curving upward. Isolated on a pure solid black background (#000000), centered with generous empty black margin on all sides, nothing touching the image edges. No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c5_scorch_01",
+			"category": "scorch",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c5_scorch_01_0.jpg",
+			"postprocess": "white_to_decal(size=512)",
+			"master": "c5_scorch_01_decal_straight.png",
+			"prompt": "Game decal texture. Top-down orthographic view of an explosion blast mark decal: dark charred center with radial soot streaks spraying outward, isolated on a pure white background, edges fading softly. Flat even lighting, no perspective, no shadows of objects. No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c5_scorch_02",
+			"category": "scorch",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c5_scorch_02_0.jpg",
+			"postprocess": "white_to_decal(size=512)",
+			"master": "c5_scorch_02_decal_straight.png",
+			"prompt": "Game decal texture. Top-down orthographic view of a radial ground crack decal: dark cracks radiating from a central impact point with smaller branching fissures, isolated on a pure white background. Flat even lighting, no perspective, no shadows of objects. No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c1_tile_00",
+			"category": "tile",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c1_tile_00_0.jpg",
+			"postprocess": "convert('L') → seamless() → resize(512, LANCZOS)",
+			"master": "c1_tile_00_seamless.png",
+			"prompt": "Seamless tileable grayscale turbulence texture for fire distortion in a game shader: tight curling flame tongues and wispy filaments, high-frequency fractal detail, evenly distributed with no focal point, values from black to white. The left edge must continue into the right edge and the top into the bottom (seamless wrap). No text, no letters, no watermark, no border, no frame, no signature."
+		},
+		{
+			"name": "c1_tile_02",
+			"category": "tile",
+			"size": "1K",
+			"aspect": "1:1",
+			"background": "prompt 里指定的纯色底",
+			"raw_file": "c1_tile_02_0.jpg",
+			"postprocess": "convert('L') → seamless() → resize(512, LANCZOS)",
+			"master": "c1_tile_02_seamless.png",
+			"prompt": "Seamless tileable grayscale billowing cloud noise texture (fractal Perlin-like cauliflower puffs) for eroding smoke edges in a shader, soft but detailed, evenly distributed, full frame. The left edge must continue into the right edge and the top into the bottom (seamless wrap). No text, no letters, no watermark, no border, no frame, no signature."
+		}
+	]
+}

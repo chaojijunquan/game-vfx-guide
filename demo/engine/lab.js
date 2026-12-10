@@ -164,8 +164,10 @@ async function main() {
 	const director = new VFXDirector( renderer, scene, camera, { tier: startTier, seed: P.seed, reducedFlash: P.reducedFlash, reducedMotion: P.reducedMotion } );
 	const slots = P.crowd >= 2 ? crowdSlots( stage, P.crowd ) : null;
 	if ( slots ) scene.add( warnRing( slots[ Math.floor( ( slots.length - 1 ) / 2 ) ].ground ) );
+	// 示范要的贴图在注册预设之前加载（D1：demo/assets/vfx-tex/，按档位取文件；auto 档按 high 取）
+	if ( demoUsed.preload ) await demoUsed.preload( { tier: startTier === 'auto' ? 'high' : startTier } );
 	const demo = demoUsed.setup( { director, stage, slots, once: P.once } );
-	// 特效组（预算 JSON 的一个特效 = 几个预设）：D1-fireball = fireball；D1-impact = impact + scorch + embers。Director 按组记 draw call 峰值
+	// 特效组（预算 JSON 的一个特效 = 几个预设）：D1-fireball = fireball；D1-impact = impact + scorch。Director 按组记 draw call 峰值
 	const groupKeys = Object.keys( demoUsed.effectIds );
 	const groupName = ( key ) => `${demoUsed.id}-${key}`;
 	const groupIds = Object.fromEntries( groupKeys.map( ( k ) => [ groupName( k ), demoUsed.effectIds[ k ] ] ) );
@@ -475,7 +477,7 @@ async function main() {
 					no_effect_peak: state.noEffectDrawCalls ?? '未测：整段一直有特效在场' // 没有特效在场那几帧的整帧峰值
 				},
 				overdraw_layers: '未测：要用 ?meter=overdraw 的 GPU 诊断模式逐帧量（tests/browser/lab_check.py --budget-out 会量并填上）',
-				layer_lint: 'layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕、余烬）不并入，hdr 是按材质系数估算的值',
+				layer_lint: 'layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值',
 				gpu_frame_ms: pk.gpuMs > 0 ? 'renderer.resolveTimestampsAsync("render") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）' : '未测：时间戳不可用'
 			}
 		} );
