@@ -12,6 +12,11 @@
 //            ART-D4-FIX5：被限流的那一击火花、电弧碎光、拖尾丝也不出（颗数乘放行系数），hit 事件的震屏、顿帧建议值给 0
 //            （连挡时 trauma 叠高）；暗火花、碎屑、盾面波纹照出。放行了的几击顿帧也不续上（PARRY_LOOK.stopRest；连挡时一串顿帧
 //            把前几击的火花冻到最后一起喷），没给顿帧的那一击火花按顿帧时长晚发
+//            ART-D4-FIX6：火花喷出之前（游戏执行顿帧 / 没给顿帧时晚发的那 hitStop 秒）闪光面片（星芒、闪光圈、白热芯、圈里的雾和冲击纹）
+//            定格在接触后 PARRY_LOOK.flash.hold 秒的样子，火花喷出那一步起接着播 —— 星芒一路亮着接上火花，一次格挡只有一次亮度跳变
+//            （原来星芒 +0.07 s 先暗下去、火花 +0.15 s 又亮一下，近景闪光计数成两次：0.27 / 0.3 s 一下时 1 秒里 3 击放行读成 4）；
+//            雾和冲击纹放开后按 flash.puffAfter 倍速散掉，热浪在定格那一段不出、放开后从按真实时间该在的位置淡入接着扫（见 PARRY_LOOK.flash、haze.resume）；
+//            low 档不定格（flash.holdLow）；亮场景（sceneLit）星芒、闪光圈、拖尾丝、热浪减量（PARRY_LOOK.lit：定格以后正午连挡几击的闪光叠在一起，高亮超过 8%）
 //   1.05 s   回收（N11 模板 1.0–1.1 s；电弧碎光、碎屑都在这之前散完）
 // 「普通」和「精防」一眼分得出：精防的星芒大 30%、亮 30%、更细更利（加一层 45° 的小十字），闪光圈更大更实，火花多一半、
 //   多出拖尾丝、暗火花和碎屑（暗层压在亮的盾面上，反差更硬）；护盾上精防另有一圈六角格子结晶，撑到 0.6–0.9 s（M03，ART-D4-FIX：
@@ -31,7 +36,7 @@ import { PALETTE } from '../palette.js';
 import { withNativeRandom } from '../rng.js';
 import { shockwaveMaterial, DISTORTION_MAX } from '../distortion.js';
 import { burstSystem, trailSystem, additiveMaterial, premultMaterial, gradient, curveKeys, RenderMode, ConeEmitter } from './K01-quarks.js';
-import { shieldOf, SHIELD_LIGHT_COLOR } from './M03-shield.js';
+import { shieldOf, SHIELD_LIGHT_COLOR, sceneLit } from './M03-shield.js';
 import {
 	PARRY, parryGrade, parryLayerOn, flashGain, flashRingFade, flashRingRadius, INK_LIGHT_RANGE, encodeInkLight, decodeInkLight
 } from './shield-core.js';
@@ -62,7 +67,21 @@ const lin = ( hex, k = 1 ) => {
  *   flash    闪光面片：tilt 星芒倾角、aa 边缘柔化、cross 精防多出的 45° 小十字（相对主星芒的大小）、ringW 闪光圈宽、
  *            glow 白热芯（半径、亮度）、toCam 往相机挪多少米（盖在盾面上，不被盾的网格线切）；
  *            闪光圈不再是一条规整的细圆（ART-D4-FIX：像界面上的圈）：wobble 半径按角度起伏的幅度、haze 圈里一层很快散掉的雾、
- *            rays 几道放射的冲击纹 —— 读成一团有体积、不规则的能量爆开
+ *            rays 几道放射的冲击纹 —— 读成一团有体积、不规则的能量爆开；
+ *            hold（ART-D4-FIX6）：火花还没喷出来之前，闪光面片的包络时间停在这里（秒，接触后），火花喷出那一步起接着走。
+ *            0.017 = 60 Hz 一步多一点：游戏不执行顿帧时火花接触后下一步就喷，包络和原来一模一样；执行顿帧时星芒、闪光圈、白热芯停在刚亮到顶的样子，
+ *            和火花一起冻、一起放开。圈里的雾和冲击纹也停着（定格时它们照原样散掉的话，星芒周围一圈先暗下去，火花喷出来又亮一下，
+ *            还是两次跳变），放开后按 puffAfter 倍速散（这两样本来就是「火花喷出来时已经散掉」的，ART-D4-FIX 近景 overdraw：
+ *            照原速散的话，近景刚喷出的火花叠在雾上，high 档场景 overdraw 5 层、超上限）。
+ *            热浪不定格：定格那一段幅度给 0（不出），波前照真实时间走，放开后 haze.resume 秒淡入 —— 淡入完以后和原来一模一样
+ *            （定格时照原样扫，扭曲把盾面六角线、地面格线推来推去，近景多数一次闪光；定格时停在小圈上、放开后接着扫，刚喷出的火花叠在环带上，
+ *            overdraw 超上限）。holdLow：low 档定不定格（false：low 档火花约三成、没有拖尾丝和热浪，不定格时实测每击也只有一次跳变；
+ *            定格的话星芒压在刚喷出的火花上，low 档场景 overdraw 3 层、超过上限 2）
+ *   lit      亮场景减量（ART-D4-FIX6，× sceneLit）：star 星芒亮度、ring 闪光圈不透明度、strands 拖尾丝颗数、haze 热浪幅度各去掉几成。
+ *            闪光定格以后，正午连挡（0.1 s 一下）前 3 击的星芒、闪光圈、拖尾丝叠在亮背景上，高亮 8.4% → 10.5%；减量后种子 1 / 2 / 3 读 7.8% 上下。
+ *            拖尾丝去掉 5 成时种子 1 读 8.2%，去掉 7 成；星芒、闪光圈各去 3.5 成（正午的精防星芒仍比普通档亮）。
+ *            haze 热浪幅度去 3 成：正午间隔 0.25 / 0.27 s 种子 2 最后一击，热浪环扫过亮的地面格线，近景下半屏一块视野暗一下又亮一下，
+ *            一击读成两次跳变（逐帧重放：去掉热浪就没有；幅度去 3 成后正午 24 种节奏 × 种子每击都只一次）。暗场不变
  *   arcs     电弧碎光：沿盾面滑开、慢慢熄灭的碎亮点（两档都有，撑住 0.3–1.0 s 这一段，暗场里不会一下子空掉）
  *   寿命都按「1.05 s 内散完」定：sparks 层在自己和后面两次格挡的顿帧里各冻 6 步（85 ms 按整步走 = 0.1 s；0.4 s 一下），
  *            碎屑 0.033 + 0.1 + 0.7 + 0.2 ≈ 1.03 s
@@ -71,20 +90,25 @@ const lin = ( hex, k = 1 ) => {
  *   haze     热浪环：size（直径，米）、life、thickness、amp（DISTORTION_MAX 的几成）。返修：0.75 / 0.33 s / 1.3 m 时看不出 →
  *            满幅、0.42 s、1.7 m，环一路扫过盾面的六角线和地面格线（线被推弯才读得出扭曲）。share：同时在场的几圈分摊幅度时
  *            每圈的份额权重 = 淡入（头 share[0] 秒）× 淡出（最后 share[1] 成寿命），份额 = 1 / max(1, 权重和)（ART-D4-FIX4；
- *            权重是平滑的，新一圈进来、老一圈散掉时幅度不跳）
+ *            权重是平滑的，新一圈进来、老一圈散掉时幅度不跳）。resume（ART-D4-FIX6）：顿帧放开后热浪淡入的时长（秒；没顿帧时照原来 0.03 s 淡入）。
+ *            0.03 s 时正午间隔 0.25 s 种子 2 第 6 击放开后 +0.03 s 近景一块视野暗一下又亮一下（圈里的雾 3 倍速散 + 热浪一下子扭起来），多数一次
  *   stopRest 顿帧不续上（ART-D4-FIX5）：上一次给了顿帧的那一击，顿帧结束后这么多秒以内再来的一击不给顿帧建议值（连挡 0.1 s 一下时
  *            一串顿帧连成 0.3 s 的冻结，火花时钟冻到最后一起喷，近景多数一次闪光；常规节奏 0.4 s 一下不受影响）；
- *            这一击自己的火花这几样照样按 sparks 时钟晚 hitStop 秒发（星芒先亮、火花随后，和常规节奏一个样）
+ *            这一击自己的火花这几样照样按 sparks 时钟晚 hitStop 秒发（星芒先亮、火花随后，和常规节奏一个样）。
+ *            ART-D4-FIX6：0.2 → 0.15 s。原来 0.25 s 一下时顿帧结束后只空 0.165 s，落在 0.2 s 以内，放行的几击顿帧一击有一击没有（实测 85 / 0 / 85 ms）；
+ *            现在隔 ≥ hitStop + 0.15 s（精防 0.235 s、普通 0.215 s）的每一击都给；连挡 0.1 s 一下时第 3 击离第 1 击的顿帧结束只有 0.115 s，
+ *            仍不给（只有第 1 击冻）；0.15 / 0.2 s 一下隔一击给一次（顿帧之间至少空 0.15 s）
  */
 export const PARRY_LOOK = Object.freeze( {
-	flash: { tilt: 0.38, aa: 0.03, cross: 0.55, ringW: 0.06, glow: [ 0.07, 0.6 ], toCam: 0.12, wobble: 0.1, haze: 0.42, rays: 0.55 },
+	flash: { tilt: 0.38, aa: 0.03, cross: 0.55, ringW: 0.06, glow: [ 0.07, 0.6 ], toCam: 0.12, wobble: 0.1, haze: 0.42, rays: 0.55, hold: 0.017, puffAfter: 3, holdLow: false },
+	lit: { star: 0.35, ring: 0.35, strands: 0.7, haze: 0.3 },
 	sparks: { width: [ 0.008, 0.016 ], stretch: 0.024, gravity: 3.2, radius: 0.09 },
 	arcs: { life: [ 0.3, 0.65 ], speed: [ 0.5, 2.0 ], size: [ 0.02, 0.045 ], damp: 2.8 },
 	strands: { life: [ 0.28, 0.5 ], speed: [ 3.2, 6.2 ], width: 0.016, seconds: 0.2, cone: 0.84, damp: 3.2, gravity: 2.4, hdr: 2.2 },
 	inkSparks: { life: [ 0.14, 0.34 ], speed: [ 1.6, 5.5 ], width: [ 0.012, 0.022 ], after: 0.05 },
 	debris: { life: [ 0.5, 0.7 ], size: [ 0.025, 0.05 ], speed: [ 1.2, 4.8 ], gravity: 9.8, bounce: 0.32, after: 0.033 },
-	haze: { size: 1.7, life: 0.42, thickness: 0.22, amp: 1.0, share: Object.freeze( [ 0.03, 0.2 ] ) },
-	stopRest: 0.2
+	haze: { size: 1.7, life: 0.42, thickness: 0.22, amp: 1.0, share: Object.freeze( [ 0.03, 0.2 ] ), resume: 0.1 },
+	stopRest: 0.15
 } );
 
 const L = PARRY_LOOK;
@@ -142,9 +166,10 @@ function flashMaterial( U ) {
 	const arcs = smoothstep( - 0.4, 0.7, sin( ang.mul( 4 ).add( ph.mul( 1.3 ) ).add( wob.mul( 1.5 ) ) ) ).mul( 0.55 ).add( 0.45 );
 	const inQuad = float( 1 ).sub( smoothstep( 0.92, 1.0, r ) );
 	const band = exp( x.mul( x ).negate() ).mul( U.ringA ).mul( arcs ).mul( inQuad );
-	// 圈里一层雾（体积感）和几道放射的冲击纹（从圈内往外收）：都跟着白热芯（glow，e^(−t/0.05)）的平方走，只在接触后头 ~60 ms，
-	// 顿帧放开、火花喷出来时已经散掉 —— 火花不叠在一片还亮着的雾上（ART-D4-FIX 近景 overdraw）
-	const puff = U.glow.div( L.flash.glow[ 1 ] * 1.2 ).min( 1 );
+	// 圈里一层雾（体积感）和几道放射的冲击纹（从圈内往外收）：都跟着 puff（白热芯同一条 e^(−t/0.05)）的平方走，只在接触后头 ~60 ms，
+	// 顿帧放开、火花喷出来时已经散掉 —— 火花不叠在一片还亮着的雾上（ART-D4-FIX 近景 overdraw）。ART-D4-FIX6 起 puff 单独一个 uniform：
+	// 定格时和白热芯一起停着，放开后按 flash.puffAfter 倍速散
+	const puff = U.puff;
 	const haze = exp( r.div( rr.add( 0.02 ) ).pow( 2 ).mul( - 2.2 ) ).mul( puff.mul( puff ) ).mul( F.haze ).mul( inQuad );
 	const rays = pow( sin( ang.mul( 11 ).add( ph.mul( 3 ) ) ).mul( 0.5 ).add( 0.5 ), 8 ).mul( smoothstep( rr.mul( 0.3 ), rr.mul( 0.9 ), r ) )
 		.mul( float( 1 ).sub( smoothstep( rr.mul( 0.95 ), rr.mul( 1.12 ), r ) ) ).mul( puff ).mul( U.ringA ).mul( F.rays ).mul( inQuad );
@@ -231,7 +256,7 @@ export class ParryInstance extends VFXInstance {
 		// 闪光面片：每个实例自己的几何（dispose 时一起释放）
 		this.FU = {
 			star: uniform( 0 ), starGain: uniform( 0 ), cross: uniform( 0 ), ringR: uniform( 0 ), ringW: uniform( L.flash.ringW ), ringA: uniform( 0 ), glow: uniform( 0 ),
-			phase: uniform( 0 )
+			phase: uniform( 0 ), puff: uniform( 0 )
 		};
 		this.flashMesh = this.addMesh( new Mesh( new PlaneGeometry( 2, 2 ), flashMaterial( this.FU ) ), 1 );
 		this.flashMesh.renderOrder = RENDER_ORDER.flash;
@@ -283,6 +308,9 @@ export class ParryInstance extends VFXInstance {
 		this.lightPos = new Vector3();
 		this._q = new Quaternion();
 		this.inkLight = 0.3; // 碎屑受光（每个实例一份，start 时按场景光写；名字沿用当初墨烟、碎屑共用时的）
+		this.lit = 0; // 场景亮度 0..1（start 时按场景光写，ART-D4-FIX6）
+		this.tb = - 1;
+		this.holdOn = true;
 
 	}
 
@@ -338,6 +366,8 @@ export class ParryInstance extends VFXInstance {
 		this.grade = parryGrade( p.grade );
 		const G = this.G = PARRY.grades[ this.grade ];
 		this.t = 0;
+		this.tb = - 1; // 火花喷出那一步的 core 时刻（< 0 = 还没喷；闪光面片定格用，ART-D4-FIX6）
+		this.holdOn = d.tier !== 'low' || L.flash.holdLow; // 出场时的档定（运行中换档不改这一击）
 		this.flash = d.requestFlash( 1 );
 		_dir.set( p.dir ? p.dir.x : 1, p.dir ? p.dir.y : 0, p.dir ? p.dir.z : 0 ).normalize();
 		const sh = shieldOf( p.shield );
@@ -397,6 +427,7 @@ export class ParryInstance extends VFXInstance {
 		// 碎屑受光：按场景环境光算这个实例自己的值，写进自己发射器的起始颜色（着色器从粒子颜色读回，不碰别的实例）
 		const amb = d.ambientLight( 0.5 );
 		this.inkLight = amb.lum === null ? 0.3 : Math.min( 1.1, Math.max( 0.12, amb.lum * 1.4 ) );
+		this.lit = sceneLit( amb.lum ); // 亮场景 0..1（M03 同一个判法）：星芒、闪光圈、拖尾丝按 PARRY_LOOK.lit 减量（ART-D4-FIX6）
 		const enc = encodeInkLight( this.inkLight, inkLightMode( d ) );
 		if ( this.debris ) this.debris.ps.startColor.color.set( enc, enc, enc, 1 );
 
@@ -442,7 +473,7 @@ export class ParryInstance extends VFXInstance {
 		// 暗火花、碎屑是暗层，照出（被限流的那一击仍有暗的碎片崩开、盾面波纹照走，读得出挨了一下）
 		this.fire( this.sparks, G.sparks / PARRY.grades.perfect.sparks * fk );
 		this.fire( this.arcs, G.arcs / PARRY.grades.perfect.arcs * fk );
-		if ( this.strandsOn ) this.fire( this.strands, fk );
+		if ( this.strandsOn ) this.fire( this.strands, fk * ( 1 - L.lit.strands * this.lit ) );
 		this.ts = 0; // sparks 时钟：暗火花、碎屑按 PARRY_LOOK 的 after 晚几步发（火花出生点那一小块最密的几帧错开）
 		this.late = { inkSparks: G.inkSparks > 0, debris: this.debrisOn };
 
@@ -473,16 +504,28 @@ export class ParryInstance extends VFXInstance {
 		}
 		// 星芒与闪光圈（XSXB 包络），放行系数 flash 乘在亮度上（减闪时缩小变暗）
 		const fk = this.flash;
-		const starX = t / G.star.life;
-		F.star.value = fk > 0 ? ( G.star.size / ( this.extent / S ) ) * ( 0.45 + 0.55 * Math.min( 1, t / 0.02 ) ) * Math.max( 0, 1 - starX * 0.55 ) : 0;
-		F.starGain.value = flashGain( t, G.star.life, G.star.hdr ) * fk;
-		F.ringR.value = flashRingRadius( t, G.ring.life ) * G.ring.size / ( this.extent / S );
-		F.ringA.value = flashRingFade( t, G.ring.life ) * G.ring.opacity * fk;
-		F.glow.value = L.flash.glow[ 1 ] * fk * Math.exp( - t / 0.05 ) * ( this.grade === 'perfect' ? 1.2 : 1 );
-		this.flashMesh.visible = fk > 0 && t < Math.max( G.star.life * 2.2, G.ring.life * 1.75 );
+		// 闪光面片的包络时间（ART-D4-FIX6，见 PARRY_LOOK.flash.hold）：te 星芒、闪光圈、白热芯，火花还没喷出来之前停在 hold，喷出那一步起接着走
+		// （定格的那一段不算进包络）；tp 圈里的雾和冲击纹，定格时一样停着，放开后按 puffAfter 倍速走，追上真实时间为止；
+		// ta 热浪的淡入时间，定格那一段是 0（不出），放开那一步从 0 起（淡入 haze.resume 秒）。游戏不执行顿帧时火花接触后下一步就喷（那一步 t = 1/60 < hold），
+		// 三个都等于 t，和原来一样；low 档不定格（holdLow）
+		if ( this.burst && this.tb < 0 ) this.tb = t;
+		const H = L.flash.hold;
+		const te = this.holdOn ? t - Math.max( 0, ( this.burst ? this.tb : t ) - H ) : t;
+		const tp = this.holdOn && this.burst ? Math.min( t, Math.min( this.tb, H ) + ( t - this.tb ) * L.flash.puffAfter ) : te;
+		const ta = ! this.holdOn ? t : this.burst ? ( this.tb <= H ? t : t - this.tb ) : 0;
+		const hazeIn = this.holdOn && this.burst && this.tb > H ? L.haze.resume : 0.03; // 热浪淡入时长：顿帧放开后慢一点（haze.resume）
+		const starX = te / G.star.life;
+		F.star.value = fk > 0 ? ( G.star.size / ( this.extent / S ) ) * ( 0.45 + 0.55 * Math.min( 1, te / 0.02 ) ) * Math.max( 0, 1 - starX * 0.55 ) : 0;
+		F.starGain.value = flashGain( te, G.star.life, G.star.hdr ) * fk * ( 1 - L.lit.star * this.lit );
+		F.ringR.value = flashRingRadius( te, G.ring.life ) * G.ring.size / ( this.extent / S );
+		F.ringA.value = flashRingFade( te, G.ring.life ) * G.ring.opacity * fk * ( 1 - L.lit.ring * this.lit );
+		const glowK = fk * ( this.grade === 'perfect' ? 1.2 : 1 );
+		F.glow.value = L.flash.glow[ 1 ] * glowK * Math.exp( - te / 0.05 );
+		F.puff.value = Math.min( 1, glowK * Math.exp( - tp / 0.05 ) / 1.2 );
+		this.flashMesh.visible = fk > 0 && te < Math.max( G.star.life * 2.2, G.ring.life * 1.75 );
 		if ( this.flashMesh.visible ) this.flashMesh.quaternion.copy( d.camera.quaternion );
 		// 热浪环（high）：0 → 1 张开，满幅（DISTORTION_MAX × amp）起、淡出；环一路扫过盾面的六角线和地面格线
-		const hx = t / L.haze.life;
+		const hx = t / L.haze.life; // 波前按真实时间走；定格那一段幅度给 0（ta，ART-D4-FIX6）
 		const hazeLive = this.hazeOn && hx < 1;
 		this.showDistortion( this.haze, hazeLive );
 		const shares = hazeShares( d );
@@ -490,11 +533,11 @@ export class ParryInstance extends VFXInstance {
 
 			// 同时在场的几圈按权重和分摊幅度（ART-D4-FIX4）：单独一圈照旧满幅；连挡三圈同时扫过时总幅度不超过一圈满幅
 			const SH = L.haze.share;
-			shares.set( this, Math.min( 1, t / SH[ 0 ] ) * Math.min( 1, ( 1 - hx ) / SH[ 1 ] ) );
+			shares.set( this, Math.min( 1, ta / SH[ 0 ] ) * Math.min( 1, ( 1 - hx ) / SH[ 1 ] ) );
 			let n = 0;
 			for ( const w of shares.values() ) n += w;
 			this.wave.uniforms.progress.value = 0.12 + 0.82 * ( 1 - Math.pow( 1 - hx, 2 ) );
-			this.wave.uniforms.amp.value = DISTORTION_MAX * L.haze.amp * Math.pow( 1 - hx, 1.2 ) * Math.min( 1, t / 0.03 ) / Math.max( 1, n );
+			this.wave.uniforms.amp.value = DISTORTION_MAX * L.haze.amp * Math.pow( 1 - hx, 1.2 ) * Math.min( 1, ta / hazeIn ) / Math.max( 1, n ) * ( 1 - L.lit.haze * this.lit );
 			this.haze.quaternion.copy( d.camera.quaternion );
 
 		} else shares.delete( this );

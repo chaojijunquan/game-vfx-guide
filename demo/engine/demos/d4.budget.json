@@ -32,8 +32,8 @@
       ],
       "bright_coverage_pct": 6.315,
       "fullscreen_flash": false,
-      "overdraw_layers": 3,
-      "overdraw_hot_area": 0.0162
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.0262
     },
     {
       "id": "D4-shield",
@@ -61,7 +61,7 @@
     "peak_concurrent_effects": 4,
     "global_particles": 266,
     "frame_draw_calls": 30,
-    "gpu_frame_ms": 0.315,
+    "gpu_frame_ms": 0.147,
     "bright_coverage_pct": 6.315
   },
   "accessibility": {
@@ -75,7 +75,7 @@
     "bg": "dark",
     "meter": "full",
     "meter_samples": 289,
-    "peak_flashes_per_s": 3,
+    "peak_flashes_per_s": 2,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
       "frame_peak": 30,
@@ -144,24 +144,24 @@
       "tiers": {
         "high": {
           "D4-block": {
-            "layers": 3,
+            "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 3,
+            "covered_p95": 2,
             "p95_multi": 3,
-            "max": 3,
-            "fragments_per_covered": 1.246,
-            "covered_pct": 3.963,
-            "step": 58,
-            "t_s": 0.9667,
-            "surviving_layers": 1,
-            "surviving_p95": 1,
-            "surviving_max": 2,
-            "peak_max": 6,
+            "max": 7,
+            "fragments_per_covered": 1.13,
+            "covered_pct": 4.806,
+            "step": 42,
+            "t_s": 0.7,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 4,
+            "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0015
+            "hot_area_pct": 0.0031
           },
           "D4-shield": {
             "layers": 2,
@@ -184,39 +184,39 @@
             "hot_area_pct": 0
           },
           "scene": {
-            "layers": 4,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 4,
-            "covered_p95": 3,
-            "p95_multi": 4,
-            "max": 4,
-            "fragments_per_covered": 1.314,
-            "covered_pct": 9.483,
-            "step": 58,
-            "t_s": 0.9667,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 8,
+            "fragments_per_covered": 1.34,
+            "covered_pct": 9.409,
+            "step": 42,
+            "t_s": 0.7,
             "surviving_layers": 2,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 7,
+            "surviving_max": 5,
+            "peak_max": 8,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0046
+            "hot_area_pct": 0.0062
           }
         },
         "med": {
           "D4-block": {
-            "layers": 1,
+            "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 1,
+            "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.047,
-            "covered_pct": 1.694,
-            "step": 95,
-            "t_s": 1.5833,
+            "fragments_per_covered": 1.081,
+            "covered_pct": 1.839,
+            "step": 92,
+            "t_s": 1.5333,
             "surviving_layers": 1,
             "surviving_p95": 2,
             "surviving_max": 3,
@@ -246,24 +246,24 @@
             "hot_area_pct": 0
           },
           "scene": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 6,
-            "fragments_per_covered": 1.116,
-            "covered_pct": 8.309,
-            "step": 95,
-            "t_s": 1.5833,
+            "p95_multi": 3,
+            "max": 5,
+            "fragments_per_covered": 1.179,
+            "covered_pct": 7.697,
+            "step": 114,
+            "t_s": 1.9,
             "surviving_layers": 2,
-            "surviving_p95": 1,
+            "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0023
+            "hot_area_pct": 0.0031
           }
         },
         "low": {
@@ -334,86 +334,76 @@
       "discard_materials": 4,
       "breakdown": {
         "D4-block": {
-          "step": 58,
-          "t": 0.9667,
-          "layers": 3,
-          "p95": 3,
+          "step": 42,
+          "t": 0.7,
+          "layers": 2,
+          "p95": 2,
           "p95Multi": 3,
-          "max": 3,
-          "fragmentsPerCovered": 1.246,
-          "coveredPct": 3.963,
-          "hotPixels": 287,
+          "max": 7,
+          "fragmentsPerCovered": 1.13,
+          "coveredPct": 4.806,
+          "hotPixels": 695,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
-              "name": "parry.haze",
-              "kind": "mesh",
-              "fragments": 3824,
-              "coveredPct": 2.951,
-              "max": 1,
-              "hotMean": 1,
-              "layersWithout": 2,
-              "p95Without": 2
-            },
-            {
-              "name": "parry.haze",
-              "kind": "mesh",
-              "fragments": 1658,
-              "coveredPct": 1.279,
-              "max": 1,
-              "hotMean": 0.99,
-              "layersWithout": 2,
-              "p95Without": 2
-            },
-            {
               "name": "parry.flashMesh",
               "kind": "mesh",
-              "fragments": 601,
-              "coveredPct": 0.464,
+              "fragments": 1602,
+              "coveredPct": 1.236,
               "max": 1,
-              "hotMean": 0.99,
+              "hotMean": 0.94,
+              "layersWithout": 1,
+              "p95Without": 1
+            },
+            {
+              "name": "parry.haze",
+              "kind": "mesh",
+              "fragments": 4997,
+              "coveredPct": 3.856,
+              "max": 1,
+              "hotMean": 0.646,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "batch1[parry.sparks]",
+              "kind": "batch",
+              "fragments": 285,
+              "coveredPct": 0.188,
+              "max": 3,
+              "hotMean": 0.373,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "batch4[parry.strands]",
+              "kind": "batch",
+              "fragments": 76,
+              "coveredPct": 0.046,
+              "max": 3,
+              "hotMean": 0.099,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "batch2[parry.arcs]",
+              "kind": "batch",
+              "fragments": 63,
+              "coveredPct": 0.035,
+              "max": 3,
+              "hotMean": 0.086,
               "layersWithout": 2,
               "p95Without": 2
             },
             {
               "name": "batch5[parry.debris]",
               "kind": "batch",
-              "fragments": 159,
-              "coveredPct": 0.123,
-              "max": 1,
-              "hotMean": 0.01,
-              "layersWithout": 3,
-              "p95Without": 3
-            },
-            {
-              "name": "batch4[parry.strands]",
-              "kind": "batch",
-              "fragments": 115,
-              "coveredPct": 0.089,
-              "max": 1,
-              "hotMean": 0.01,
-              "layersWithout": 3,
-              "p95Without": 3
-            },
-            {
-              "name": "batch2[parry.arcs]",
-              "kind": "batch",
-              "fragments": 32,
-              "coveredPct": 0.025,
-              "max": 1,
-              "hotMean": 0,
-              "layersWithout": 3,
-              "p95Without": 3
-            },
-            {
-              "name": "batch3[parry.inkSparks]",
-              "kind": "batch",
-              "fragments": 8,
-              "coveredPct": 0.006,
-              "max": 1,
-              "hotMean": 0,
-              "layersWithout": 3,
-              "p95Without": 3
+              "fragments": 16,
+              "coveredPct": 0.012,
+              "max": 2,
+              "hotMean": 0.023,
+              "layersWithout": 2,
+              "p95Without": 2
             }
           ]
         },
@@ -485,8 +475,8 @@
           "texture_kb": 346,
           "duration_ms": 1050,
           "bright_coverage_pct": 6.315,
-          "overdraw_layers": 3,
-          "overdraw_hot_area": 0.0162,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0262,
           "overdraw_cam": "close",
           "bright_cam": "close"
         },
@@ -509,11 +499,11 @@
           "bright_coverage_pct": 6.315,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 4,
-          "overdraw_hot_area": 0.0301,
+          "overdraw_hot_area": 0.0502,
           "overdraw_cam": "close",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 3
+        "peak_flashes_per_s": 2
       },
       "med": {
         "D4-block": {
@@ -524,8 +514,8 @@
           "texture_kb": 346,
           "duration_ms": 1050,
           "bright_coverage_pct": 6.22,
-          "overdraw_layers": 2,
-          "overdraw_hot_area": 0.0023,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0031,
           "overdraw_cam": "close",
           "bright_cam": "close"
         },
@@ -548,7 +538,7 @@
           "bright_coverage_pct": 6.22,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 3,
-          "overdraw_hot_area": 0.0123,
+          "overdraw_hot_area": 0.0162,
           "overdraw_cam": "close",
           "bright_cam": "close"
         },
@@ -604,7 +594,7 @@
       },
       "over_limit": {}
     },
-    "exported_by": "python tests/browser/lab_check.py --d4-budget-out，2026-12-11，Playwright 无头（channel=chrome），?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1，每档一轮完整（模拟 4.8 s）；overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers、高亮屏占比、闪光都取两者里大的",
+    "exported_by": "python tests/browser/lab_check.py --d4-budget-out，2026-12-12，Playwright 无头（channel=chrome），?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1，每档一轮完整（模拟 4.8 s）；overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers、高亮屏占比、闪光都取两者里大的",
     "d4": {
       "grade": "perfect",
       "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
@@ -655,7 +645,7 @@
         },
         "high-perfect": {
           "peakBrightPct": 6.315,
-          "peakFlashesPerS": 3,
+          "peakFlashesPerS": 2,
           "alarms": 0,
           "peakParticles": 266
         },
@@ -692,7 +682,7 @@
         },
         "high-perfect": {
           "peakBrightPct": 6.307,
-          "peakFlashesPerS": 3,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "med-normal": {
@@ -702,7 +692,7 @@
         },
         "med-perfect": {
           "peakBrightPct": 6.22,
-          "peakFlashesPerS": 2,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "low-normal": {
@@ -719,12 +709,12 @@
       "readings_noon_close": {
         "high-normal": {
           "peakBrightPct": 5.594,
-          "peakFlashesPerS": 1,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-perfect": {
-          "peakBrightPct": 5.819,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.602,
+          "peakFlashesPerS": 3,
           "alarms": 0
         },
         "med-normal": {
@@ -744,19 +734,19 @@
         },
         "low-perfect": {
           "peakBrightPct": 4.633,
-          "peakFlashesPerS": 2,
+          "peakFlashesPerS": 1,
           "alarms": 0
         }
       },
       "readings_noon_volley_close": {
         "high-normal": {
           "peakBrightPct": 5.599,
-          "peakFlashesPerS": 1,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-perfect": {
-          "peakBrightPct": 7.918,
-          "peakFlashesPerS": 3,
+          "peakBrightPct": 7.674,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-normal": {
@@ -765,79 +755,654 @@
           "alarms": 0
         },
         "med-perfect": {
-          "peakBrightPct": 6.502,
+          "peakBrightPct": 7.061,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-normal": {
           "peakBrightPct": 4.633,
-          "peakFlashesPerS": 1,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-perfect": {
-          "peakBrightPct": 4.723,
+          "peakBrightPct": 4.633,
           "peakFlashesPerS": 2,
           "alarms": 0
         }
       },
       "readings_rhythm_close": {
         "vgap0.15-s1": {
-          "peakFlashesPerS": 3,
+          "peakFlashesPerS": 2,
           "peakBrightPct": 6.307,
-          "alarms": 0
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.7,
+            0.85,
+            1,
+            1.15,
+            1.3
+          ]
         },
         "vgap0.15-s2": {
-          "peakFlashesPerS": 3,
+          "peakFlashesPerS": 2,
           "peakBrightPct": 6.581,
-          "alarms": 0
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.7,
+            0.85,
+            1,
+            1.15,
+            1.3
+          ]
+        },
+        "vgap0.15-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.705,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.7,
+            0.85,
+            1,
+            1.15,
+            1.3
+          ]
         },
         "vgap0.2-s1": {
-          "peakFlashesPerS": 3,
+          "peakFlashesPerS": 2,
           "peakBrightPct": 6.307,
-          "alarms": 0
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.75,
+            0.95,
+            1.15,
+            1.35,
+            1.55
+          ]
         },
         "vgap0.2-s2": {
           "peakFlashesPerS": 2,
           "peakBrightPct": 6.581,
-          "alarms": 0
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.75,
+            0.95,
+            1.15,
+            1.35,
+            1.55
+          ]
+        },
+        "vgap0.2-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.705,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.75,
+            0.95,
+            1.15,
+            1.35,
+            1.55
+          ]
+        },
+        "vgap0.25-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.307,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.8,
+            1.05,
+            1.3,
+            1.55,
+            1.8
+          ]
+        },
+        "vgap0.25-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.581,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.8,
+            1.05,
+            1.3,
+            1.55,
+            1.8
+          ]
+        },
+        "vgap0.25-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.705,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.8,
+            1.05,
+            1.3,
+            1.55,
+            1.8
+          ]
+        },
+        "vgap0.27-s1": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.307,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.8333,
+            1.1,
+            1.3667,
+            1.6333,
+            1.9
+          ]
+        },
+        "vgap0.27-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.581,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.8333,
+            1.1,
+            1.3667,
+            1.6333,
+            1.9
+          ]
+        },
+        "vgap0.27-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.705,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.8333,
+            1.1,
+            1.3667,
+            1.6333,
+            1.9
+          ]
+        },
+        "vgap0.3-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.307,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.85,
+            1.15,
+            1.45,
+            1.75,
+            2.05
+          ]
+        },
+        "vgap0.3-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.581,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.85,
+            1.15,
+            1.45,
+            1.75,
+            2.05
+          ]
+        },
+        "vgap0.3-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.705,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.85,
+            1.15,
+            1.45,
+            1.75,
+            2.05
+          ]
+        },
+        "vgap0.35-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.307,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.9,
+            1.25,
+            1.6,
+            1.95,
+            2.3
+          ]
+        },
+        "vgap0.35-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.581,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.9,
+            1.25,
+            1.6,
+            1.95,
+            2.3
+          ]
+        },
+        "vgap0.35-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.705,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.9,
+            1.25,
+            1.6,
+            1.95,
+            2.3
+          ]
+        },
+        "regular-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.315,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.95,
+            1.35,
+            1.75,
+            2.15,
+            2.55
+          ]
+        },
+        "regular-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.586,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.95,
+            1.35,
+            1.75,
+            2.15,
+            2.55
+          ]
+        },
+        "regular-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.707,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.95,
+            1.35,
+            1.75,
+            2.15,
+            2.55
+          ]
         },
         "vgap0.15-noon-s1": {
           "peakFlashesPerS": 2,
-          "peakBrightPct": 7.639,
-          "alarms": 0
+          "peakBrightPct": 6.201,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.7,
+            0.85,
+            1,
+            1.15,
+            1.3
+          ]
+        },
+        "vgap0.15-noon-s2": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.342,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.7,
+            0.85,
+            1,
+            1.15,
+            1.3
+          ]
+        },
+        "vgap0.15-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.7,
+            0.85,
+            1,
+            1.15,
+            1.3
+          ]
         },
         "vgap0.2-noon-s1": {
           "peakFlashesPerS": 2,
-          "peakBrightPct": 6.795,
-          "alarms": 0
+          "peakBrightPct": 5.599,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.75,
+            0.95,
+            1.15,
+            1.35,
+            1.55
+          ]
         },
-        "volley-noon-s2": {
-          "peakFlashesPerS": 3,
-          "peakBrightPct": 8.409,
-          "alarms": 0
+        "vgap0.2-noon-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.342,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.75,
+            0.95,
+            1.15,
+            1.35,
+            1.55
+          ]
         },
-        "regular-s2": {
-          "peakFlashesPerS": 3,
-          "peakBrightPct": 6.586,
-          "alarms": 0
+        "vgap0.2-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.75,
+            0.95,
+            1.15,
+            1.35,
+            1.55
+          ]
         },
-        "regular-s3": {
+        "vgap0.25-noon-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.599,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.8,
+            1.05,
+            1.3,
+            1.55,
+            1.8
+          ]
+        },
+        "vgap0.25-noon-s2": {
           "peakFlashesPerS": 3,
-          "peakBrightPct": 5.707,
-          "alarms": 0
+          "peakBrightPct": 6.342,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.8,
+            1.05,
+            1.3,
+            1.55,
+            1.8
+          ]
+        },
+        "vgap0.25-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.8,
+            1.05,
+            1.3,
+            1.55,
+            1.8
+          ]
+        },
+        "vgap0.27-noon-s1": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 5.599,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.8333,
+            1.1,
+            1.3667,
+            1.6333,
+            1.9
+          ]
+        },
+        "vgap0.27-noon-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.342,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.8333,
+            1.1,
+            1.3667,
+            1.6333,
+            1.9
+          ]
+        },
+        "vgap0.27-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.8333,
+            1.1,
+            1.3667,
+            1.6333,
+            1.9
+          ]
+        },
+        "vgap0.3-noon-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.599,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.85,
+            1.15,
+            1.45,
+            1.75,
+            2.05
+          ]
+        },
+        "vgap0.3-noon-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.342,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.85,
+            1.15,
+            1.45,
+            1.75,
+            2.05
+          ]
+        },
+        "vgap0.3-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.85,
+            1.15,
+            1.45,
+            1.75,
+            2.05
+          ]
+        },
+        "vgap0.35-noon-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.599,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.9,
+            1.25,
+            1.6,
+            1.95,
+            2.3
+          ]
+        },
+        "vgap0.35-noon-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.342,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.9,
+            1.25,
+            1.6,
+            1.95,
+            2.3
+          ]
+        },
+        "vgap0.35-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.9,
+            1.25,
+            1.6,
+            1.95,
+            2.3
+          ]
+        },
+        "regular-noon-s1": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 5.602,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.95,
+            1.35,
+            1.75,
+            2.15,
+            2.55
+          ]
         },
         "regular-noon-s2": {
-          "peakFlashesPerS": 3,
+          "peakFlashesPerS": 2,
           "peakBrightPct": 6.345,
-          "alarms": 0
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.95,
+            1.35,
+            1.75,
+            2.15,
+            2.55
+          ]
         },
         "regular-noon-s3": {
           "peakFlashesPerS": 2,
           "peakBrightPct": 6.212,
-          "alarms": 0
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.95,
+            1.35,
+            1.75,
+            2.15,
+            2.55
+          ]
+        },
+        "volley-noon-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 7.674,
+          "alarms": 0,
+          "seed_actual": 1,
+          "hit_times": [
+            0.55,
+            0.65,
+            0.75,
+            0.85,
+            0.95,
+            1.05
+          ]
+        },
+        "volley-noon-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.462,
+          "alarms": 0,
+          "seed_actual": 2,
+          "hit_times": [
+            0.55,
+            0.65,
+            0.75,
+            0.85,
+            0.95,
+            1.05
+          ]
+        },
+        "volley-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.809,
+          "alarms": 0,
+          "seed_actual": 3,
+          "hit_times": [
+            0.55,
+            0.65,
+            0.75,
+            0.85,
+            0.95,
+            1.05
+          ]
         }
       },
-      "rhythm_note": "ART-D4-FIX5：各种格挡节奏 × 背景的近景闪光（high 档精防，?vgap= 按间隔排 6 下：0.15 / 0.2 s 暗场与正午、正午连挡、常规节奏 0.4 s 暗场与正午，换种子量），闪光 <= 3 次/秒；正午连挡近景另在三档 × 两档里量（readings_noon_volley_close）",
+      "rhythm_note": "ART-D4-FIX5 起、ART-D4-FIX6 扩成扫描：各种格挡节奏 × 背景的近景闪光（high 档精防，?vgap= 按间隔排 6 下：间隔 0.15–0.4 s 每 0.05 s 一档另加 0.27 s，0.4 s 即常规节奏；暗场、正午各一遍，种子 1 / 2 / 3；另加正午连挡种子 1 / 2 / 3），闪光 <= 3 次/秒、全屏警报 0，正午连挡另要高亮 <= 8%；正午连挡近景另在三档 × 两档里量（readings_noon_volley_close）",
       "extra_note": "ART-D4-FIX4：连挡近景（?volley=1&cam=close，6 下挤在 0.6 s 里，第 4 击起不放行闪光，护盾上的白热、结晶跟着放行系数走）与正午近景（&bg=noon&cam=close）同一套红线（高亮 <= 8%、闪光 <= 3 次/秒、全屏警报 0），三档 × 两档各量一遍；不进组读数",
       "bright_flash_by_cam": {
         "low": {
@@ -869,7 +1434,7 @@
           },
           "flashes": {
             "mid": 1,
-            "close": 3
+            "close": 2
           },
           "scene": {
             "mid": 1.625,
@@ -1014,29 +1579,29 @@
       "overdraw_by_cam": {
         "high": {
           "D4-block": {
-            "mid": 3,
-            "close": 3
+            "mid": 2,
+            "close": 4
           },
           "D4-shield": {
             "mid": 2,
             "close": 3
           },
           "scene": {
-            "mid": 4,
+            "mid": 3,
             "close": 4
           }
         },
         "med": {
           "D4-block": {
-            "mid": 1,
-            "close": 2
+            "mid": 2,
+            "close": 3
           },
           "D4-shield": {
             "mid": 2,
             "close": 3
           },
           "scene": {
-            "mid": 2,
+            "mid": 3,
             "close": 3
           }
         },
@@ -1058,24 +1623,24 @@
       "overdraw_close": {
         "high": {
           "D4-block": {
-            "layers": 3,
+            "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 8,
-            "fragments_per_covered": 1.443,
-            "covered_pct": 16.637,
+            "p95_multi": 3,
+            "max": 9,
+            "fragments_per_covered": 1.287,
+            "covered_pct": 19.035,
             "step": 44,
             "t_s": 0.7333,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 7,
-            "peak_max": 8,
+            "peak_max": 9,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0162
+            "hot_area_pct": 0.0262
           },
           "D4-shield": {
             "layers": 3,
@@ -1104,40 +1669,40 @@
             "layers_multi": 3,
             "covered_p95": 3,
             "p95_multi": 3,
-            "max": 9,
-            "fragments_per_covered": 1.416,
-            "covered_pct": 36.117,
+            "max": 10,
+            "fragments_per_covered": 1.407,
+            "covered_pct": 36.697,
             "step": 44,
             "t_s": 0.7333,
             "surviving_layers": 3,
-            "surviving_p95": 1,
+            "surviving_p95": 2,
             "surviving_max": 7,
-            "peak_max": 9,
+            "peak_max": 10,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0301
+            "hot_area_pct": 0.0502
           }
         },
         "med": {
           "D4-block": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 1,
+            "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.04,
-            "covered_pct": 10.358,
-            "step": 93,
-            "t_s": 1.55,
+            "fragments_per_covered": 1.11,
+            "covered_pct": 7.201,
+            "step": 90,
+            "t_s": 1.5,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 5,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0023
+            "hot_area_pct": 0.0031
           },
           "D4-shield": {
             "layers": 3,
@@ -1163,21 +1728,21 @@
             "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
+            "p95_multi": 3,
             "max": 6,
-            "fragments_per_covered": 1.15,
-            "covered_pct": 34.807,
-            "step": 93,
-            "t_s": 1.55,
-            "surviving_layers": 2,
-            "surviving_p95": 1,
+            "fragments_per_covered": 1.165,
+            "covered_pct": 29.977,
+            "step": 43,
+            "t_s": 0.7167,
+            "surviving_layers": 3,
+            "surviving_p95": 2,
             "surviving_max": 5,
             "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0123
+            "hot_area_pct": 0.0162
           }
         },
         "low": {
@@ -1248,34 +1813,44 @@
           "D4-block": {
             "step": 44,
             "t": 0.7333,
-            "layers": 3,
+            "layers": 4,
             "p95": 2,
-            "p95Multi": 2,
-            "max": 8,
-            "fragmentsPerCovered": 1.443,
-            "coveredPct": 16.637,
-            "hotPixels": 283,
+            "p95Multi": 3,
+            "max": 9,
+            "fragmentsPerCovered": 1.287,
+            "coveredPct": 19.035,
+            "hotPixels": 157,
             "sumCheckMaxAbsDiff": 0,
             "units": [
-              {
-                "name": "batch4[parry.strands]",
-                "kind": "batch",
-                "fragments": 698,
-                "coveredPct": 0.441,
-                "max": 4,
-                "hotMean": 0.898,
-                "layersWithout": 3,
-                "p95Without": 2
-              },
               {
                 "name": "batch2[parry.arcs]",
                 "kind": "batch",
                 "fragments": 453,
                 "coveredPct": 0.249,
                 "max": 5,
-                "hotMean": 0.82,
+                "hotMean": 1.21,
                 "layersWithout": 3,
                 "p95Without": 2
+              },
+              {
+                "name": "batch4[parry.strands]",
+                "kind": "batch",
+                "fragments": 698,
+                "coveredPct": 0.441,
+                "max": 4,
+                "hotMean": 1.153,
+                "layersWithout": 3,
+                "p95Without": 2
+              },
+              {
+                "name": "parry.flashMesh",
+                "kind": "mesh",
+                "fragments": 9107,
+                "coveredPct": 7.027,
+                "max": 1,
+                "hotMean": 0.701,
+                "layersWithout": 3,
+                "p95Without": 1
               },
               {
                 "name": "batch5[parry.debris]",
@@ -1283,7 +1858,7 @@
                 "fragments": 467,
                 "coveredPct": 0.319,
                 "max": 3,
-                "hotMean": 0.576,
+                "hotMean": 0.656,
                 "layersWithout": 3,
                 "p95Without": 2
               },
@@ -1293,7 +1868,7 @@
                 "fragments": 1079,
                 "coveredPct": 0.764,
                 "max": 3,
-                "hotMean": 0.569,
+                "hotMean": 0.51,
                 "layersWithout": 3,
                 "p95Without": 2
               },
@@ -1303,29 +1878,19 @@
                 "fragments": 123,
                 "coveredPct": 0.083,
                 "max": 3,
-                "hotMean": 0.307,
+                "hotMean": 0.459,
                 "layersWithout": 3,
                 "p95Without": 2
               },
               {
                 "name": "parry.haze",
                 "kind": "mesh",
-                "fragments": 19871,
-                "coveredPct": 15.333,
+                "fragments": 19811,
+                "coveredPct": 15.286,
                 "max": 1,
-                "hotMean": 0.216,
-                "layersWithout": 3,
+                "hotMean": 0.083,
+                "layersWithout": 4,
                 "p95Without": 2
-              },
-              {
-                "name": "parry.flashMesh",
-                "kind": "mesh",
-                "fragments": 8428,
-                "coveredPct": 6.503,
-                "max": 1,
-                "hotMean": 0.216,
-                "layersWithout": 3,
-                "p95Without": 1
               }
             ]
           },
@@ -1386,76 +1951,76 @@
         },
         "med": {
           "D4-block": {
-            "step": 93,
-            "t": 1.55,
-            "layers": 2,
-            "p95": 1,
+            "step": 90,
+            "t": 1.5,
+            "layers": 3,
+            "p95": 2,
             "p95Multi": 3,
             "max": 5,
-            "fragmentsPerCovered": 1.04,
-            "coveredPct": 10.358,
-            "hotPixels": 456,
+            "fragmentsPerCovered": 1.11,
+            "coveredPct": 7.201,
+            "hotPixels": 154,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
-                "name": "batch5[parry.debris, parry.debris, parry.debris]",
-                "kind": "batch",
-                "fragments": 1102,
-                "coveredPct": 0.816,
-                "max": 2,
-                "hotMean": 0.621,
-                "layersWithout": 2,
-                "p95Without": 1
-              },
-              {
-                "name": "batch4[parry.strands, parry.strands]",
-                "kind": "batch",
-                "fragments": 739,
-                "coveredPct": 0.532,
-                "max": 3,
-                "hotMean": 0.373,
-                "layersWithout": 2,
-                "p95Without": 1
-              },
-              {
                 "name": "batch1[parry.sparks]",
                 "kind": "batch",
-                "fragments": 630,
-                "coveredPct": 0.468,
-                "max": 2,
-                "hotMean": 0.373,
+                "fragments": 744,
+                "coveredPct": 0.521,
+                "max": 3,
+                "hotMean": 1.006,
                 "layersWithout": 2,
                 "p95Without": 1
               },
               {
                 "name": "parry.flashMesh",
                 "kind": "mesh",
-                "fragments": 10948,
-                "coveredPct": 8.448,
+                "fragments": 7995,
+                "coveredPct": 6.169,
                 "max": 1,
-                "hotMean": 0.362,
+                "hotMean": 0.987,
+                "layersWithout": 2,
+                "p95Without": 2
+              },
+              {
+                "name": "batch4[parry.strands, parry.strands, parry.strands]",
+                "kind": "batch",
+                "fragments": 580,
+                "coveredPct": 0.43,
+                "max": 3,
+                "hotMean": 0.448,
                 "layersWithout": 2,
                 "p95Without": 2
               },
               {
                 "name": "batch2[parry.arcs, parry.arcs]",
                 "kind": "batch",
-                "fragments": 322,
-                "coveredPct": 0.243,
+                "fragments": 281,
+                "coveredPct": 0.206,
                 "max": 2,
-                "hotMean": 0.237,
+                "hotMean": 0.442,
                 "layersWithout": 2,
-                "p95Without": 1
+                "p95Without": 2
+              },
+              {
+                "name": "batch5[parry.debris, parry.debris, parry.debris]",
+                "kind": "batch",
+                "fragments": 753,
+                "coveredPct": 0.578,
+                "max": 2,
+                "hotMean": 0.234,
+                "layersWithout": 2,
+                "p95Without": 2
               },
               {
                 "name": "batch3[parry.inkSparks]",
                 "kind": "batch",
-                "fragments": 214,
-                "coveredPct": 0.159,
-                "max": 2,
-                "hotMean": 0.2,
-                "layersWithout": 2,
-                "p95Without": 1
+                "fragments": 4,
+                "coveredPct": 0.003,
+                "max": 1,
+                "hotMean": 0,
+                "layersWithout": 3,
+                "p95Without": 2
               }
             ]
           },
