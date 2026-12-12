@@ -9,6 +9,9 @@
 //   0–0.42 s 热浪环（精防、high；只跟放行了闪光的那几击：1 秒里第 4 击起闪光被 Director 限流掉，热浪也不出；
 //            同时在场的几圈按个数分摊幅度，叠在一起总幅度不超过一圈满幅 —— ART-D4-FIX4，连挡 0.85–0.95 s 三圈同时扫过时盾面不再被扭歪）
 //            护盾上的白热、结晶也乘这一击放行的闪光系数（impact 的 flash，M03 画）
+//            ART-D4-FIX5：被限流的那一击火花、电弧碎光、拖尾丝也不出（颗数乘放行系数），hit 事件的震屏、顿帧建议值给 0
+//            （连挡时 trauma 叠高）；暗火花、碎屑、盾面波纹照出。放行了的几击顿帧也不续上（PARRY_LOOK.stopRest；连挡时一串顿帧
+//            把前几击的火花冻到最后一起喷），没给顿帧的那一击火花按顿帧时长晚发
 //   1.05 s   回收（N11 模板 1.0–1.1 s；电弧碎光、碎屑都在这之前散完）
 // 「普通」和「精防」一眼分得出：精防的星芒大 30%、亮 30%、更细更利（加一层 45° 的小十字），闪光圈更大更实，火花多一半、
 //   多出拖尾丝、暗火花和碎屑（暗层压在亮的盾面上，反差更硬）；护盾上精防另有一圈六角格子结晶，撑到 0.6–0.9 s（M03，ART-D4-FIX：
@@ -69,6 +72,9 @@ const lin = ( hex, k = 1 ) => {
  *            满幅、0.42 s、1.7 m，环一路扫过盾面的六角线和地面格线（线被推弯才读得出扭曲）。share：同时在场的几圈分摊幅度时
  *            每圈的份额权重 = 淡入（头 share[0] 秒）× 淡出（最后 share[1] 成寿命），份额 = 1 / max(1, 权重和)（ART-D4-FIX4；
  *            权重是平滑的，新一圈进来、老一圈散掉时幅度不跳）
+ *   stopRest 顿帧不续上（ART-D4-FIX5）：上一次给了顿帧的那一击，顿帧结束后这么多秒以内再来的一击不给顿帧建议值（连挡 0.1 s 一下时
+ *            一串顿帧连成 0.3 s 的冻结，火花时钟冻到最后一起喷，近景多数一次闪光；常规节奏 0.4 s 一下不受影响）；
+ *            这一击自己的火花这几样照样按 sparks 时钟晚 hitStop 秒发（星芒先亮、火花随后，和常规节奏一个样）
  */
 export const PARRY_LOOK = Object.freeze( {
 	flash: { tilt: 0.38, aa: 0.03, cross: 0.55, ringW: 0.06, glow: [ 0.07, 0.6 ], toCam: 0.12, wobble: 0.1, haze: 0.42, rays: 0.55 },
@@ -77,7 +83,8 @@ export const PARRY_LOOK = Object.freeze( {
 	strands: { life: [ 0.28, 0.5 ], speed: [ 3.2, 6.2 ], width: 0.016, seconds: 0.2, cone: 0.84, damp: 3.2, gravity: 2.4, hdr: 2.2 },
 	inkSparks: { life: [ 0.14, 0.34 ], speed: [ 1.6, 5.5 ], width: [ 0.012, 0.022 ], after: 0.05 },
 	debris: { life: [ 0.5, 0.7 ], size: [ 0.025, 0.05 ], speed: [ 1.2, 4.8 ], gravity: 9.8, bounce: 0.32, after: 0.033 },
-	haze: { size: 1.7, life: 0.42, thickness: 0.22, amp: 1.0, share: Object.freeze( [ 0.03, 0.2 ] ) }
+	haze: { size: 1.7, life: 0.42, thickness: 0.22, amp: 1.0, share: Object.freeze( [ 0.03, 0.2 ] ) },
+	stopRest: 0.2
 } );
 
 const L = PARRY_LOOK;
@@ -185,6 +192,26 @@ const SPARK_RAMP = Object.freeze( [ [ 0, ARC.core ], [ 0.25, HI ], [ 0.6, ARC.ma
  * 实例在自己的 update 里登记 / 注销、回池（onHide）时注销；别的实例这一步还没更新时读到的是它上一步的权重（差一步，确定性不受影响）。
  */
 const HAZES = new WeakMap();
+
+/**
+ * 每个 Director 上一次给了顿帧建议值的那一击：{ start, end }（模拟时间；ART-D4-FIX5 顿帧不续上）。Director reset（重放、seek）时清掉
+ * （和它的闪光限流器一起归零：seek 回来重放同一段，第一击照样有顿帧，确定性不受影响）；时间倒回也作废。
+ */
+const STOPS = new WeakMap();
+const STOPS_HOOKED = new WeakSet();
+
+function lastStop( d ) {
+
+	if ( ! STOPS_HOOKED.has( d ) ) {
+
+		STOPS_HOOKED.add( d );
+		d.on( 'reset', () => STOPS.delete( d ) );
+
+	}
+
+	return STOPS.get( d );
+
+}
 
 function hazeShares( director ) {
 
@@ -334,7 +361,20 @@ export class ParryInstance extends VFXInstance {
 		// 火花往哪喷：法线和反射方向之间，略往上
 		_ref.copy( _dir ).reflect( this.normal );
 		this.out.copy( this.normal ).multiplyScalar( 0.6 ).addScaledVector( _ref, 0.4 ).addScaledVector( _up, 0.15 ).normalize();
-		d.emitHit( this, { point: this.point, power: G.power, index: p.index ?? 0, role: this.grade === 'perfect' ? 'perfect' : 'block', dir: _dir, shake: G.shake, hitStop: G.hitStop } );
+		// 震屏、顿帧建议值（ART-D4-FIX5；审查实测正午连挡近景闪光 4 次/秒）：
+		//   - 闪光被 Director 限流掉的那一击（1 秒里第 4 击起）两样都给 0：连挡时 6 击的 trauma 叠到 0.7，地平线、木桩跟着 12 Hz 抖；
+		//   - 放行的那几击顿帧也不一击接一击续上（PARRY_LOOK.stopRest）：0.1 s 一下、每下 85 ms 的顿帧连成 0.3 s 的冻结，
+		//     火花时钟冻到最后，前几击的火花攒到一起喷，近景多数一次闪光。
+		// 两种情况都照发 hit 事件（游戏照样知道挨了一下）
+		const go = this.flash > 0, now = d.time, prev = lastStop( d );
+		const rested = ! prev || now + 1e-9 < prev.start || now >= prev.end + L.stopRest - 1e-9;
+		const stop = go && rested ? G.hitStop : 0;
+		if ( stop > 0 ) STOPS.set( d, { start: now, end: now + stop } );
+		// 放行了、但顿帧没续上的那一击：火花这几样按 sparks 时钟晚 hitStop 秒发（像自己顿了一下：星芒先亮、火花随后喷，和常规节奏一个样，
+		// 不和星芒叠在同一刻；也不冻别的格挡的火花）
+		this.burstAfter = go && stop === 0 ? G.hitStop : 0;
+		this.tw = 0;
+		d.emitHit( this, { point: this.point, power: G.power, index: p.index ?? 0, role: this.grade === 'perfect' ? 'perfect' : 'block', dir: _dir, shake: go ? G.shake : 0, hitStop: stop } );
 
 		const q = this._q.setFromUnitVectors( AXIS_Z, this.out );
 		const tier = d.tier;
@@ -395,11 +435,14 @@ export class ParryInstance extends VFXInstance {
 	 */
 	_burst() {
 
-		const G = this.G;
+		const G = this.G, fk = this.flash;
 		this.burst = true;
-		this.fire( this.sparks, G.sparks / PARRY.grades.perfect.sparks );
-		this.fire( this.arcs, G.arcs / PARRY.grades.perfect.arcs );
-		if ( this.strandsOn ) this.fire( this.strands );
+		// 火花、电弧碎光、拖尾丝（亮层）的颗数乘这一击放行的闪光系数（ART-D4-FIX5）：Director 限流掉的那几击（1 秒里第 4 击起）不再喷一把亮的 ——
+		// 快节奏连挡（0.15–0.2 s 一下）时这几击的火花各自隔开，近景闪光计各数一次（审查实测 4 次/秒）；减闪模式下跟着降到 0.15。
+		// 暗火花、碎屑是暗层，照出（被限流的那一击仍有暗的碎片崩开、盾面波纹照走，读得出挨了一下）
+		this.fire( this.sparks, G.sparks / PARRY.grades.perfect.sparks * fk );
+		this.fire( this.arcs, G.arcs / PARRY.grades.perfect.arcs * fk );
+		if ( this.strandsOn ) this.fire( this.strands, fk );
 		this.ts = 0; // sparks 时钟：暗火花、碎屑按 PARRY_LOOK 的 after 晚几步发（火花出生点那一小块最密的几帧错开）
 		this.late = { inkSparks: G.inkSparks > 0, debris: this.debrisOn };
 
@@ -409,7 +452,7 @@ export class ParryInstance extends VFXInstance {
 
 		const t = this.t += dt.core;
 		const G = this.G, F = this.FU, d = this.director, S = this.scale;
-		if ( ! this.burst && dt.sparks > 0 ) this._burst();
+		if ( ! this.burst && dt.sparks > 0 && ( this.tw += dt.sparks ) >= this.burstAfter - 1e-9 ) this._burst();
 		else if ( this.burst ) {
 
 			this.ts += dt.sparks;

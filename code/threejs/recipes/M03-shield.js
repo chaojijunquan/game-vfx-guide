@@ -19,6 +19,10 @@
 //     原来一大片粉雾盖在亮背景上，正午近景高亮峰值 9.6%（暗场近景 6.3%），现在是细亮前沿压在暗带上；暗场这些都是 0，画面不变；
 //   - 白热与结晶按这一击放行的闪光系数缩放（ART-D4-FIX4）：格挡把 requestFlash 的结果带进 impact，Director 限流掉的那几击
 //     （连挡时 1 秒里第 4 击起）盾面上不再亮出白热点和结晶，近景闪光计不再多数一次；减闪模式下跟着降到 0.15；
+//     ART-D4-FIX5：亮场景的整条带网格线、细亮线、深紫衬底也乘它（正午连挡近景闪光 4 → 3）；暗场的波带、暗谷照走，被限流的那一击照样有波纹；
+//   - ART-D4-FIX5 另三处：碎裂前沿走到盾的另一头（整圈收成一点）之前淡掉（原来收拢那一下在近景又亮一次，碎裂数成两次闪光）；
+//     亮场景碎裂的深紫暗带收窄、贴着前沿、遮挡 0.7 → 0.45（正午近景 3.38–3.43 s 读成淤青）；精防结晶在亮场景受击后头 0.1–0.2 s 加亮
+//     （正午中景精防的亮度增量只有暗场的 0.87），结晶张开 0.07 → 0.03 s（和星芒一起亮起，连挡时老结晶让位、新结晶张开不再错开成一暗一亮）；
 //   - 出场从下往上显形，前沿按噪声和格子错开（参差的一格一格，不是一条水平切口）；
 //   - 收场：碎裂从最后一击处沿盾面往外传（格子按离受击点的远近碎掉，前沿是一道连续、有厚度、走得有快慢的亮带），碎片按同样的次序出生；
 //     rollshade 那圈朝相机的环（会被地面深度切出水平直边、带噪声时读成一串珠子）换成贴地往外推的冲击环（细而快的前沿 + 窄而慢的后带，
@@ -74,7 +78,7 @@ export const SHIELD_LIGHT_COLOR = new Color( ARC.main ).lerp( new Color( ARC.acc
  *            litCore 波峰正中一道连续细亮线（宽 coreW 个带宽）；litFade 亮场景这几样（含 alpha.crest 衬底）的包络再乘 (1 − 年龄 / 寿命)^litFade，
  *            比波带本身衰减得快（ART-D4-FIX4：原来跟着波带的包络走，0.9 s 那一帧正午还残留一道）
  *   seal     精防结晶：radius 格心离受击点多远以内的格子亮起（弧度，按格随机）、grow 张开用时、hold 撑多久（按格随机）、fade 散掉用时、
- *            fill 格心亮度、edge 格边亮度
+ *            fill 格心亮度、edge 格边亮度；亮场景（× sceneLit，ART-D4-FIX5）：lit 格心、格边再亮几成（受击后头 litHold[0] 秒满、到 litHold[1] 秒淡完）
  *   back     背面：边缘、波纹各乘多少
  *   mask     片元丢弃阈值（密度 < mask 且几乎不遮挡的片元不画，overdraw 只数看得见的）
  *   alpha    遮挡（预乘）：rim / line / max 常驻（亮背景上护盾不会只剩一层洗白的粉）；亮场景再加（× sceneLit）：veil 深紫薄膜（盾心 → 边缘）、
@@ -84,7 +88,8 @@ export const SHIELD_LIGHT_COLOR = new Color( ARC.main ).lerp( new Color( ARC.acc
  *   reveal   出场前沿：noise 噪声把前沿推高推低的幅度、jitter 每格错开、width 前沿亮带宽
  *   crack    碎裂前沿：width 亮带宽（夹角 / π 单位）、gain 亮度、wobble 噪声让前沿走得有快有慢的幅度、trail 前沿后面那段余辉；
  *            亮场景（× sceneLit，ART-D4-FIX4）：litTrail 余辉去掉几成（换成 alpha.crackTrail 的暗带）、litFill 正在碎的格子格心的亮度去掉几成、
- *            litWidth 亮带收窄几成
+ *            litWidth 亮带收窄几成；darkAt / darkW 亮场景深紫暗带落后前沿几个前沿宽、宽几个（ART-D4-FIX5 比余辉的 2.2 / 1.8 窄）；
+ *            end 前沿走到离起点多远（cp，0..0.76）时淡完（ART-D4-FIX5）
  *   ground   贴地处淡出的高度（米）
  *   bloom    写进 emissive 的倍率
  *   shard    碎片材质：glass 面的底色亮度、glow 边缘发光、alpha 面 / 边的遮挡
@@ -95,13 +100,13 @@ export const SHIELD_LOOK = Object.freeze( {
 	hex: { cols: 26, line: 0.035, halo: 0.062, poleFade: [ 0.7, 0.9 ] },
 	idle: { rim: 0.55, rimPow: 2.6, line: 0.022, stream: 0.12, edgeLine: 0.2, fill: 0.03, flow: 0.07 },
 	ripple: { band: 0.12, lines: 1.15, hot: 1.5, after: 0.07, warp: 0.16, trough: 2.0, echo: 0.56, litWide: 0.9, litLines: 1, litGain: 1.6, litCore: 0.8, coreW: 0.5, litFade: 3 },
-	seal: { radius: [ 0.17, 0.36 ], grow: 0.07, hold: [ 0.36, 0.62 ], fade: 0.26, fill: 0.3, edge: 0.95 },
+	seal: { radius: [ 0.17, 0.36 ], grow: 0.03, hold: [ 0.36, 0.62 ], fade: 0.26, fill: 0.3, edge: 0.95, lit: [ 1.0, 1.6 ], litHold: [ 0.1, 0.2 ] },
 	back: { rim: 0, ripple: 0.55 },
 	mask: 0.012,
-	alpha: { rim: 0.28, line: 0.1, max: 0.32, veil: [ 0.14, 0.34 ], halo: 0.6, outline: 0.72, trough: 0.42, crest: 0.7, seal: 0.45, cap: 0.9, crackCell: 0.5, crackTrail: 0.7 },
+	alpha: { rim: 0.28, line: 0.1, max: 0.32, veil: [ 0.14, 0.34 ], halo: 0.6, outline: 0.72, trough: 0.42, crest: 0.7, seal: 0.45, cap: 0.9, crackCell: 0.5, crackTrail: 0.45 },
 	tint: { mix: 0.2, gain: 0.55 },
 	reveal: { noise: 0.55, jitter: 0.22, width: 0.07 },
-	crack: { width: 0.02, gain: 1.4, wobble: 0.05, trail: 0.12, litTrail: 1, litFill: 0.7, litWidth: 0.45 },
+	crack: { width: 0.02, gain: 1.4, wobble: 0.05, trail: 0.12, litTrail: 1, litFill: 0.7, litWidth: 0.45, darkAt: 1.5, darkW: 1.0, end: [ 0.42, 0.74 ] },
 	ground: 0.3,
 	bloom: 0.6,
 	shard: { glass: 0.22, glow: 2.1, alphaFace: 0.5, alphaEdge: 0.85 },
@@ -212,7 +217,7 @@ function bubbleMaterial( noise, U ) {
 	// 波纹（6 槽各自独立，合成取 max）：波带（精防多一道回波）+ 波峰后的暗谷 + 受击点白热 + 波后余辉 + 精防结晶
 	const lit = U.lit;
 	// bandL / core：亮场景才用的波带与细亮线，按更快的包络 envL 衰减（ART-D4-FIX4）；暗场只用 band
-	let band = float( 0 ), bandL = float( 0 ), core = float( 0 ), hot = float( 0 ), after = float( 0 ), trough = float( 0 ), seal = float( 0 );
+	let band = float( 0 ), bandL = float( 0 ), core = float( 0 ), hot = float( 0 ), after = float( 0 ), trough = float( 0 ), seal = float( 0 ), sealHit = float( 0 );
 	for ( let i = 0; i < n; i ++ ) {
 
 		// fk：这一击放行的闪光系数（Director 限流掉的是 0）—— 白热、结晶乘它，被限流的那几击盾面上不再闪一下（ART-D4-FIX4）
@@ -240,9 +245,11 @@ function bubbleMaterial( noise, U ) {
 		const envL = env.mul( pow( max( float( 1 ).sub( age.div( R.life ) ), 0 ), RP.litFade ) );
 		const wave = max( exp( x.mul( x ).negate() ), exp( x2.mul( x2 ).negate() ).mul( pf.mul( 0.65 ) ) );
 		band = max( band, wave.mul( env ).mul( info.x ) );
-		bandL = max( bandL, wave.mul( envL ).mul( info.x ) );
+		// 亮场景的整条带网格线、细亮线、深紫衬底（都从 bandL / core 来）也乘 fk（ART-D4-FIX5）：被限流的那几击在正午不再亮一道宽带、
+		// 压一道深紫（连挡近景闪光计 4 → 3）；暗场的波带 band、暗谷照走，被限流的那一击盾面上仍有一道波纹
+		bandL = max( bandL, wave.mul( envL ).mul( info.x ).mul( fk ) );
 		const xc = x.div( RP.coreW );
-		core = max( core, exp( xc.mul( xc ).negate() ).mul( envL ).mul( info.x ) );
+		core = max( core, exp( xc.mul( xc ).negate() ).mul( envL ).mul( info.x ).mul( fk ) );
 		const xt = x.add( RP.trough ).div( 0.9 );
 		trough = max( trough, exp( xt.mul( xt ).negate() ).mul( env ) );
 		hot = max( hot, exp( ang0.div( 0.11 ).pow( 2 ).negate() ).mul( exp( age.mul( - 16 ) ) ).mul( info.x ).mul( fk ) );
@@ -252,12 +259,19 @@ function bubbleMaterial( noise, U ) {
 		const inS = smoothstep( cos( rr.add( 0.015 ) ), cos( rr ), dot( cdir, h.xyz ) );
 		const hold = mix( float( SE.hold[ 0 ] ), float( SE.hold[ 1 ] ), fract( ch.mul( 7.13 ) ) );
 		const live = float( 1 ).sub( smoothstep( hold, hold.add( SE.fade ), age ) );
-		seal = max( seal, inS.mul( live ).mul( pf ).mul( fk ).mul( smoothstep( 0, 0.015, age ) ).mul( give.mul( give ) ) ); // 结晶格边亮、撑得久，让位按平方
+		const sealI = inS.mul( live ).mul( pf ).mul( fk ).mul( smoothstep( 0, 0.015, age ) ).mul( give.mul( give ) );
+		seal = max( seal, sealI ); // 结晶格边亮、撑得久，让位按平方
+		sealHit = max( sealHit, sealI.mul( float( 1 ).sub( smoothstep( SE.litHold[ 0 ], SE.litHold[ 1 ], age ) ) ) ); // 受击那一下（亮场景加亮用）
 
 	}
 
 	const cellIn = clamp( float( 1 ).sub( e.mul( 2 ) ), 0, 1 ); // 格心 0 → 格边 1
-	const sealCol = seal.mul( cellIn.mul( cellIn ).mul( 0.7 ).add( 0.3 ).mul( SE.fill ).add( line.mul( SE.edge ) ) );
+	// 亮场景受击那一下结晶再亮（ART-D4-FIX5：正午背景透过盾面比暗场亮得多，同样的结晶在正午中景的亮度增量只有暗场的 0.87）：
+	// 格心 × (1 + lit[0])、格边 × (1 + lit[1])，只在受击后头 litHold 秒（之后撑着的结晶照旧，连挡时几片结晶叠在一起不再更亮）；
+	// 下面有 alpha.seal 的深紫衬底垫着，加亮的是压在暗底上的格边与格心，不是整体提亮；暗场 × 0，不变
+	const cellK = cellIn.mul( cellIn ).mul( 0.7 ).add( 0.3 );
+	const sealCol = seal.mul( cellK.mul( SE.fill ).add( line.mul( SE.edge ) ) )
+		.add( sealHit.mul( lit ).mul( cellK.mul( SE.fill * SE.lit[ 0 ] ).add( line.mul( SE.edge * SE.lit[ 1 ] ) ) ) );
 	// 波带点亮网格线：暗场只在波峰（band²）—— 一道波纹读成一条细的亮弧，6 道同时在场也分得开（ART-D4-FIX）；
 	// 亮场景（ART-D4-FIX3）整条带里的网格线都亮、亮度 × (1 + litGain)，波峰正中再加一道连续的细亮线（litCore，不靠网格线也是一整圈），
 	// 下面垫一层深紫衬底（alpha.crest）：亮线压在暗带上，正午也读得出。亮场景这几样按 envL 衰减（ART-D4-FIX4：原来用 band，
@@ -284,7 +298,14 @@ function bubbleMaterial( noise, U ) {
 	const crackOn = smoothstep( 0, 0.04, U.crumble ).mul( float( 1 ).sub( smoothstep( 0.9, 1, U.crumble ) ) );
 	// 亮场景：前沿后面那段余辉去掉 litTrail 成，换成一道深紫暗带（occCrack）—— 细的亮前沿压在暗带上，不是一大片粉雾盖在亮背景上
 	const crackTail = exp( xcw.mul( xcw ).negate() );
-	const crackFront = exp( xc.mul( xc ).negate() ).add( crackTail.mul( float( CK.trail ).mul( float( 1 ).sub( lit.mul( CK.litTrail ) ) ) ) ).mul( crackOn ).mul( CK.gain );
+	// 亮场景的暗带（occCrack）不跟余辉同宽：更窄、更贴着前沿（落后 darkAt 个前沿宽、宽 darkW 个；ART-D4-FIX5：原来跟余辉一样落后 2.2 个、宽 1.8 个，
+	// 遮挡 0.7，正午近景 3.38–3.43 s 读成一块深紫淤青）；暗场是 0，不影响
+	const xcd = xc.add( CK.darkAt ).div( CK.darkW );
+	const crackDark = exp( xcd.mul( xcd ).negate() );
+	// 前沿走到盾的另一头（离起点 cp → 0.76，整圈收成一点）之前淡掉（ART-D4-FIX5）：原来收拢的那一圈在背面挤进同一块视野、亮一下再灭，
+	// 碎裂一下在近景闪光计里数成两次（种子 2 常规节奏：第 6 击 + 碎裂 = 4 次/秒）
+	const crackEnd = float( 1 ).sub( smoothstep( CK.end[ 0 ], CK.end[ 1 ], cp ) );
+	const crackFront = exp( xc.mul( xc ).negate() ).add( crackTail.mul( float( CK.trail ).mul( float( 1 ).sub( lit.mul( CK.litTrail ) ) ) ) ).mul( crackOn ).mul( crackEnd ).mul( CK.gain );
 	const gK = smoothstep( U.floor, U.floor.add( L.ground ), positionWorld.y );
 
 	const densF = idle.mul( shown ).add( front.mul( grid.mul( 1.3 ).add( 0.12 ) ) ).add( rip.mul( shown ) ).mul( keep ).add( crack.mul( 1.2 ) ).add( crackFront );
@@ -305,7 +326,7 @@ function bubbleMaterial( noise, U ) {
 	const occHit = trough.mul( lit.mul( 0.65 ).add( 0.35 ) ).mul( A.trough ).add( seal.mul( A.seal ) );
 	const occK = shown.mul( keep ).mul( gK ).mul( U.fade ).mul( U.idle.min( 1 ) );
 	// 碎裂的明暗结构（亮场景，ART-D4-FIX4）：正在碎的格子格心、碎裂前沿后面那段暗带压成深紫；不乘 keep（格子碎掉以后暗带还跟着前沿走）
-	const occCrack = crumbling.mul( float( 1 ).sub( line ) ).mul( A.crackCell ).add( crackTail.mul( crackOn ).mul( A.crackTrail ) ).mul( lit ).mul( gK ).mul( U.fade );
+	const occCrack = crumbling.mul( float( 1 ).sub( line ) ).mul( A.crackCell ).add( crackDark.mul( crackOn ).mul( A.crackTrail ) ).mul( lit ).mul( gK ).mul( U.fade );
 	const occl = occIdle.add( occLit ).add( occHit.mul( shown ) ).min( A.cap ).mul( occK ).add( occCrack ).min( A.cap );
 	const deep = new Color( ARC.accent ).lerp( new Color( ARC.main ), L.tint.mix ).multiplyScalar( L.tint.gain );
 	m.colorNode = col.mul( dens ).add( select( frontFacing, color( deep ).mul( occInk.min( A.cap ).mul( occK ).add( occCrack ).min( A.cap ) ), vec3( 0 ) ) );

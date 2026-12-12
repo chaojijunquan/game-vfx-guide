@@ -25,10 +25,12 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   12 d3      D3「溶解消失」：两种后端加载（页面默认机位 mid、报告为默认）；三档红线（高亮 <= 3%、闪光、全屏警报）；
               溶解节奏（0.35 s 出场、1.6 s 后角色藏起、整段在 N9 的 1.6–3.6 s 里）、阈值走到终点、藏起后不再发射、三个粒子系统、
               low 档不出魂烟也没有 bloom、层清单、暗角 0.4；确定性与全段金标（5 个时刻）；两种后端对照
-  13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报；中景、近景、连挡近景、正午近景各量一遍）；6 次格挡用 6 个不同的槽、
+  13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报；中景、近景、连挡近景、正午近景、正午连挡近景各量一遍）；
+              各种格挡节奏 × 背景的近景闪光 <= 3（?vgap= 0.15 / 0.2 s、正午连挡、常规节奏暗场与正午，换种子）；6 次格挡用 6 个不同的槽、
               hit 事件顿帧建议值 65 / 85 ms、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
               拖尾丝、碎屑 med 及以上，暗火花三档）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
-              正午中景的受击波纹读得出（d4_ripple_probe.py 的量法，参照受击前的干净帧：正午不低于暗场、拖尾短；暗场不变弱、不变脏）；
+              正午中景的受击波纹读得出（d4_ripple_probe.py 的量法，参照受击前的干净帧：正午不低于暗场、拖尾短；暗场不变弱、不变脏；
+              正午精防不低于暗场精防的 0.9 倍）；
               确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
   14 d5      D5「落地冲击波」：两种后端加载；三档红线（闪光 0、全屏警报 0、高亮 <= 10%）；一次 hit（role slam、顿帧 70 ms）、落地前 0.24 s 出场、
               落地后 3.36 s 回收（N3 / N13）、环 0.42 s（N1）、发射器数（high / med 3、low 1）、low 不出扬尘与尘冠、碎石块数、
@@ -980,7 +982,26 @@ D4_RIPPLE_TAIL = {"changed": 0.75, "inc": 0.5}
 # 连挡近景（?volley=1&cam=close：6 下挤在 0.6 s 里，第 4 击起 Director 不放行闪光，护盾上的白热、结晶跟着放行系数走）与正午近景
 # （&bg=noon&cam=close：高亮峰值在碎裂那一下，亮背景透过盾面）的红线（ART-D4-FIX4）：三档 × 普通 / 精防各量一遍，高亮 <= 8%、闪光 <= 3 次/秒、
 # 全屏警报 0。改前 high 档读数：连挡近景精防闪光 4、正午近景高亮 9.63 / 9.64%。不进预算 JSON 的组读数（预算按暗场中景 / 近景）
-D4_EXTRA_CAMS = (("-volley-close", "&cam=close&volley=1"), ("-noon-close", "&cam=close&bg=noon"))
+# ART-D4-FIX5 加正午连挡近景（&cam=close&volley=1&bg=noon）：被限流的那几击在正午的宽带网格线、细亮线、深紫衬底也乘放行系数，
+# 火花、电弧碎光、拖尾丝不出，震屏、顿帧给 0，放行的几击顿帧也不续上（原来一串顿帧把前 3 击的火花冻到最后一起喷）。
+# 改前读数（同一量法，lab_check 一次）：high 精防闪光 4、高亮 10.93%；med 精防 4；low 精防 5
+D4_EXTRA_CAMS = (("-volley-close", "&cam=close&volley=1"), ("-noon-close", "&cam=close&bg=noon"), ("-noon-volley-close", "&cam=close&volley=1&bg=noon"))
+# 各种格挡节奏 × 背景的近景闪光（ART-D4-FIX5）：high 档精防（闪光读数最高的一档），?vgap= 按间隔排 6 下，每种节奏换种子量，闪光 <= 3 次/秒、
+# 全屏警报 0（高亮另由 D4_EXTRA_CAMS 与三档红线管）。改前读数（lab_check 一次）：间隔 0.2 s 种子 1 = 4、间隔 0.15 / 0.2 s 正午 = 4、
+# 正午连挡种子 2 = 4；间隔 0.15 s 种子 1 单跑 4、这一次 3（闪光计按墙钟帧采样，会差 1）。常规节奏种子 2 暗场单跑读 3 / 4 交替
+# （碎裂前沿收拢到盾的另一头时又亮一下：第 6 击的星芒、火花 + 碎裂两下）。(标签, 附加参数, 种子)
+D4_FLASH_RHYTHMS = (
+    ("vgap0.15", "&vgap=0.15", (1, 2)),
+    ("vgap0.2", "&vgap=0.2", (1, 2)),
+    ("vgap0.15-noon", "&vgap=0.15&bg=noon", (1,)),
+    ("vgap0.2-noon", "&vgap=0.2&bg=noon", (1,)),
+    ("volley-noon", "&volley=1&bg=noon", (2,)),
+    ("regular", "", (2, 3)),
+    ("regular-noon", "&bg=noon", (2, 3)),
+)
+# 正午中景精防的受击读数不低于暗场精防的 0.9 倍（变化像素、亮度增量两项，d4_ripple_probe.py 同一量法；ART-D4-FIX5）。
+# 改前：正午 2545 / +95、暗场 2704 / +109（增量 0.87 倍）
+D4_RIPPLE_PERFECT_RATIO = 0.9
 # 全段金标（WebGPU，?fx=D4&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：普通档首击星芒 / 首击波纹与火花 / 第二击接触 / 第五击后 / 碎裂；
 # 精防档（&grade=perfect）首击波纹与火花 / 第二击接触。画面有意改动时重录并在这里写明原因。
 # 2026-12-10 ART-D4 首录（碎裂光源挪到盾面外、碎屑寿命 0.7 s 之后）。
@@ -988,12 +1009,14 @@ D4_EXTRA_CAMS = (("-volley-close", "&cam=close&volley=1"), ("-noon-close", "&cam
 #   贴地冲击环、70 片各不相同的碎片、不规则闪光圈、命中光偏紫变弱、墨烟三档都不出、热浪满幅。
 # 2026-12-11 ART-D4-FIX3 重录 1.0 / 2.3 / 3.5 s 与精防 1.0 s：连击让位（新的一击落下时老的波纹、结晶压暗）、贴地冲击环后带收窄、
 #   0.45 s 提早淡完、外沿不再起锯齿。0.6 / 0.75 s 两档不变（暗场、第二击之前：亮场景的改动在暗场是 0，让位还没起作用）。
+# 2026-12-11 ART-D4-FIX5 重录 3.5 s 与精防 1.0 s：碎裂前沿走到盾的另一头之前淡掉（3.5 s 4e91395b → 59653d4a）、精防结晶张开 0.07 → 0.03 s
+#   （1.0 s 是第二击后 0.05 s，72e82651 → 7dd4a0bd）。其余 5 个时刻不变（暗场；常规节奏每击都放行、顿帧照给）。
 D4_GOLDEN_TIMES = (0.6, 0.75, 1.0, 2.3, 3.5)
 D4_GOLDEN_PERFECT_TIMES = (0.75, 1.0)
 D4_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.6": ("38bf2cdf", 0.0760), "0.75": ("a0530179", 0.0190), "1": ("b89f2116", 0.0678), "2.3": ("5c2b2c93", 0.0109), "3.5": ("4e91395b", 0.3418),
+    "0.6": ("38bf2cdf", 0.0760), "0.75": ("a0530179", 0.0190), "1": ("b89f2116", 0.0678), "2.3": ("5c2b2c93", 0.0109), "3.5": ("59653d4a", 0.3364),
 }
-D4_GOLDEN_PERFECT: dict[str, tuple[str, float]] = {"0.75": ("5ae3100f", 0.2360), "1": ("72e82651", 0.8491)}
+D4_GOLDEN_PERFECT: dict[str, tuple[str, float]] = {"0.75": ("5ae3100f", 0.2360), "1": ("7dd4a0bd", 0.8653)}
 D4_PARITY_TIMES = (0.75, 3.5)
 
 JS_D4_SEEK_CAPTURE = """async (o) => {
@@ -1219,6 +1242,18 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                         store[tier] = g
             guarded(f"13-d4-tier-{tier}-{grade}", tiers)
 
+    # 各种格挡节奏 × 背景的近景闪光（ART-D4-FIX5，见 D4_FLASH_RHYTHMS）：high 档精防，每种节奏换种子量，闪光 <= 3 次/秒、全屏警报 0
+    readings_rhythm: dict = {}
+    for tag, q, seeds in D4_FLASH_RHYTHMS:
+        for seed in seeds:
+            def rhythm(tag=tag, q=q, seed=seed):
+                lab.open(f"fx=D4&tier=high&meter=full&seed={seed}&grade=perfect&cam=close{q}{fq(primary)}")
+                r = page.evaluate(JS_WAIT_SIM, D4_CYCLE_SIM_S)
+                ok = r["peakFlashesPerS"] <= RED["flashes_per_s"] and r["alarms"] == 0 and r["meterSamples"] > 0 and not lab.console
+                readings_rhythm[f"{tag}-s{seed}"] = {"peakFlashesPerS": r["peakFlashesPerS"], "peakBrightPct": r["peakBrightPct"], "alarms": r["alarms"]}
+                results.append(check(f"13-d4-rhythm-{tag}-s{seed}", ok, method, console=list(lab.console), **r))
+            guarded(f"13-d4-rhythm-{tag}-s{seed}", rhythm)
+
     # 结构与节奏（见 _d4_run_ok）：high 两档、med / low 精防，另跑一次 hitfeel=off（游戏不执行顿帧：火花接触后下一步就发）
     runs: dict = {}
     for tag, tier, grade, extra in (("high-normal", "high", "normal", ""), ("high-perfect", "high", "perfect", ""), ("med-perfect", "med", "perfect", ""),
@@ -1239,18 +1274,22 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     def ripple():
         from d4_ripple_probe import measure_case
         lab.console.clear()
-        got = {c: measure_case(page, lab.base, c, fq(primary)) for c in ("noon-normal", "dark-normal")}
+        got = {c: measure_case(page, lab.base, c, fq(primary)) for c in ("noon-normal", "dark-normal", "noon-perfect", "dark-perfect")}
         out["d4_ripple"] = got
         if got["noon-normal"]["backend"] != "WebGPU":
             results.append(check("13-d4-noon-ripple", None, method, reason="主后端不是 WebGPU，跳过（门槛按 WebGPU 截图定）", got=got))
             return
         n, dk = got["noon-normal"], got["dark-normal"]
+        np_, dp = got["noon-perfect"], got["dark-perfect"]
         tail = n["tail"]
+        k = D4_RIPPLE_PERFECT_RATIO
         ok = (n["changed"] >= dk["changed"] and n["inc"] >= dk["inc"]
+              and np_["changed"] >= k * dp["changed"] and np_["inc"] >= k * dp["inc"]
               and tail["changed"] <= D4_RIPPLE_TAIL["changed"] * n["changed"] and tail["inc"] <= D4_RIPPLE_TAIL["inc"] * n["inc"]
               and dk["changed"] >= D4_RIPPLE_DARK["changed"] and dk["inc"] >= D4_RIPPLE_DARK["inc"] and dk["darker"] <= D4_RIPPLE_DARK["darker"]
               and not lab.console)
-        results.append(check("13-d4-noon-ripple", ok, method, got=got, rule="noon >= dark（changed、inc）；noon tail <= hit × tail_ratio", tail_ratio=D4_RIPPLE_TAIL, dark_floor=D4_RIPPLE_DARK, console=list(lab.console)))
+        results.append(check("13-d4-noon-ripple", ok, method, got=got, rule="noon >= dark（changed、inc）；noon tail <= hit × tail_ratio；noon-perfect >= dark-perfect × perfect_ratio（changed、inc）",
+                             tail_ratio=D4_RIPPLE_TAIL, perfect_ratio=D4_RIPPLE_PERFECT_RATIO, dark_floor=D4_RIPPLE_DARK, console=list(lab.console)))
     guarded("13-d4-noon-ripple", ripple)
 
     # N / P 键：切换格挡档（从下一击起生效），和 ?grade= 同一个开关
@@ -1337,6 +1376,10 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "readings_close": readings_close,
             "readings_volley_close": readings_extra.get("volley-close"),
             "readings_noon_close": readings_extra.get("noon-close"),
+            "readings_noon_volley_close": readings_extra.get("noon-volley-close"),
+            "readings_rhythm_close": readings_rhythm,
+            "rhythm_note": ("ART-D4-FIX5：各种格挡节奏 × 背景的近景闪光（high 档精防，?vgap= 按间隔排 6 下：0.15 / 0.2 s 暗场与正午、正午连挡、"
+                            "常规节奏 0.4 s 暗场与正午，换种子量），闪光 <= 3 次/秒；正午连挡近景另在三档 × 两档里量（readings_noon_volley_close）"),
             "extra_note": ("ART-D4-FIX4：连挡近景（?volley=1&cam=close，6 下挤在 0.6 s 里，第 4 击起不放行闪光，护盾上的白热、结晶跟着放行系数走）"
                            "与正午近景（&bg=noon&cam=close）同一套红线（高亮 <= 8%、闪光 <= 3 次/秒、全屏警报 0），三档 × 两档各量一遍；不进组读数"),
             "bright_flash_by_cam": bright_by_cam,

@@ -61,7 +61,7 @@
     "peak_concurrent_effects": 4,
     "global_particles": 266,
     "frame_draw_calls": 30,
-    "gpu_frame_ms": 0.138,
+    "gpu_frame_ms": 0.315,
     "bright_coverage_pct": 6.315
   },
   "accessibility": {
@@ -649,7 +649,7 @@
       "readings_close": {
         "high-normal": {
           "peakBrightPct": 6.31,
-          "peakFlashesPerS": 2,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 98
         },
@@ -661,7 +661,7 @@
         },
         "med-normal": {
           "peakBrightPct": 6.217,
-          "peakFlashesPerS": 2,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 57
         },
@@ -686,8 +686,8 @@
       },
       "readings_volley_close": {
         "high-normal": {
-          "peakBrightPct": 6.304,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.307,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-perfect": {
@@ -697,12 +697,12 @@
         },
         "med-normal": {
           "peakBrightPct": 6.22,
-          "peakFlashesPerS": 2,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "med-perfect": {
-          "peakBrightPct": 6.215,
-          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.22,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-normal": {
@@ -711,63 +711,135 @@
           "alarms": 0
         },
         "low-perfect": {
-          "peakBrightPct": 5.558,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.561,
+          "peakFlashesPerS": 2,
           "alarms": 0
         }
       },
       "readings_noon_close": {
         "high-normal": {
-          "peakBrightPct": 5.539,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.594,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-perfect": {
-          "peakBrightPct": 5.55,
-          "peakFlashesPerS": 3,
+          "peakBrightPct": 5.819,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-normal": {
-          "peakBrightPct": 5.433,
+          "peakBrightPct": 5.477,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-perfect": {
-          "peakBrightPct": 5.431,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.48,
+          "peakFlashesPerS": 3,
           "alarms": 0
         },
         "low-normal": {
-          "peakBrightPct": 4.609,
+          "peakBrightPct": 4.636,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
         "low-perfect": {
-          "peakBrightPct": 4.603,
+          "peakBrightPct": 4.633,
           "peakFlashesPerS": 2,
           "alarms": 0
         }
       },
+      "readings_noon_volley_close": {
+        "high-normal": {
+          "peakBrightPct": 5.599,
+          "peakFlashesPerS": 1,
+          "alarms": 0
+        },
+        "high-perfect": {
+          "peakBrightPct": 7.918,
+          "peakFlashesPerS": 3,
+          "alarms": 0
+        },
+        "med-normal": {
+          "peakBrightPct": 5.477,
+          "peakFlashesPerS": 2,
+          "alarms": 0
+        },
+        "med-perfect": {
+          "peakBrightPct": 6.502,
+          "peakFlashesPerS": 2,
+          "alarms": 0
+        },
+        "low-normal": {
+          "peakBrightPct": 4.633,
+          "peakFlashesPerS": 1,
+          "alarms": 0
+        },
+        "low-perfect": {
+          "peakBrightPct": 4.723,
+          "peakFlashesPerS": 2,
+          "alarms": 0
+        }
+      },
+      "readings_rhythm_close": {
+        "vgap0.15-s1": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.307,
+          "alarms": 0
+        },
+        "vgap0.15-s2": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.581,
+          "alarms": 0
+        },
+        "vgap0.2-s1": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.307,
+          "alarms": 0
+        },
+        "vgap0.2-s2": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.581,
+          "alarms": 0
+        },
+        "vgap0.15-noon-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 7.639,
+          "alarms": 0
+        },
+        "vgap0.2-noon-s1": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.795,
+          "alarms": 0
+        },
+        "volley-noon-s2": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 8.409,
+          "alarms": 0
+        },
+        "regular-s2": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.586,
+          "alarms": 0
+        },
+        "regular-s3": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 5.707,
+          "alarms": 0
+        },
+        "regular-noon-s2": {
+          "peakFlashesPerS": 3,
+          "peakBrightPct": 6.345,
+          "alarms": 0
+        },
+        "regular-noon-s3": {
+          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.212,
+          "alarms": 0
+        }
+      },
+      "rhythm_note": "ART-D4-FIX5：各种格挡节奏 × 背景的近景闪光（high 档精防，?vgap= 按间隔排 6 下：0.15 / 0.2 s 暗场与正午、正午连挡、常规节奏 0.4 s 暗场与正午，换种子量），闪光 <= 3 次/秒；正午连挡近景另在三档 × 两档里量（readings_noon_volley_close）",
       "extra_note": "ART-D4-FIX4：连挡近景（?volley=1&cam=close，6 下挤在 0.6 s 里，第 4 击起不放行闪光，护盾上的白热、结晶跟着放行系数走）与正午近景（&bg=noon&cam=close）同一套红线（高亮 <= 8%、闪光 <= 3 次/秒、全屏警报 0），三档 × 两档各量一遍；不进组读数",
       "bright_flash_by_cam": {
-        "med": {
-          "D4-block": {
-            "mid": 1.592,
-            "close": 6.22
-          },
-          "D4-shield": {
-            "mid": 1.592,
-            "close": 6.22
-          },
-          "flashes": {
-            "mid": 1,
-            "close": 2
-          },
-          "scene": {
-            "mid": 1.592,
-            "close": 6.22
-          }
-        },
         "low": {
           "D4-block": {
             "mid": 1.392,
@@ -802,6 +874,24 @@
           "scene": {
             "mid": 1.625,
             "close": 6.315
+          }
+        },
+        "med": {
+          "D4-block": {
+            "mid": 1.592,
+            "close": 6.22
+          },
+          "D4-shield": {
+            "mid": 1.592,
+            "close": 6.22
+          },
+          "flashes": {
+            "mid": 1,
+            "close": 2
+          },
+          "scene": {
+            "mid": 1.592,
+            "close": 6.22
           }
         }
       },
@@ -916,9 +1006,9 @@
       },
       "timing_note": "每次格挡一个实例（C07），接触帧出场、1.05 s 回收（N11 模板 1.0–1.1 s）；6 次格挡依次放进护盾受击环形缓冲的 6 个槽；护盾 3.15 s 收场、过载 0.22 s 后碎成 70 片",
       "scene_overdraw_layers": {
-        "med": 3,
         "low": 2,
-        "high": 4
+        "high": 4,
+        "med": 3
       },
       "scene_overdraw_note": "两个特效组（D4-block 格挡、D4-shield 护盾）一起画时整体的层数读数（同一口径，中景与近景取大的）；预算按组判，整体要比本档上限至少低 1 层（ART-D4-FIX：原来 5 / 4 / 3 正好压在上限上）",
       "overdraw_by_cam": {
@@ -995,8 +1085,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.105,
-            "covered_pct": 20.529,
+            "fragments_per_covered": 1.104,
+            "covered_pct": 20.358,
             "step": 208,
             "t_s": 3.4667,
             "surviving_layers": 3,
@@ -1057,8 +1147,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.103,
-            "covered_pct": 20.465,
+            "fragments_per_covered": 1.101,
+            "covered_pct": 20.294,
             "step": 208,
             "t_s": 3.4667,
             "surviving_layers": 3,
@@ -1246,18 +1336,18 @@
             "p95": 2,
             "p95Multi": 3,
             "max": 5,
-            "fragmentsPerCovered": 1.105,
-            "coveredPct": 20.529,
-            "hotPixels": 270,
+            "fragmentsPerCovered": 1.104,
+            "coveredPct": 20.358,
+            "hotPixels": 269,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
                 "name": "shield.bubble",
                 "kind": "mesh",
-                "fragments": 15444,
-                "coveredPct": 11.356,
+                "fragments": 15170,
+                "coveredPct": 11.155,
                 "max": 2,
-                "hotMean": 1.826,
+                "hotMean": 1.825,
                 "layersWithout": 2,
                 "p95Without": 1
               },
@@ -1267,7 +1357,7 @@
                 "fragments": 4149,
                 "coveredPct": 3.187,
                 "max": 2,
-                "hotMean": 0.822,
+                "hotMean": 0.825,
                 "layersWithout": 2,
                 "p95Without": 2
               },
@@ -1277,7 +1367,7 @@
                 "fragments": 9431,
                 "coveredPct": 7.277,
                 "max": 1,
-                "hotMean": 0.444,
+                "hotMean": 0.446,
                 "layersWithout": 3,
                 "p95Without": 2
               },
@@ -1287,7 +1377,7 @@
                 "fragments": 381,
                 "coveredPct": 0.294,
                 "max": 1,
-                "hotMean": 0.107,
+                "hotMean": 0.104,
                 "layersWithout": 3,
                 "p95Without": 2
               }
@@ -1376,16 +1466,16 @@
             "p95": 2,
             "p95Multi": 3,
             "max": 5,
-            "fragmentsPerCovered": 1.103,
-            "coveredPct": 20.465,
+            "fragmentsPerCovered": 1.101,
+            "coveredPct": 20.294,
             "hotPixels": 265,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
                 "name": "shield.bubble",
                 "kind": "mesh",
-                "fragments": 15444,
-                "coveredPct": 11.356,
+                "fragments": 15170,
+                "coveredPct": 11.155,
                 "max": 2,
                 "hotMean": 1.83,
                 "layersWithout": 2,

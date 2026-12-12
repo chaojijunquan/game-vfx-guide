@@ -12,7 +12,8 @@
 //   1 秒滑窗里闪光最多 3 次（0.4 s 一下；碎裂那一下和最后一击隔 0.82 s）；同时在场最多 4 个实例（护盾 + 3 次格挡）。
 // 档位：?grade=normal|perfect（缺省 normal），键盘 N / P 切换（从下一击起生效）；?volley=1 连挡（6 下挤在 0.6 s 里，6 个槽同时在播，
 //   只用来看环形缓冲；1 秒里第 4 下起闪光被 Director 限流掉、热浪也不出，护盾上的白热、结晶跟着放行系数也不出（ART-D4-FIX4），
-//   前 3 下的热浪同时在场时按个数分摊幅度；同时在场实例会超过 4 个，不进预算）。
+//   前 3 下的热浪同时在场时按个数分摊幅度；同时在场实例会超过 4 个，不进预算）。被限流的那几击火花、电弧碎光、拖尾丝、正午的宽带网格线
+//   与衬底也不出，震屏、顿帧建议值给 0（ART-D4-FIX5）。?vgap=秒 按这个间隔从 0.55 s 起排 6 下（量各种连挡节奏的闪光用，见 d4Gap）。
 // 机位：页面默认 mid（中景）；?cam=close 近景。
 import { Vector3 } from 'three/webgpu';
 import { loadAtlasSet } from '../../../code/threejs/atlas.js';
@@ -33,6 +34,17 @@ export const D4_TIMES = Object.freeze( {
 export const D4_AIM = Object.freeze( { bias: 0.45, spread: 0.85, elev: Object.freeze( [ - 0.12, 0.62 ] ), minSep: 0.6 } );
 
 const STEP = 1 / 60;
+
+/**
+ * ?vgap=秒：6 下格挡按这个间隔从 0.55 s 起排开（ART-D4-FIX5，用来量各种连挡节奏的闪光；0.1 = ?volley=1，0.4 = 常规节奏）。
+ * 夹到 [0.05, 0.5]（第 6 下落在 3.15 s 收场之前）；没给、给的不是正数 → 0（不改原行为，用 ?volley= 或常规节奏）。
+ */
+export function d4Gap( v ) {
+
+	const x = v === null || v === undefined || v === '' ? NaN : Number( v );
+	return Number.isFinite( x ) && x > 0 ? Math.min( 0.5, Math.max( 0.05, x ) ) : 0;
+
+}
 
 export const D4 = {
 	id: 'D4',
@@ -58,7 +70,8 @@ export const D4 = {
 		director.register( parryDef( { id: 'parry' } ) );
 		const subject = stage.scene.getObjectByName( 'dummy' ) || stage.scene.getObjectByName( 'target' );
 		const volley = !! ( query && query.get( 'volley' ) === '1' );
-		const times = volley ? D4_TIMES.volley : D4_TIMES.hits;
+		const vgap = d4Gap( query && query.get( 'vgap' ) );
+		const times = vgap ? D4_TIMES.hits.map( ( _, k ) => +( D4_TIMES.hits[ 0 ] + k * vgap ).toFixed( 4 ) ) : volley ? D4_TIMES.volley : D4_TIMES.hits;
 		let grade = parryGrade( query && query.get( 'grade' ) );
 		// 攻击者在哪边：方位朝攻击者、往相机偏一点（命中点落在看得见的那半边）
 		const toward = () => {
@@ -186,7 +199,7 @@ export const D4 = {
 			},
 			note() {
 
-				return `格挡 ${grade === 'perfect' ? '精防' : '普通'}（N / P 切换）${volley ? ' · 连挡' : ''}`;
+				return `格挡 ${grade === 'perfect' ? '精防' : '普通'}（N / P 切换）${vgap ? ` · 间隔 ${vgap} s` : volley ? ' · 连挡' : ''}`;
 
 			},
 			/** 检查用：档位、最近的命中记录（槽号、放行的闪光）、碎裂、护盾当前状态。 */
@@ -194,7 +207,7 @@ export const D4 = {
 
 				const sh = shieldOf( shieldH );
 				return {
-					grade, volley, cycle: cycleNo, cycleAt, hits: log.hits.map( ( x ) => Object.assign( {}, x ) ), break: log.break && Object.assign( {}, log.break ),
+					grade, volley, vgap, cycle: cycleNo, cycleAt, hits: log.hits.map( ( x ) => Object.assign( {}, x ) ), break: log.break && Object.assign( {}, log.break ),
 					flashTimes: { block: firstCycle.block.slice(), shield: firstCycle.shield.slice() },
 					shield: sh ? sh.inspect() : null, times: Array.from( times ), stop: D4_TIMES.stop, step: STEP,
 					parry: { duration: PARRY.duration, grades: PARRY.grades }, slots: SHIELD.slots
