@@ -25,10 +25,10 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   12 d3      D3「溶解消失」：两种后端加载（页面默认机位 mid、报告为默认）；三档红线（高亮 <= 3%、闪光、全屏警报）；
               溶解节奏（0.35 s 出场、1.6 s 后角色藏起、整段在 N9 的 1.6–3.6 s 里）、阈值走到终点、藏起后不再发射、三个粒子系统、
               low 档不出魂烟也没有 bloom、层清单、暗角 0.4；确定性与全段金标（5 个时刻）；两种后端对照
-  13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报；中景、近景各量一遍）；6 次格挡用 6 个不同的槽、
+  13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报；中景、近景、连挡近景、正午近景各量一遍）；6 次格挡用 6 个不同的槽、
               hit 事件顿帧建议值 65 / 85 ms、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
               拖尾丝、碎屑 med 及以上，暗火花三档）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
-              正午中景的受击波纹读得出（d4_ripple_probe.py 的量法，不低于初版；暗场不变脏）；
+              正午中景的受击波纹读得出（d4_ripple_probe.py 的量法，参照受击前的干净帧：正午不低于暗场、拖尾短；暗场不变弱、不变脏）；
               确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
   14 d5      D5「落地冲击波」：两种后端加载；三档红线（闪光 0、全屏警报 0、高亮 <= 10%）；一次 hit（role slam、顿帧 70 ms）、落地前 0.24 s 出场、
               落地后 3.36 s 回收（N3 / N13）、环 0.42 s（N1）、发射器数（high / med 3、low 1）、low 不出扬尘与尘冠、碎石块数、
@@ -969,11 +969,18 @@ D4_HITSTOP = {"normal": 0.065, "perfect": 0.085}
 D4_SPARKS = {"normal": 70, "perfect": 105}
 D4_MOBILE_NOTE = ("手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪、不画贴地冲击环；精防不出拖尾丝、碎屑（这两个发射器 low 档不建；"
                   "格挡组 3 个发射器）；火花、暗火花、碎裂光点约三成、贴图取 128 小图；碎片 70 片照出，一次绘制）。")
-# 正午中景普通档的受击波纹（ART-D4-FIX3 P1；量法见 tests/browser/d4_ripple_probe.py 与 p2-notes §13.9）：0.650 s 对 0.900 s，
-# 变化像素（|ΔY| > 13）与亮度增量（ΔY 的 99.5 分位）不低于初版 1eca5a2 的读数（2336 像素、+41；当时的截图同一测法重量）；
-# 暗场普通档：变化像素、亮度增量不低于、变暗像素不高于 ART-D4-FIX（59a4bf3）的读数（2017、+43、551；亮场景的改动在暗场是 0）。只在 WebGPU 下判
-D4_RIPPLE_NOON_FLOOR = {"changed": 2336, "inc": 41.0}
-D4_RIPPLE_DARK = {"changed": 2017, "inc": 43.0, "darker": 551}
+# 正午中景普通档的受击波纹（ART-D4-FIX3 P1，ART-D4-FIX4 换参照帧；量法见 tests/browser/d4_ripple_probe.py 与 p2-notes §13.9 / §13.10）：
+# 0.650 s 对受击前的干净帧 0.533 s（原来对 0.900 s，那一帧正午的波纹还残留，门槛有一部分靠拖尾垫），变化像素（|ΔY| > 13）与亮度增量
+# （ΔY 的 99.5 分位）正午都不低于暗场；暗场普通档的变化、增量不低于、变暗像素不高于 ART-D4-FIX3（7738884）同一量法的读数
+# （1460、+43、7；亮场景的改动在暗场是 0）。只在 WebGPU 下判
+D4_RIPPLE_DARK = {"changed": 1460, "inc": 43.0, "darker": 7}
+# 正午拖尾（0.900 s 对同一张干净帧，ART-D4-FIX4：亮场景的波带、细亮线、衬底按更快的包络衰减）：变化像素 <= 受击那一帧的 0.75 倍、
+# 亮度增量 <= 0.5 倍（ART-D4-FIX3 是 1391 / 1454 = 0.96、+31 / +46 = 0.67；暗场 0.49 / 0.30）
+D4_RIPPLE_TAIL = {"changed": 0.75, "inc": 0.5}
+# 连挡近景（?volley=1&cam=close：6 下挤在 0.6 s 里，第 4 击起 Director 不放行闪光，护盾上的白热、结晶跟着放行系数走）与正午近景
+# （&bg=noon&cam=close：高亮峰值在碎裂那一下，亮背景透过盾面）的红线（ART-D4-FIX4）：三档 × 普通 / 精防各量一遍，高亮 <= 8%、闪光 <= 3 次/秒、
+# 全屏警报 0。改前 high 档读数：连挡近景精防闪光 4、正午近景高亮 9.63 / 9.64%。不进预算 JSON 的组读数（预算按暗场中景 / 近景）
+D4_EXTRA_CAMS = (("-volley-close", "&cam=close&volley=1"), ("-noon-close", "&cam=close&bg=noon"))
 # 全段金标（WebGPU，?fx=D4&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：普通档首击星芒 / 首击波纹与火花 / 第二击接触 / 第五击后 / 碎裂；
 # 精防档（&grade=perfect）首击波纹与火花 / 第二击接触。画面有意改动时重录并在这里写明原因。
 # 2026-12-10 ART-D4 首录（碎裂光源挪到盾面外、碎屑寿命 0.7 s 之后）。
@@ -1179,6 +1186,7 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         guarded(f"13-d4-load-{be}", load)
 
     budgets, budgets_close, overdraw, overdraw_close, readings, readings_close = {}, {}, {}, {}, {}, {}
+    readings_extra: dict = {tag.strip("-"): {} for tag, _ in D4_EXTRA_CAMS}
     for tier in ("high", "med", "low"):
         for grade in ("normal", "perfect"):
             def tiers(tier=tier, grade=grade):
@@ -1192,6 +1200,14 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                     results.append(check(f"13-d4-tier-{tier}-{grade}{tag}", ok, method, bright_limit_pct=D4_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
                     if args.d4_budget_out and grade == "perfect":
                         bstore[tier] = page.evaluate("() => __lab.budgetJson()")
+                # 连挡近景、正午近景（ART-D4-FIX4）：同一套红线，读数另记（不进预算的组读数）
+                for tag, q in D4_EXTRA_CAMS:
+                    lab.open(f"fx=D4&tier={tier}&meter=full&seed=1&grade={grade}{q}{fq(primary)}")
+                    r = page.evaluate(JS_WAIT_SIM, D4_CYCLE_SIM_S)
+                    ok = (r["peakBrightPct"] <= D4_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= RED["flashes_per_s"]
+                          and r["alarms"] == 0 and r["meterSamples"] > 0 and r["peakParticles"] > 0 and not lab.console)
+                    readings_extra[tag.strip("-")][f"{tier}-{grade}"] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"]}
+                    results.append(check(f"13-d4-tier-{tier}-{grade}{tag}", ok, method, bright_limit_pct=D4_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
                 if args.d4_budget_out and grade == "perfect":
                     # overdraw 中景（页面默认机位）、近景（?cam=close）各量一遍；预算取两者里大的那个（ART-D4-FIX）
                     for cam, store in (("", overdraw), ("&cam=close", overdraw_close)):
@@ -1218,7 +1234,8 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                                  **{k: v for k, v in r.items() if k not in ("parries", "hits")}, parries=r["parries"], hit_events=r["hits"]))
         guarded(f"13-d4-run-{tag}", structure)
 
-    # 正午中景普通档的受击波纹读得出（ART-D4-FIX3 P1，量法见 d4_ripple_probe.py）；暗场普通档不变脏。只在 WebGPU 下判（门槛按 WebGPU 截图定）
+    # 正午中景普通档的受击波纹读得出（ART-D4-FIX3 P1，ART-D4-FIX4 换参照帧，量法见 d4_ripple_probe.py）：正午不低于暗场；暗场普通档不变弱、不变脏。
+    # 只在 WebGPU 下判（门槛按 WebGPU 截图定）
     def ripple():
         from d4_ripple_probe import measure_case
         lab.console.clear()
@@ -1228,10 +1245,12 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             results.append(check("13-d4-noon-ripple", None, method, reason="主后端不是 WebGPU，跳过（门槛按 WebGPU 截图定）", got=got))
             return
         n, dk = got["noon-normal"], got["dark-normal"]
-        ok = (n["changed"] >= D4_RIPPLE_NOON_FLOOR["changed"] and n["inc"] >= D4_RIPPLE_NOON_FLOOR["inc"]
+        tail = n["tail"]
+        ok = (n["changed"] >= dk["changed"] and n["inc"] >= dk["inc"]
+              and tail["changed"] <= D4_RIPPLE_TAIL["changed"] * n["changed"] and tail["inc"] <= D4_RIPPLE_TAIL["inc"] * n["inc"]
               and dk["changed"] >= D4_RIPPLE_DARK["changed"] and dk["inc"] >= D4_RIPPLE_DARK["inc"] and dk["darker"] <= D4_RIPPLE_DARK["darker"]
               and not lab.console)
-        results.append(check("13-d4-noon-ripple", ok, method, got=got, noon_floor=D4_RIPPLE_NOON_FLOOR, dark=D4_RIPPLE_DARK, console=list(lab.console)))
+        results.append(check("13-d4-noon-ripple", ok, method, got=got, rule="noon >= dark（changed、inc）；noon tail <= hit × tail_ratio", tail_ratio=D4_RIPPLE_TAIL, dark_floor=D4_RIPPLE_DARK, console=list(lab.console)))
     guarded("13-d4-noon-ripple", ripple)
 
     # N / P 键：切换格挡档（从下一击起生效），和 ?grade= 同一个开关
@@ -1316,6 +1335,10 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
             "readings": readings,
             "readings_close": readings_close,
+            "readings_volley_close": readings_extra.get("volley-close"),
+            "readings_noon_close": readings_extra.get("noon-close"),
+            "extra_note": ("ART-D4-FIX4：连挡近景（?volley=1&cam=close，6 下挤在 0.6 s 里，第 4 击起不放行闪光，护盾上的白热、结晶跟着放行系数走）"
+                           "与正午近景（&bg=noon&cam=close）同一套红线（高亮 <= 8%、闪光 <= 3 次/秒、全屏警报 0），三档 × 两档各量一遍；不进组读数"),
             "bright_flash_by_cam": bright_by_cam,
             "bright_flash_note": ("高亮屏占比、闪光（每秒峰值）中景（页面默认机位）与近景（&cam=close）各量一遍（ART-D4-FIX3），各组与整体取两者里大的；"
                                   "low 档闪光读数 0 的原因：没有 bloom，且 low 档不画贴地冲击环（ringOn），格挡的星芒、闪光圈和碎裂那一下照常走 "

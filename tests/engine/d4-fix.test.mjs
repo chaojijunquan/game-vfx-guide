@@ -2,7 +2,9 @@
 //   1. C07 碎屑的受光是每个实例一份（原来是模块级共享 uniform，两个格挡实例同时在场时后起的会改掉先起的）；
 //   2. 格挡组的发射器数按档裁剪到上限内（PC high / med / low 8 / 6 / 4，手机 high 4）：low 档不建拖尾丝、碎屑，
 //      运行中切到更高档时补建；墨烟的代码已删（ART-D4-FIX3）；
-//   3. 热浪只跟放行了闪光的那几击（ART-D4-FIX3）：1 秒里第 4 击起闪光被 Director 限流掉，热浪也不出。
+//   3. 热浪只跟放行了闪光的那几击（ART-D4-FIX3）：1 秒里第 4 击起闪光被 Director 限流掉，热浪也不出；
+//   4. 护盾上的白热、结晶按这一击放行的闪光系数缩放（ART-D4-FIX4）：格挡把 requestFlash 的结果带进 impact，写进护盾该槽的 uniform；
+//   5. 同时在场的热浪幅度按个数分摊（ART-D4-FIX4）：几圈叠在一起时总幅度不超过一圈满幅，单独一圈照旧满幅。
 // 在 Node 里建真的 VFXDirector + 配方实例：three / three.quarks 走 demo/vendor 里锁定的那一份（和实验室页的 importmap 同一套），
 // 用 module.registerHooks 把裸模块名映射过去；渲染器只给一个空壳（这里不画），贴图走 loadAtlasSet 的可换 fetch 读本地文件。
 //
@@ -157,5 +159,65 @@ test( '热浪只跟放行了闪光的那几击（ART-D4-FIX3）：同一秒里 4
 	const { d: dm } = await makeDirector( 'med' );
 	const im = instOf( dm, dm.spawn( 'parry', hit ) );
 	assert.ok( im.flash > 0 && im.hazeOn === false );
+
+} );
+
+test( '护盾上的白热、结晶按放行的闪光系数缩放（ART-D4-FIX4）：同一秒 4 次精防，第 4 次闪光被限流，它那个槽的系数是 0', async () => {
+
+	const { d } = await makeDirector( 'high' );
+	const hs = d.spawn( 'shield', { center: [ 0, 1, 0 ], radius: 0.4, height: 1.8 } );
+	const sh = M03.shieldOf( hs );
+	assert.ok( sh && Array.isArray( sh.flashVecs ) && sh.flashVecs.length === M03.SHIELD.slots, '护盾每槽一份闪光系数（flashVecs）' );
+	assert.ok( sh.flashVecs.every( ( v ) => v.x === 0 ), '空槽系数 0' );
+	const got = [];
+	for ( let k = 0; k < 4; k ++ ) {
+
+		const dir = [ Math.cos( k ), 0.2, Math.sin( k ) ];
+		const inst = instOf( d, d.spawn( 'parry', { shield: hs, point: sh.pointAt( dir ), dir: new THREE.Vector3( - dir[ 0 ], 0, - dir[ 2 ] ), grade: 'perfect' } ) );
+		got.push( [ inst.flash, sh.flashVecs[ inst.ringSlot ].x ] );
+
+	}
+
+	assert.deepEqual( got.map( ( g ) => g[ 0 ] > 0 ), [ true, true, true, false ] );
+	for ( const [ f, k ] of got ) assert.equal( k, f, '槽里的系数 = 格挡放行的闪光' );
+	// 游戏直接调 impact（不经格挡）：缺省 1；减闪模式下放行的是 0.15，就写 0.15
+	const a = sh.impact( { dir: [ 0, 1, 0 ] } );
+	assert.equal( sh.flashVecs[ a.slot ].x, 1 );
+	const b = sh.impact( { dir: [ 1, 0, 0 ], flash: 0.15 } );
+	assert.equal( sh.flashVecs[ b.slot ].x, 0.15 );
+
+} );
+
+test( '同时在场的热浪幅度按个数分摊（ART-D4-FIX4）：3 圈叠在一起时总幅度 <= 一圈满幅，单独一圈照旧满幅', async () => {
+
+	const { DISTORTION_MAX } = await imp( 'code/threejs/distortion.js' );
+	const H = C07.PARRY_LOOK.haze;
+	const full = DISTORTION_MAX * H.amp;
+	const solo = ( t ) => full * Math.pow( 1 - t / H.life, 1.2 ) * Math.min( 1, t / 0.03 );
+	const hit = { point: new THREE.Vector3( - 0.5, 1.1, 0.3 ), dir: new THREE.Vector3( 1, - 0.1, - 0.2 ), grade: 'perfect' };
+	const { d } = await makeDirector( 'high' );
+	const insts = [];
+	for ( let k = 0; k < 3; k ++ ) {
+
+		insts.push( instOf( d, d.spawn( 'parry', hit ) ) );
+		d.advance( 6 ); // 0.1 s 一下（连挡的节奏）
+
+	}
+
+	assert.ok( insts.every( ( i ) => i.hazeOn && i.t < H.life ), '3 圈都还在' );
+	const amps = insts.map( ( i ) => i.wave.uniforms.amp.value );
+	const sum = amps.reduce( ( s, x ) => s + x, 0 );
+	assert.ok( sum <= full + 1e-9, `3 圈总幅度 ${ sum } > 一圈满幅 ${ full }` );
+	insts.forEach( ( i, k ) => assert.ok( amps[ k ] < solo( i.t ) - 1e-6, `第 ${ k } 圈没有分摊：${ amps[ k ] } vs ${ solo( i.t ) }` ) );
+	// 单独一圈：照旧满幅（正常节奏 0.4 s 一下，前一圈 0.42 s 才散完，只在交接那 0.02 s 里分摊一点）
+	const { d: d1 } = await makeDirector( 'high' );
+	const one = instOf( d1, d1.spawn( 'parry', hit ) );
+	d1.advance( 6 );
+	assert.ok( Math.abs( one.wave.uniforms.amp.value - solo( one.t ) ) < 1e-9, `单独一圈 ${ one.wave.uniforms.amp.value } vs ${ solo( one.t ) }` );
+	// 散完的那圈不再占份额：第一圈散完后，后两圈的份额回升
+	d.advance( 9 );
+	assert.ok( ! insts[ 0 ].hazeOn || insts[ 0 ].t >= H.life );
+	const later = insts.slice( 1 ).map( ( i ) => i.wave.uniforms.amp.value / solo( i.t ) );
+	assert.ok( later.every( ( r ) => r > 1 / 3 + 0.05 ), `第一圈散完后份额没回升：${ later }` );
 
 } );

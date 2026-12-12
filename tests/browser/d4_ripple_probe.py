@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""d4_ripple_probe.py —— D4 护盾受击的波纹在正午 / 暗场里读不读得出（ART-D4-FIX3 P1 的量法；lab_check 第 13 项调它做门槛）。
+"""d4_ripple_probe.py —— D4 护盾受击的波纹在正午 / 暗场里读不读得出（ART-D4-FIX3 P1 的量法，ART-D4-FIX4 换参照帧；lab_check 第 13 项调它做门槛）。
 
-量法（p2-notes §13.9 记了来由与读数）：
+量法（p2-notes §13.9、§13.10 记了来由与读数）：
   1. 实验室页 ?fx=D4&seed=1&tier=high&grade=normal|perfect&bg=noon|dark&hud=0&meter=off&paused=1&once=1&evidence=1（中景，页面默认机位），
-     从 0 逐步走（1/60 s 一步）到 0.650 s（首击 0.55 s 之后 0.1 s，波纹正在盾面上走）和 0.900 s（同一击的波纹已经散得差不多、
-     第二击 0.95 s 还没来，当参照）。每个时刻把画布按 960 × 540 显示、钉住相机再截画布（连 1 px 边框 962 × 542）。
-  2. 两张都缩到一半（LANCZOS，481 × 271，就是对照图里的一格），转灰度 Y = 0.299 R + 0.587 G + 0.114 B（PIL 'L'）。
-  3. ΔY = Y(0.650) − Y(0.900)：变化像素 = |ΔY| > 13 的个数；亮度增量 = ΔY 的 99.5 分位；变暗像素 = ΔY < −13 的个数（暗场脏不脏看它）。
-  同一帧、同一测法比改前改后；两张截图里除了波纹，还有同一击的火花与闪光（两版相同，不影响比较）。
+     从 0 逐步走（1/60 s 一步）到 0.533 s（32 步，首击 0.55 s 之前的干净帧，当参照）、0.650 s（首击之后 0.1 s，波纹正在盾面上走）
+     和 0.900 s（同一击的波纹该散得差不多了、第二击 0.95 s 还没来，量拖尾）。每个时刻把画布按 960 × 540 显示、钉住相机再截画布
+     （连 1 px 边框 962 × 542）。
+  2. 都缩到一半（LANCZOS，481 × 271，就是对照图里的一格），转灰度 Y = 0.299 R + 0.587 G + 0.114 B（PIL 'L'）。
+  3. 受击读数：ΔY = Y(0.650) − Y(0.533)；变化像素 = |ΔY| > 13 的个数；亮度增量 = ΔY 的 99.5 分位；变暗像素 = ΔY < −13 的个数（暗场脏不脏看它）。
+     拖尾读数（tail）：同样的三个数，ΔY = Y(0.900) − Y(0.533)。
+  ART-D4-FIX3 用 0.900 s 当参照，但那一帧正午的波纹还残留（变化 1391 像素、+31），门槛能过有一部分是靠拖尾垫的；ART-D4-FIX4 换成受击前的干净帧。
+  受击那一帧里除了波纹，还有同一击的火花与闪光（正午、暗场相同，不影响两者比较）。
 
 用法：
   python tests/browser/d4_ripple_probe.py                                   # 渲染并量 正午 / 暗场 × 普通 / 精防，打印 JSON
-  python tests/browser/d4_ripple_probe.py --cases noon-normal --out <仓外目录>  # 另把两帧存下来
-  python tests/browser/d4_ripple_probe.py --frames A.png B.png               # 只量现成的两张截图（A = 0.650 s，B = 0.900 s）
+  python tests/browser/d4_ripple_probe.py --cases noon-normal --out <仓外目录>  # 另把三帧存下来
+  python tests/browser/d4_ripple_probe.py --frames A.png B.png               # 只量现成的两张截图（A = 受击帧，B = 参照帧）
 退出码：0 量完；1 页面出错；2 环境问题（没装 playwright / Pillow、浏览器起不来）或输出目录在仓库里。
 """
 from __future__ import annotations
@@ -27,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = "demo/vfx-lab.html"
-RIPPLE_TIMES = (0.65, 0.9)
+RIPPLE_TIMES = (32 / 60, 0.65, 0.9)  # 参照（受击前的干净帧）、受击、拖尾
 RIPPLE_QS = "fx=D4&seed=1&tier=high&hud=0&meter=off&paused=1&once=1&evidence=1"
 RIPPLE_CASES = {
     "noon-normal": "bg=noon&grade=normal",
@@ -56,7 +59,7 @@ def _gray(im):
 
 
 def ripple_metric(at_hit, ref) -> dict:
-    """at_hit = 0.650 s 的截图、ref = 0.900 s 的截图（PIL Image，同尺寸）→ { changed, inc, darker, px }。"""
+    """at_hit = 受击帧（0.650 s 或拖尾 0.900 s）的截图、ref = 参照帧（0.533 s，受击前）的截图（PIL Image，同尺寸）→ { changed, inc, darker, px }。"""
     a, b = _gray(at_hit), _gray(ref)
     if a.size != b.size:
         raise ValueError(f"两张截图尺寸不同：{a.size} / {b.size}")
@@ -92,12 +95,15 @@ def open_case(page, base: str, case: str, extra: str = "") -> None:
 
 
 def measure_case(page, base: str, case: str, extra: str = "", save: Path | None = None) -> dict:
+    """→ { changed, inc, darker, px（受击帧对参照帧）, tail: { changed, inc, darker }（拖尾帧对参照帧）, backend }。"""
     open_case(page, base, case, extra)
-    a, b = shoot(page)
+    ims = shoot(page)
     if save is not None:
-        for t, im in zip(RIPPLE_TIMES, (a, b)):
+        for t, im in zip(RIPPLE_TIMES, ims):
             im.save(save / f"d4_ripple_{case}_{int(round(t * 1000)):05d}.png")
-    r = ripple_metric(a, b)
+    ref, hit, tail = ims
+    r = ripple_metric(hit, ref)
+    r["tail"] = {k: v for k, v in ripple_metric(tail, ref).items() if k != "px"}
     r["backend"] = page.evaluate("() => __lab.backend")
     return r
 
@@ -105,8 +111,8 @@ def measure_case(page, base: str, case: str, extra: str = "", save: Path | None 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cases", default=",".join(RIPPLE_CASES), help="逗号分隔：" + " / ".join(RIPPLE_CASES))
-    ap.add_argument("--frames", nargs=2, metavar=("AT_HIT", "REF"), help="只量现成的两张截图（0.650 s、0.900 s）")
-    ap.add_argument("--out", help="另把截图存到这个目录（只许仓库外）")
+    ap.add_argument("--frames", nargs=2, metavar=("AT_HIT", "REF"), help="只量现成的两张截图（受击帧 0.650 s、参照帧 0.533 s）")
+    ap.add_argument("--out", help="另把三帧截图存到这个目录（只许仓库外）")
     ap.add_argument("--extra", default="", help="附加到地址栏的参数（例如 &backend=webgl）")
     ap.add_argument("--channel", default="chrome")
     a = ap.parse_args()

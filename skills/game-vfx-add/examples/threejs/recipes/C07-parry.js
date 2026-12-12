@@ -6,7 +6,9 @@
 // 一次格挡 = 一个实例，从接触那一帧开始（core 时钟）：
 //   0        闪光（星芒 + 闪光圈 + 白热芯，朝相机的面片，maskNode 只留看得见的片元）、瞬时光、hit 事件（顿帧 / 震屏建议值，只发事件）、
 //            护盾波纹；火花 / 电弧碎光 / 拖尾丝 / 暗火花 / 碎屑在 sparks 时钟第一次走动的那一步发出（游戏执行顿帧时 = 顿帧结束那一步）
-//   0–0.42 s 热浪环（精防、high；只跟放行了闪光的那几击：1 秒里第 4 击起闪光被 Director 限流掉，热浪也不出）
+//   0–0.42 s 热浪环（精防、high；只跟放行了闪光的那几击：1 秒里第 4 击起闪光被 Director 限流掉，热浪也不出；
+//            同时在场的几圈按个数分摊幅度，叠在一起总幅度不超过一圈满幅 —— ART-D4-FIX4，连挡 0.85–0.95 s 三圈同时扫过时盾面不再被扭歪）
+//            护盾上的白热、结晶也乘这一击放行的闪光系数（impact 的 flash，M03 画）
 //   1.05 s   回收（N11 模板 1.0–1.1 s；电弧碎光、碎屑都在这之前散完）
 // 「普通」和「精防」一眼分得出：精防的星芒大 30%、亮 30%、更细更利（加一层 45° 的小十字），闪光圈更大更实，火花多一半、
 //   多出拖尾丝、暗火花和碎屑（暗层压在亮的盾面上，反差更硬）；护盾上精防另有一圈六角格子结晶，撑到 0.6–0.9 s（M03，ART-D4-FIX：
@@ -64,7 +66,9 @@ const lin = ( hex, k = 1 ) => {
  *            （第 3 版碎屑 0.92 s 时实测拖到 1.1 s 才回收；第 4 版 0.75 s 实测 1.083 s，改 0.7 s）
  *   inkSparks / debris   暗火花、碎屑：after = 比火花晚几秒发（sparks 时钟）；碎屑 bounce 落地反弹（XSXB 0.32）
  *   haze     热浪环：size（直径，米）、life、thickness、amp（DISTORTION_MAX 的几成）。返修：0.75 / 0.33 s / 1.3 m 时看不出 →
- *            满幅、0.42 s、1.7 m，环一路扫过盾面的六角线和地面格线（线被推弯才读得出扭曲）
+ *            满幅、0.42 s、1.7 m，环一路扫过盾面的六角线和地面格线（线被推弯才读得出扭曲）。share：同时在场的几圈分摊幅度时
+ *            每圈的份额权重 = 淡入（头 share[0] 秒）× 淡出（最后 share[1] 成寿命），份额 = 1 / max(1, 权重和)（ART-D4-FIX4；
+ *            权重是平滑的，新一圈进来、老一圈散掉时幅度不跳）
  */
 export const PARRY_LOOK = Object.freeze( {
 	flash: { tilt: 0.38, aa: 0.03, cross: 0.55, ringW: 0.06, glow: [ 0.07, 0.6 ], toCam: 0.12, wobble: 0.1, haze: 0.42, rays: 0.55 },
@@ -73,7 +77,7 @@ export const PARRY_LOOK = Object.freeze( {
 	strands: { life: [ 0.28, 0.5 ], speed: [ 3.2, 6.2 ], width: 0.016, seconds: 0.2, cone: 0.84, damp: 3.2, gravity: 2.4, hdr: 2.2 },
 	inkSparks: { life: [ 0.14, 0.34 ], speed: [ 1.6, 5.5 ], width: [ 0.012, 0.022 ], after: 0.05 },
 	debris: { life: [ 0.5, 0.7 ], size: [ 0.025, 0.05 ], speed: [ 1.2, 4.8 ], gravity: 9.8, bounce: 0.32, after: 0.033 },
-	haze: { size: 1.7, life: 0.42, thickness: 0.22, amp: 1.0 }
+	haze: { size: 1.7, life: 0.42, thickness: 0.22, amp: 1.0, share: Object.freeze( [ 0.03, 0.2 ] ) }
 } );
 
 const L = PARRY_LOOK;
@@ -175,6 +179,20 @@ function debrisNode( { age, tex, a, color: pc } ) {
 }
 
 const SPARK_RAMP = Object.freeze( [ [ 0, ARC.core ], [ 0.25, HI ], [ 0.6, ARC.main ], [ 1, ARC.accent ] ] );
+
+/**
+ * 每个 Director 上正在播的热浪环：实例 → 份额权重（ART-D4-FIX4）。同时在场的几圈按权重和分摊幅度。
+ * 实例在自己的 update 里登记 / 注销、回池（onHide）时注销；别的实例这一步还没更新时读到的是它上一步的权重（差一步，确定性不受影响）。
+ */
+const HAZES = new WeakMap();
+
+function hazeShares( director ) {
+
+	let m = HAZES.get( director );
+	if ( ! m ) HAZES.set( director, m = new Map() );
+	return m;
+
+}
 
 const _dir = new Vector3(), _n = new Vector3(), _ref = new Vector3(), _toCam = new Vector3(), _up = new Vector3( 0, 1, 0 );
 
@@ -424,13 +442,19 @@ export class ParryInstance extends VFXInstance {
 		const hx = t / L.haze.life;
 		const hazeLive = this.hazeOn && hx < 1;
 		this.showDistortion( this.haze, hazeLive );
+		const shares = hazeShares( d );
 		if ( hazeLive ) {
 
+			// 同时在场的几圈按权重和分摊幅度（ART-D4-FIX4）：单独一圈照旧满幅；连挡三圈同时扫过时总幅度不超过一圈满幅
+			const SH = L.haze.share;
+			shares.set( this, Math.min( 1, t / SH[ 0 ] ) * Math.min( 1, ( 1 - hx ) / SH[ 1 ] ) );
+			let n = 0;
+			for ( const w of shares.values() ) n += w;
 			this.wave.uniforms.progress.value = 0.12 + 0.82 * ( 1 - Math.pow( 1 - hx, 2 ) );
-			this.wave.uniforms.amp.value = DISTORTION_MAX * L.haze.amp * Math.pow( 1 - hx, 1.2 ) * Math.min( 1, t / 0.03 );
+			this.wave.uniforms.amp.value = DISTORTION_MAX * L.haze.amp * Math.pow( 1 - hx, 1.2 ) * Math.min( 1, t / 0.03 ) / Math.max( 1, n );
 			this.haze.quaternion.copy( d.camera.quaternion );
 
-		}
+		} else shares.delete( this );
 
 		return t < PARRY.duration || ( this.liveParticles() > 0 && t < PARRY.duration + 0.05 );
 
@@ -448,6 +472,7 @@ export class ParryInstance extends VFXInstance {
 	onHide() {
 
 		this.showDistortion( this.haze, false );
+		hazeShares( this.director ).delete( this );
 
 	}
 
