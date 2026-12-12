@@ -3,6 +3,8 @@
 //   一发两份闪光额度（全放行才放行；连放 1 秒最多放行 1 发完整的）、compute 只在 high + WebGPU、连放间隔夹取；
 //   真建实例（Node 里的 VFXDirector，three / three.quarks 走 demo/vendor）：scale ≠ 1 时环前沿 = 半径 × scale、每个实例自己的 GPU 资源、
 //   被限流的一发不点灯不放余烬、命中只发一次 hit 事件；示范清单里 D6 已启用；d6.budget.json 的硬读数。
+//   ART-D6-FIX：闪光闸（两段闪光隔开 > 1 s）、法阵收尾（向圆心收拢、外圈留到命中前一帧）、贴地气浪（矮墙、透明度快衰）、陨石着地、
+//   暗画的弱化版（还有火色、震屏减档）、法阵 flash 参数不占额度；预算 overdraw 留 1 层余量、闪光矩阵记实际种子。
 //
 // 运行：node --test "tests/engine/*.test.mjs"
 import test from 'node:test';
@@ -81,10 +83,11 @@ test( '节拍表：原表 { 0.5, 1.5, 1.9, 3.3, 4.6, 8.4 } 压到 3.6 s；预警
 	assert.equal( MC.countdown( B.call ), 0 );
 	assert.equal( MC.countdown( B.hit ), 1 );
 	assert.ok( near( MC.countdown( ( B.call + B.hit ) / 2 ), 0.5, 1e-9 ) );
-	// 外圈呼吸 <= 2 Hz；命中前 preFade 秒起淡、命中那一刻淡完
+	// 外圈呼吸 <= 2 Hz；预警（外圈 + 倒计时）一直留到命中前一帧，命中那一帧收掉（ART-D6-FIX P1-5）
 	assert.ok( MC.SIGIL.pulse.hz <= 2 );
 	assert.equal( MC.sigilFade( B.hit - MC.SIGIL.preFade - 1e-6 ), 1 );
-	assert.ok( MC.sigilFade( B.hit - MC.SIGIL.preFade / 2 ) > 0.4 );
+	assert.equal( MC.sigilFade( B.hit - 1 / 60 ), 1 );
+	assert.equal( MC.sigilFade( B.hit ), 0 );
 	assert.equal( MC.sigilFade( B.hit + MC.SIGIL.burn ), 0 );
 
 } );
@@ -336,7 +339,7 @@ test( '示范清单：D6 已启用，导出与 D1–D5 同一形状', async () =
 
 } );
 
-test( 'd6.budget.json：高亮 <= 8%、闪光 <= 3 次/秒（含正午、连放）、预警到命中 >= 1.4 s、overdraw 不超 PC 档上限（high 5、med 4、low 3）、闪光时刻：法阵出场、冲击命中', () => {
+test( 'd6.budget.json：高亮 <= 8%、闪光 <= 3 次/秒（含闪光矩阵）、预警到命中 >= 1.4 s、overdraw 比 PC 档上限（high 5、med 4、low 3）至少低 1 层、闪光时刻：法阵出场、冲击命中', () => {
 
 	const f = join( ROOT, 'demo', 'engine', 'demos', 'd6.budget.json' );
 	assert.ok( existsSync( f ), 'd6.budget.json 已导出' );
@@ -349,8 +352,19 @@ test( 'd6.budget.json：高亮 <= 8%、闪光 <= 3 次/秒（含正午、连放�
 
 	}
 
-	assert.ok( Object.keys( m.flash_cases ).length >= 8 );
-	for ( const [ k, r ] of Object.entries( m.flash_cases ) ) assert.ok( r.peakBrightPct <= 8 && r.peakFlashesPerS <= 3 && r.alarms === 0, k );
+	// ART-D6-FIX P1-2：闪光矩阵 = 种子（含 4、7）× 间隔 0.3 / 0.4 / 0.5 × 近景 / 正午近景 / 中景 × 三档 + WebGL2 high，每组 8 s，记实际用到的种子
+	const fc = Object.values( m.flash_cases );
+	assert.ok( fc.length >= 3 * 3 * 3 * 4, `闪光矩阵 ${fc.length} 组` );
+	for ( const [ k, r ] of Object.entries( m.flash_cases ) ) assert.ok( r.peakBrightPct <= 8 && r.peakFlashesPerS <= 3 && r.alarms === 0 && r.seedUsed === r.seed && r.simT >= 8, k );
+	const seeds = new Set( fc.map( ( r ) => r.seedUsed ) );
+	assert.ok( seeds.size >= 3 && seeds.has( 4 ) && seeds.has( 7 ) );
+	for ( const tier of [ 'high', 'med', 'low' ] ) for ( const gap of [ 0.3, 0.4, 0.5 ] ) for ( const scene of [ 'close', 'noon-close', 'mid' ] ) {
+
+		assert.ok( fc.some( ( r ) => r.tier === tier && r.gap === gap && r.scene === scene && r.backend === 'WebGPU' ), `${tier} ${gap} ${scene}` );
+
+	}
+
+	assert.ok( fc.some( ( r ) => r.tier === 'high' && r.backend === 'WebGL2' ) );
 	assert.ok( m.lead_s >= 1.4 );
 	for ( const t of [ 'high', 'med', 'low' ] ) {
 
@@ -359,11 +373,13 @@ test( 'd6.budget.json：高亮 <= 8%、闪光 <= 3 次/秒（含正午、连放�
 
 	}
 
-	const lim = { high: 5, med: 4, low: 3 }; // 预算检查器的 PC 档上限；余量记在 _meta.d6.overdraw_margin
+	// 预算检查器的 PC 档上限；ART-D6-FIX P1-3：每项（各组与全画面、中景与近景）至少比上限低 1 层，余量记在 _meta.d6.overdraw_margin
+	const lim = { high: 5, med: 4, low: 3 };
 	for ( const t of [ 'high', 'med', 'low' ] ) {
 
-		assert.ok( m.scene_overdraw_layers[ t ] <= lim[ t ], `scene overdraw ${t}` );
-		for ( const v of Object.values( m.overdraw_by_cam[ t ] ) ) assert.ok( v.mid <= lim[ t ] && v.close <= lim[ t ] );
+		assert.ok( m.scene_overdraw_layers[ t ] <= lim[ t ] - 1, `scene overdraw ${t}` );
+		for ( const [ g, v ] of Object.entries( m.overdraw_by_cam[ t ] ) ) assert.ok( v.mid <= lim[ t ] - 1 && v.close <= lim[ t ] - 1, `${t} ${g}` );
+		for ( const [ g, v ] of Object.entries( m.overdraw_margin[ t ] ) ) assert.ok( v >= 1, `余量 ${t} ${g}` );
 
 	}
 
@@ -371,5 +387,165 @@ test( 'd6.budget.json：高亮 <= 8%、闪光 <= 3 次/秒（含正午、连放�
 	assert.deepEqual( fx[ 'D6-impact' ].flash_times_ms, [ 0 ] );
 	assert.deepEqual( fx[ 'D6-telegraph' ].flash_times_ms, [ 0 ] );
 	assert.deepEqual( fx[ 'D6-meteor' ].flash_times_ms, [] );
+
+} );
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ART-D6-FIX（首审 FAIL 返修）
+// ---------------------------------------------------------------------------------------------------------------------
+
+test( 'FIX P0-1 闪光闸：一发整招的两段闪光（法阵出场、命中）和已放行的任何一发都隔开 > 1 s；常规节奏（4 s 一发）每发都放行', () => {
+
+	const spans = MC.meteorFlashSpans( 0 );
+	assert.equal( spans.length, 2 );
+	assert.ok( spans[ 0 ][ 0 ] === 0 && spans[ 0 ][ 1 ] >= MC.SIGIL.strokes.runes[ 1 ] - 1e-9, '法阵段盖住笔画画出来的 0.6 s' );
+	assert.ok( spans[ 1 ][ 0 ] <= MC.METEOR_BEATS.hit - 0.1 && spans[ 1 ][ 1 ] >= MC.METEOR_BEATS.hit + 0.5, '命中段盖住逼近 → 冲击' );
+	assert.ok( MC.METEOR_FLASH_SEPARATION > 1, '测量器 1 s 闭区间窗 + 余量' );
+	const dist = ( a, b ) => Math.max( 0, Math.max( a[ 0 ], b[ 0 ] ) - Math.min( a[ 1 ], b[ 1 ] ) );
+	for ( const gap of [ 0.25, 0.3, 0.4, 0.5, 0.7, 1.0, 1.6 ] ) {
+
+		const g = new MC.MeteorFlashGate();
+		const ok = [];
+		for ( let i = 0; i < 40; i ++ ) {
+
+			const t = + ( i * gap ).toFixed( 6 );
+			if ( g.admits( t ) ) {
+
+				g.grant( t );
+				ok.push( t );
+
+			}
+
+		}
+
+		assert.ok( ok.length >= 2, `gap ${gap} 放行了 ${ok}` );
+		for ( let i = 0; i < ok.length; i ++ ) for ( let j = 0; j < i; j ++ ) {
+
+			for ( const a of MC.meteorFlashSpans( ok[ i ] ) ) for ( const b of MC.meteorFlashSpans( ok[ j ] ) ) assert.ok( dist( a, b ) > 1, `gap ${gap}：${ok[ j ]} 与 ${ok[ i ]} 的闪光段只隔 ${dist( a, b )} s` );
+
+		}
+
+	}
+
+	const g = new MC.MeteorFlashGate();
+	for ( let i = 0; i < 6; i ++ ) {
+
+		assert.ok( g.admits( i * 4 ), '常规节奏每发都放行' );
+		g.grant( i * 4 );
+
+	}
+
+	g.reset();
+	assert.ok( g.admits( 0 ) );
+
+} );
+
+test( 'FIX P1-5 法阵收尾：笔画在命中前 preFade 秒里向圆心收拢（0 → 1 单调）、外圈与倒计时留到命中前一帧', () => {
+
+	const B = MC.METEOR_BEATS, S = MC.SIGIL;
+	assert.ok( S.preFade >= 0.2 && S.preFade <= 0.45 );
+	assert.equal( MC.sigilCollapse( B.hit - S.preFade - 1e-6 ), 0 );
+	assert.equal( MC.sigilCollapse( B.hit ), 1 );
+	let prev = - 1;
+	for ( let t = B.hit - S.preFade; t <= B.hit + 1e-9; t += 1 / 120 ) {
+
+		const c = MC.sigilCollapse( t );
+		assert.ok( c >= prev - 1e-12 && c >= 0 && c <= 1 );
+		prev = c;
+
+	}
+
+	// 命中前一帧：外圈满亮（不提前消失）
+	assert.equal( MC.sigilFade( B.hit - 1 / 60 ), 1 );
+
+} );
+
+test( 'FIX P1-4 冲击壳改成贴地气浪：半径仍是 x^0.4，高度只有半径的一小截并封顶，透明度随扩张快速衰减', () => {
+
+	const I = MC.METEOR_IMPACT, life = I.shell.life;
+	for ( const x of [ 0.05, 0.2, 0.5, 0.9 ] ) {
+
+		const t = x * life, R = MC.shellRadius( t ), H = MC.shellHeight( t );
+		assert.ok( H > 0 && H <= I.shell.maxHeight + 1e-9 && H <= R * I.shell.height + 1e-9, `x ${x}：高 ${H}、半径 ${R}` );
+
+	}
+
+	assert.ok( I.shell.maxHeight <= 0.45, '矮墙：不罩住火团' );
+	assert.ok( MC.shellAlpha( 0.5 * life ) <= 0.2, `过半时透明度 ${MC.shellAlpha( 0.5 * life )}` );
+	assert.ok( MC.shellAlpha( 0.25 * life ) <= 0.55 );
+	assert.equal( MC.shellAlpha( life ), 0 );
+
+} );
+
+test( 'FIX P1-6 陨石着地：火团中心落到「火团可见半径」以内（底边插进地面、贴地软边接住），命中点仍在地面', () => {
+
+	const F = MC.METEOR_FLIGHT;
+	assert.ok( F.contact > 0.3 && F.contact < 0.8 );
+	assert.ok( F.endLift < F.contact * 0.75, `火团中心离地 ${F.endLift} m、可见半径 ${F.contact} m` );
+
+} );
+
+test( 'FIX 实例：陨石最后一步火团底边贴地；被限流的一发是暗火（头还有火色、没有光、没有烟），命中震屏减到哑火档', async () => {
+
+	const d = await makeDirector( 'high' );
+	const hits = [];
+	d.on( 'hit', ( e ) => hits.push( { shake: e.shake, source: e.source } ) );
+	const pos = new THREE.Vector3( 4, 0, - 0.5 );
+	const from = pos.clone().add( new THREE.Vector3( 6, 4, - 4 ) );
+	// 放行的一发
+	const mh = d.spawn( 'meteor', { position: pos, from, flight: 0.5, floorY: 0 } );
+	const m = instOf( d, mh );
+	assert.equal( m.flash, 1 );
+	let lowest = Infinity, fullGain = 0;
+	for ( let k = 0; k < 120 && m.phase === 'flight'; k ++ ) {
+
+		d.tick( 1 / 120 );
+		if ( m.phase === 'flight' ) {
+
+			lowest = Math.min( lowest, m.head.position.y );
+			fullGain = Math.max( fullGain, m.head.material.userData.u.gain.value );
+
+		}
+
+	}
+
+	assert.ok( lowest - MC.METEOR_FLIGHT.contact <= 0.02, `最后一步火团底边离地 ${lowest - MC.METEOR_FLIGHT.contact}` );
+	// 被限流的一发（额度用光）
+	for ( let i = 0; i < 3; i ++ ) d.requestFlash( 1 );
+	const mh2 = d.spawn( 'meteor', { position: pos, from, flight: 0.5, floorY: 0 } );
+	const m2 = instOf( d, mh2 );
+	assert.equal( m2.flash, 0 );
+	let dimGain = 0, smoke = 0;
+	for ( let k = 0; k < 120 && m2.phase === 'flight'; k ++ ) {
+
+		d.tick( 1 / 120 );
+		if ( m2.phase === 'flight' ) dimGain = Math.max( dimGain, m2.head.material.userData.u.gain.value );
+		smoke = Math.max( smoke, m2.smoke.ps.particleNum );
+		assert.equal( m2.light, null );
+		assert.equal( m2.head.material.userData.u.halo.value, 0 );
+
+	}
+
+	assert.ok( dimGain >= 0.3 * fullGain && dimGain <= 0.6 * fullGain, `暗火 ${dimGain} / 放行 ${fullGain}` );
+	assert.equal( smoke, 0 );
+	const ms = hits.filter( ( h ) => h.source === 'meteor' );
+	assert.equal( ms.length, 2 );
+	assert.ok( near( ms[ 0 ].shake, MC.METEOR_IMPACT.hit.shake ) );
+	assert.ok( near( ms[ 1 ].shake, MC.METEOR_IMPACT.hit.shake * MC.METEOR_DIM.shake ) && MC.METEOR_DIM.shake <= 0.35 );
+
+} );
+
+test( 'FIX 法阵 flash 参数：给了放行系数就不再申请（闪光闸拒掉的那发直接暗画，不占 Director 的额度）', async () => {
+
+	const d = await makeDirector( 'high' );
+	const pos = new THREE.Vector3( 4, 0, - 0.5 );
+	const sg = d.spawn( 'sigil', { position: pos, floorY: 0, flash: 0, flashUnits: 3 } );
+	const s = instOf( d, sg );
+	assert.equal( s.flash, 0 );
+	assert.equal( s.U.lum.value, MC.SIGIL.dim );
+	assert.equal( d.flashLimiter.count( d.time ), 0, '没占额度' );
+	const sg2 = d.spawn( 'sigil', { position: pos, floorY: 0, flashUnits: 3 } );
+	assert.equal( instOf( d, sg2 ).flash, 1 );
+	assert.equal( d.flashLimiter.count( d.time ), 3 );
 
 } );

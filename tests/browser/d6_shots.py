@@ -9,6 +9,8 @@
   tiers_compare               三档对比（high / med / low，同一时刻：命中后 0.25 s）
   webgl_compare               WebGL2 对比（WebGPU / WebGL2，同一时刻）
   compute_compare             compute 击飞 vs quarks 爆散（high WebGPU / high WebGL2 回退，飞散中段）
+  ART-D6-FIX 加的关键帧条：countdown_end（预兆收尾：笔画收拢、外圈留到命中前一帧）、impact_close_fine / impact_mid_fine（命中前后逐帧：
+  陨石着地、爆炸从接触点长出来、贴地气浪）、aftermath（余韵）、rapid_noon_close / rapid_dark_mid（连放：暗画的弱化版、烟量）
 用法：
   python tests/browser/d6_shots.py --out <仓外目录> --preset accept
   python tests/browser/d6_shots.py --out <仓外目录> --groups <json>
@@ -54,6 +56,20 @@ def accept_groups() -> list[dict]:
         tag = "webgl" if be else "webgpu"
         g.append({"name": f"_be_{tag}", "qs": BASE + be, "times": [F(60), F(108), F(150)], "single": True})
         g.append({"name": f"_cmp_{tag}", "qs": BASE + be + "&cam=close", "times": [F(110), F(125)], "single": True})
+    fine = [F(94), F(95), F(96), F(97), F(98), F(100), F(102), F(106)]
+    fine_l = ["-3f", "-2f", "-1f (meteor on ground)", "hit", "+1f", "+3f", "+5f", "+9f"]
+    g += [
+        {"name": "countdown_end", "qs": BASE, "times": [1.2, F(81), F(87), F(92), F(95), F(96)],
+         "labels": ["strokes full", "collapse starts", "collapsing", "collapsed", "-2f", "-1f: ring still on"], "cols": 3, "cell": 0.5},
+        {"name": "impact_close_fine", "qs": BASE + "&cam=close", "times": fine, "labels": fine_l, "cols": 4, "cell": 0.5},
+        {"name": "impact_mid_fine", "qs": BASE, "times": fine, "labels": fine_l, "cols": 4, "cell": 0.5},
+        {"name": "aftermath", "qs": BASE, "times": [2.2, 2.5, 2.8, 3.2, 3.5, F(217)], "labels": ["cracks", "smoke", "settle", "cool", "fade", "after end"],
+         "cols": 3, "cell": 0.5},
+        {"name": "rapid_noon_close", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.4&bg=noon&cam=close", "times": [1.2, 1.65, 2.4, 2.8, 3.2, 5.3],
+         "labels": ["a", "b full hit", "c dim", "d dim", "e dim", "f next full"], "cols": 3, "cell": 0.5},
+        {"name": "rapid_dark_mid", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.3", "times": [1.2, 1.65, 2.4, 2.8, 3.2, 5.3],
+         "labels": ["a", "b full hit", "c dim", "d dim", "e dim", "f next full"], "cols": 3, "cell": 0.5},
+    ]
     return g
 
 

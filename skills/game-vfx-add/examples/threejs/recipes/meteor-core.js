@@ -71,7 +71,9 @@ export function lightnessL( hex ) {
  *   spin     内圈符文带转速、六芒星反转速度（rad/s）；pulse 外圈呼吸频率（Hz，N12 <= 2 Hz）与幅度
  *   minPx    细线最小屏幕宽度（像素）：不足时按宽度折成亮度（ultra Sigils：0.6 px）
  *   burn     命中后法阵收掉的时长（秒）：0 = 命中那一帧收掉，冲击的地面层同一帧接上（不留几帧两张地面层叠着，overdraw）
- *   preFade  命中前多久开始淡（秒）：整圈一起消失会读成明暗跳变（连放时每发一次），提前 0.15 s 按噪声一块块烧没（各处消失的时刻错开；再早倒计时前沿就读不到命中那一刻了）
+ *   preFade  收尾（ART-D6-FIX P1-5）：命中前 preFade 秒起，金色笔画与暗衬从外往里收拢到圆心（sigilCollapse 0 → 1，收拢前沿是一圈软边，
+ *            各处消失的时刻按半径错开，不是整片同一帧变暗）；预警红外圈和倒计时一直满亮到命中前一帧，外圈只把线宽、红晕收紧，命中那一帧整张收掉
+ *            （原来按噪声一块块烧没：1.50–1.55 s 碎成红金斑块、溢出圈外，命中前约 0.07 s 预警就没了）
  */
 export const SIGIL = Object.freeze( {
 	radius: 2.0,
@@ -86,7 +88,7 @@ export const SIGIL = Object.freeze( {
 	spin: Object.freeze( { runes: 0.42, hex: - 0.26 } ),
 	pulse: Object.freeze( { hz: 1.5, depth: 0.16 } ),
 	minPx: 0.6, dim: 0.28,
-	burn: 0, preFade: 0.15,
+	burn: 0, preFade: 0.3,
 	gold: 0xffc46a, goldCore: 0xfff0c8
 } );
 
@@ -128,14 +130,20 @@ export function ringPulse( t, S = SIGIL ) {
 
 }
 
-/** 法阵整体不透明度：命中前 preFade 秒起淡、命中后 burn 秒淡没（t 从施放起）。 */
+/**
+ * 预警（外圈 + 倒计时）在不在（0 / 1，t 从施放起）：一直满亮到命中前一帧，命中那一帧（burn = 0）收掉，冲击的地面层同一帧接上。
+ * 收尾的「收紧」交给 sigilCollapse（笔画收拢、外圈线宽与红晕收紧），这里不再整体淡（整张一起淡 = 一次明暗跳变，连放时每发一次）。
+ */
 export function sigilFade( t, hit = METEOR_BEATS.hit, S = SIGIL ) {
 
-	// 命中前 preFade 秒开始淡（陨石已经到了头顶，读招信息完成使命）；命中后 burn 秒淡完（burn = 0：命中那一帧正好淡完）
-	const t0 = hit - S.preFade;
-	if ( t <= t0 ) return 1;
-	if ( t >= hit + S.burn ) return 0;
-	return 1 - clamp01( ( t - t0 ) / ( S.preFade + S.burn ) );
+	return t < hit + S.burn - 1e-9 ? 1 : 0;
+
+}
+
+/** 收尾进度（0..1）：命中前 preFade 秒起 smoothstep 升到 1（命中那一刻）；笔画与暗衬按它从外往里收拢到圆心，外圈线宽 / 红晕按它收紧。 */
+export function sigilCollapse( t, hit = METEOR_BEATS.hit, S = SIGIL ) {
+
+	return smooth01( ( t - ( hit - S.preFade ) ) / S.preFade );
 
 }
 
@@ -162,7 +170,11 @@ export function approachGlow( t, B = METEOR_BEATS ) {
  * 陨石飞行（C13 前半）：从天上的起点到落点，sight → hit 用 flight 秒。路程 s(u) = d · (lunge · u + (1 − lunge) · u²)（越飞越快，不减速）。
  * 起点相对落点：ahead 沿「相机看过去」的反方向退远（从远处砸过来）、side 横向、up 高度；实际方向由示范按舞台轴给。
  *   radius 陨石火团半径（米）；tail 火舌长 = clamp(速度 × perSpeed, min, max)；light 跟随光强（随接近升）。
- *   endLift 火团中心落到离地这么高（米）就算命中：火团公告板不插进地面（不被地面深度切出一道水平直边），交给爆炸接上。
+ *   contact  命中那一刻火团的可见半径（米）：公告板边长 radius × head.size × 1.12（竖向），火团占公告板的 FIRE_BALL.inner 0.6 × 贴图里 0.78 ≈ 0.47 →
+ *            半径 ≈ 0.44 × 5 × 1.12 × 0.47 / 2 ≈ 0.58，去掉软边按 0.5 记
+ *   endLift  火团中心落到离地这么高（米）就算命中（ART-D6-FIX P1-6）：小于 contact，火团底边插进地面 —— 命中前几帧就看得到陨石砸进地里；
+ *            插进去的那截由公告板的贴地软边（按世界高度在离地 0.22 m 内淡到 0）接住，不被地面深度切出水平直边。
+ *            原来 0.55（底边悬在地面上方，近景看火团中心在半高处、爆炸在半空生成）
  */
 export const METEOR_FLIGHT = Object.freeze( {
 	flight: METEOR_BEATS.hit - METEOR_BEATS.sight,
@@ -174,8 +186,17 @@ export const METEOR_FLIGHT = Object.freeze( {
 	smoke: Object.freeze( { spacing: 1.0, minScreen: 0.35, life: Object.freeze( [ 0.7, 1.0 ] ), width: Object.freeze( [ 0.26, 0.5 ] ) } ),
 	embers: Object.freeze( { rate: 46, life: Object.freeze( [ 0.35, 0.8 ] ), speed: Object.freeze( [ 1.2, 4.2 ] ), size: Object.freeze( [ 0.07, 0.15 ] ) } ),
 	light: Object.freeze( { peak0: 1.5, peak1: 9, distance: 11, color: 0xff8a3a } ),
-	endLift: 0.55
+	contact: 0.5,
+	endLift: 0.26
 } );
+
+/**
+ * 被限流的一发（ART-D6-FIX P2）：读成「暗画的弱化版」，不是无火的飞石。
+ *   fire   火团头、火舌的亮度倍率（放行的一发 = 1）：还有火色，但不发亮、没有光晕、不点灯、不拖烟；公告板再小一号（size）
+ *   shake  命中震屏倍率：连放时每 0.3 s 一次满幅震屏，正午近景里画面里的高反差边（木桩、地砖）跟着抖，也是明暗跳变的来源之一
+ *   blast  哑火爆炸的亮度（命中那一下的暗火）与烟量倍率（正午连放时一发发的烟积成一大片灰雾）
+ */
+export const METEOR_DIM = Object.freeze( { fire: 0.42, size: 0.7, shake: 0.25, blast: 0.3, smoke: 0.45 } );
 
 /** 飞行进度 u（0..1）→ 走过的路程比例。 */
 export function flightProgress( u, F = METEOR_FLIGHT ) {
@@ -194,20 +215,24 @@ export function flightSpeed( u, d, F = METEOR_FLIGHT ) {
 
 /**
  * 冲击（C13 + C01 + M13，t 从命中起）。
- *   shell   冲击壳：r = r0 + (r1 − r0)·x^0.4、life 秒、高度是半径的 height 倍（压扁的穹顶）；自发光 (1 − x)³，透明度 (1 − x)^1.5
+ *   shell   冲击壳（ART-D6-FIX P1-4 改成贴地气浪）：r = r0 + (r1 − r0)·x^0.4、life 秒；一圈往外推的矮墙（不是罩住火团的半球）：
+ *           高 = min(半径 × height, maxHeight)，墙顶软边、贴地一圈也软；自发光 (1 − x)³，透明度 (1 − x)³（随扩张快速淡掉）
  *   ring    贴地冲击环：半径跟冲击壳（x^0.4），带宽 width0 → width1（easeOutCubic），前 30% 寿命不淡、之后边收细边淡
- *   blast   爆炸面片：size 边长、lift 离地；gain 火的亮度；lead 从爆炸序列的第几秒起播（命中那一帧已经是一大团）；flash 辉光包络（过闪光限流）
+ *   blast   爆炸面片：size 边长、lift 离地（ART-D6-FIX P1-6：0.12 → −0.06，火团中心压在接触点上，从地面往上翻，贴地软边 0.12 m 接住；软边按真实离地高度算，见 C13 groundSoft 的 offU）；gain 火的亮度；lead 从爆炸序列的第几秒起播（命中那一帧火团头收掉、爆炸接上，所以命中那一帧就得和火团头一样大：
+ *           ART-D6-FIX 从 0.03 改 0.12 s，第 6 帧左右的火团半径 ≈ 火团头的可见半径）；flash 辉光包络（过闪光限流）
  *   crater  焦坑半径；char 焦黑地半径；heat 缝里的余热冷却时间常数（秒）
  *   life    实例回收（命中后）：= end − hit
  */
 export const METEOR_IMPACT = Object.freeze( {
-	shell: Object.freeze( { r0: 0.2, r1: 2.0, life: 0.45, height: 0.62 } ),
+	shell: Object.freeze( { r0: 0.2, r1: 2.0, life: 0.45, height: 0.2, maxHeight: 0.36 } ),
 	ring: Object.freeze( { life: 0.62, width0: 0.7, width1: 0.24 } ),
-	blast: Object.freeze( { size: 2.7, lift: 0.12, gain: 0.56, smoke: 0.8, lead: 0.03, flash: Object.freeze( { attack: 0, hold: 0.03, release: 0.16, peak: 0.12 } ) } ),
+	blast: Object.freeze( { size: 2.7, lift: - 0.06, gain: 0.56, smoke: 0.8, lead: 0.12, flash: Object.freeze( { attack: 0, hold: 0.03, release: 0.16, peak: 0.12 } ) } ),
 	dust: Object.freeze( { size: 5.6, delay: 0.42, life: 1.45, alpha: 0.85, color: 0xa8957e } ),
 	crater: 0.62, char: 1.35, heat: 0.55,
 	light: Object.freeze( { intensity: 7, distance: 9, attack: 0, hold: 0.06, release: 0.9 } ),
-	hit: Object.freeze( { power: 2, shake: 0.9, hitStop: 0.08 } ),
+	// shake（ART-D6-FIX P0-1）：0.9 → 0.6。震屏按 trauma² 走（0.81 → 0.36），正午近景里木桩、地砖的高反差边跟着 12–19 Hz 抖，
+	// 命中后逐帧亮暗交替（seed 3、gap 0.3 实测 5.20–5.28 s 连续 6 帧各翻一次 = 3 次 / 秒）；比 D5 落地（0.55）略重，仍是全套最重的一下
+	hit: Object.freeze( { power: 2, shake: 0.6, hitStop: 0.08 } ),
 	life: METEOR_BEATS.end - METEOR_BEATS.hit
 } );
 
@@ -217,6 +242,67 @@ export const METEOR_IMPACT = Object.freeze( {
  * D6 里整招在法阵出场时一次申请 1（法阵笔画画出来那一下）+ 这 2 份，连放时 1 秒里最多放行 1 发完整的，被拒的那几发整招暗画 / 哑火。
  */
 export const METEOR_FLASH_UNITS = 2;
+
+/**
+ * 一发整招在画面上会读出明暗跳变的两段（秒，相对施放；ART-D6-FIX P0-1）：
+ *   法阵出场（笔画画出来，0 → strokes.runes 止）、陨石逼近 → 命中 → 冲击（命中前 0.15 s 到命中后 0.75 s：越来越亮的火团、命中的火光起落、气浪、扬尘浓起来）。
+ * Director.requestFlash 按「申请那一刻」记 1 秒窗口，可这一发的冲击要在 1.6 s 后才亮：上一发的冲击会和下一发放行的法阵落进同一个 1 秒窗
+ * （high 档正午近景 seed 7、gap 0.4 实测 4 次 / 秒：1.68–1.82 s 是第一发的冲击两对，2.33–2.62 s 是 2.4 s 放行的法阵出场 + 同时落地的哑火震屏）。
+ */
+export function meteorFlashSpans( t0 = 0, hitAt = METEOR_BEATS.hit, S = SIGIL ) {
+
+	return [ [ t0, t0 + S.strokes.runes[ 1 ] ], [ t0 + hitAt - 0.15, t0 + hitAt + 0.75 ] ];
+
+}
+
+/** 闪光段之间至少隔开多少秒：测量器（WCAG 2.3.1 近似）按 1 秒闭区间滑窗数，多留 0.1 s 余量（实际帧时刻抖动、读回 1–3 帧延迟）。 */
+export const METEOR_FLASH_SEPARATION = 1.1;
+
+/**
+ * 闪光闸（ART-D6-FIX P0-1「同一窗口只放一次峰值」）：一发整招只有它的两段闪光（meteorFlashSpans）和之前放行的每一发的两段都隔开
+ * > separation 秒才放行，放行的再去 Director 申请 1 + METEOR_FLASH_UNITS 份额度（全局还要跟别的特效分）；没放行的整招暗画 / 哑火。
+ * 这样按画面上真的亮的时刻管，1 秒窗里最多只落一段（法阵出场 1 对或冲击 2 对），任何节奏下 <= 2 次 / 秒；常规节奏（4 s 一发）每发都放行。
+ * 纯逻辑：admits(t) 只问不记，grant(t) 记下放行的那一发。
+ */
+export class MeteorFlashGate {
+
+	constructor( { separation = METEOR_FLASH_SEPARATION, hitAt = METEOR_BEATS.hit } = {} ) {
+
+		this.separation = separation;
+		this.hitAt = hitAt;
+		this.granted = [];
+
+	}
+
+	admits( t ) {
+
+		const mine = meteorFlashSpans( t, this.hitAt );
+		for ( const g of this.granted ) for ( const b of meteorFlashSpans( g, this.hitAt ) ) for ( const a of mine ) {
+
+			if ( Math.max( a[ 0 ], b[ 0 ] ) - Math.min( a[ 1 ], b[ 1 ] ) <= this.separation ) return false;
+
+		}
+
+		return true;
+
+	}
+
+	grant( t ) {
+
+		this.granted.push( t );
+		// 只留还可能挨得上的几发（两段最远相隔 hitAt + 0.75 s）
+		const keep = t - ( this.hitAt + 0.75 + this.separation + 1 );
+		while ( this.granted.length && this.granted[ 0 ] < keep ) this.granted.shift();
+
+	}
+
+	reset() {
+
+		this.granted.length = 0;
+
+	}
+
+}
 
 /** 按份申请闪光：全部放行才返回放行系数（取最小），任何一份被拒就返回 0。request 是 Director.requestFlash。 */
 export function requestFlashUnits( request, units = METEOR_FLASH_UNITS ) {
@@ -250,12 +336,19 @@ export function shellGlow( t, S = METEOR_IMPACT ) {
 
 }
 
-/** 冲击壳透明度（0..1）：头 0.03 s 升起，之后 (1 − x)^1.5。 */
+/** 冲击壳透明度（0..1）：头 0.03 s 升起，之后 (1 − x)³（随扩张快速淡掉：扫到一半半径以外时已经很淡）。 */
 export function shellAlpha( t, S = METEOR_IMPACT ) {
 
 	const x = t / S.shell.life;
 	if ( x < 0 || x >= 1 ) return 0;
-	return Math.min( 1, t / 0.03 ) * Math.pow( 1 - x, 1.5 );
+	return Math.min( 1, t / 0.03 ) * Math.pow( 1 - x, 3 );
+
+}
+
+/** 冲击壳（贴地气浪）的墙高（米）：半径 × height，封顶 maxHeight（矮墙，火团从墙里冒出来，不被罩住）。 */
+export function shellHeight( t, S = METEOR_IMPACT ) {
+
+	return Math.min( shellRadius( t, S ) * S.shell.height, S.shell.maxHeight );
 
 }
 
@@ -309,14 +402,17 @@ export const METEOR_GROUND = Object.freeze( {
  * 各档开关与数量（high 档基数；粒子再乘 Director 的档位发射乘子 1 / 0.6 / 0.3）。
  *   compute   K05 compute 击飞：只在 high 且 WebGPU 后端（设计书 §3.2 D6 行）；否则用 quarks 爆散 debris 代替
  *   shell     冲击壳（只 high：med / low 少一层 overdraw，近景实测 med 带壳读 5 层超出 med 上限 4）；dust 贴地尘团面片（只 high：med / low 少一层 overdraw）；smoke 陨石烟迹（三档都有，暗层，亮场靠它）
+ *   tail      陨石的火舌公告板（low 不画，ART-D6-FIX P1-3：落地前火团 + 火舌 + 预警法阵三张面片叠在一起，low 全画面 overdraw 顶到上限 3；
+ *             low 靠火团 + 烟迹读出轨迹）
  *   embers    陨石掉的余烬与命中后的飘散余烬（low 不出）；rocks 碎石块数、rockScale 碎石尺寸倍率（飞过爆炸时叠的面积小一点）；crackTex 地裂数据贴图边长
  *   blastScale 爆炸面片尺寸倍率（low 0.8：爆炸 + 地面 + 碎石叠 3 层正好顶到 low 上限 3，缩一点让碎石崩出点落在面片外，留 1 层余量）
  *   debris    quarks 爆散（compute 不开时的替身；low 不出：爆炸 + 地面已经两层，再叠火星超出 low 的 overdraw 余量，只留碎石）
+ *   smoke / smokeOut  low 档单帧烟团的烟量倍率、从爆炸时间线的哪一段（0..1）开始散（ART-D6-FIX P2：余韵三档逐级递减，原来 low 在 2.5 s 还剩一团烟、med 已经散完）
  */
 export const METEOR_TIERS = Object.freeze( {
 	high: Object.freeze( { compute: true, debris: true, shell: true, dust: true, embers: true, rocks: 12, rockScale: 0.75, blastScale: 1, crackTex: 256 } ),
 	med: Object.freeze( { compute: false, debris: true, shell: false, dust: false, embers: true, rocks: 9, rockScale: 0.7, blastScale: 1, crackTex: 256 } ),
-	low: Object.freeze( { compute: false, debris: false, shell: false, dust: false, embers: false, rocks: 5, rockScale: 0.5, blastScale: 0.8, crackTex: 128 } )
+	low: Object.freeze( { compute: false, debris: false, shell: false, dust: false, embers: false, tail: false, rocks: 5, rockScale: 0.5, blastScale: 0.8, crackTex: 128, smoke: 0.55, smokeOut: 0.5 } )
 } );
 export const meteorTier = ( tier ) => METEOR_TIERS[ tier ] || METEOR_TIERS.high;
 

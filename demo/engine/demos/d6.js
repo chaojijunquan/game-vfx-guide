@@ -9,14 +9,17 @@
 //   申请一次闪光）→ 冲击壳 0.6 s 按 x^0.4 扩到预警圈（2.0 m，范围 = 判定）、贴地环、爆炸转烟、熔缝冷却、碎石 / 碎屑落地（land 2.15 s）→ 3.6 s 结束（end）。
 //   预警到命中 1.575 s（>= 1.4 s；N12 0.8–1.8 s）；命中后 2.0 s（N3 2–3.4 s）；总长 3.6 s、命中在 44%（N7 3.6–6.5 s、峰值约在一半）。每轮 4.0 s（3.6 s 演出 + 0.4 s 空档）。
 // 落点：木桩身后 0.55 m（木桩站在预警圈里），每发用 hashSeed(seed, 'D6-land', 发数) 的独立流（rng_vfx）取 <= 0.4 m 的小偏移。
-// 重复释放：?gap=秒（0.25–4）按这个间隔连放（量快节奏闪光用：整招在法阵出场时按 1 + 2 份申请闪光，1 秒里最多放行 1 发完整的，其余几发暗画 / 哑火）；落点偏移放大到 0.6 m。
+// 重复释放：?gap=秒（0.25–4）按这个间隔连放（量快节奏闪光用）；落点偏移放大到 0.6 m。
+// 闪光（ART-D6-FIX P0-1）：每发先过闪光闸（meteor-core MeteorFlashGate：这一发的两段闪光 —— 法阵出场、命中 —— 和已放行的每一发都隔开 > 1.1 s），
+//   过了闸才在法阵出场时按 1 + 2 份向 Director 申请（全给才放行）；没过闸的直接暗画 / 哑火、不占 Director 的额度。
+//   原来只靠 Director 的 1 秒窗：它按「申请那一刻」记，可冲击在 1.6 s 后才亮，上一发的冲击会和下一发放行的法阵落进同一个 1 秒窗（high 正午近景实测 4 次 / 秒）。
 // 机位：页面默认 mid（中景）；?cam=close 近景。
 import { Vector3 } from 'three/webgpu';
 import { loadAtlasSet } from '../../../code/threejs/atlas.js';
 import { VfxRng, hashSeed } from '../../../code/threejs/rng.js';
 import { telegraphDef } from '../../../code/threejs/recipes/M12-telegraph.js';
 import { meteorDef, meteorImpactDef } from '../../../code/threejs/recipes/C13-meteor.js';
-import { METEOR_BEATS, METEOR_FLIGHT, METEOR_FLASH_UNITS, landingOffset, meteorGap, warnReadableAt } from '../../../code/threejs/recipes/meteor-core.js';
+import { METEOR_BEATS, METEOR_FLIGHT, METEOR_FLASH_UNITS, MeteorFlashGate, landingOffset, meteorGap, warnReadableAt } from '../../../code/threejs/recipes/meteor-core.js';
 
 /** 贴图目录（不随技能包分发；来源登记见 source-notes/asset-sources.md）。 */
 export const D6_ATLAS_BASE = new URL( '../../assets/vfx-tex/', import.meta.url ).href;
@@ -62,6 +65,7 @@ export const D6 = {
 		const away = fwd.clone().multiplyScalar( Math.cos( CAM_YAW ) ).addScaledVector( right, - Math.sin( CAM_YAW ) ).normalize();
 		const screenRight = new Vector3().crossVectors( away, new Vector3( 0, 1, 0 ) ).normalize();
 		let casts = 0, nextAt = 0;
+		const gate = new MeteorFlashGate( { hitAt: METEOR_BEATS.hit } );
 		const pending = [];
 		const log = [];
 		const flashLog = []; // 第一轮（4.0 s 内）施放的各发放行的闪光（毫秒，相对该发的命中）
@@ -72,10 +76,14 @@ export const D6 = {
 			const off = landingOffset( () => rng.next(), gap ? D6_AIM.jitterGap : D6_AIM.jitter );
 			const pos = base.clone().add( new Vector3( off[ 0 ], 0, off[ 1 ] ) );
 			const from = pos.clone().addScaledVector( away, D6_SKY.away ).addScaledVector( screenRight, D6_SKY.side ).setY( floorY + D6_SKY.up );
-			const sigil = d.spawn( 'sigil', { position: pos, floorY, hitAt: METEOR_BEATS.hit, flashUnits: 1 + METEOR_FLASH_UNITS } );
+			// 过闸才申请；没过闸的整招暗画（flash: 0，法阵、陨石、冲击沿用）
+			const admit = gate.admits( at );
+			const sigil = d.spawn( 'sigil', Object.assign( { position: pos, floorY, hitAt: METEOR_BEATS.hit, flashUnits: 1 + METEOR_FLASH_UNITS }, admit ? {} : { flash: 0 } ) );
+			const si = sigil && sigil._inst;
+			if ( admit && si && si.flash > 0 ) gate.grant( at );
 			const c = { no: casts, at, pos, from, sigil, meteor: null };
 			pending.push( c );
-			log.push( { cast: casts, t: +at.toFixed( 4 ), offset: off.map( ( x ) => +x.toFixed( 4 ) ) } );
+			log.push( { cast: casts, t: +at.toFixed( 4 ), offset: off.map( ( x ) => +x.toFixed( 4 ) ), gate: admit, flash: si ? si.flash : null } );
 			if ( log.length > 16 ) log.shift();
 
 		};
@@ -119,6 +127,7 @@ export const D6 = {
 
 				casts = 0;
 				nextAt = 0;
+				gate.reset();
 				pending.length = 0;
 				log.length = 0;
 				flashLog.length = 0;

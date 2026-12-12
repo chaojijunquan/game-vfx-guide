@@ -6,6 +6,9 @@
 //   暗衬（预警圈与法阵笔画两侧一道深红黑的细带：正午地面亮，靠「暗 - 亮 - 暗」的明暗结构读出，不靠整体加亮）→
 //   法阵笔画（金色：内双圈、六芒星 6 笔、24 格刻度、12 格符文，各自按弧长 / 顺序画出来，下笔处有一点更亮的笔尖）→
 //   预警红外圈（rise → call 两支笔从起点往两边画、在对面合拢；之后 <= 2 Hz 呼吸）→ 光照预告（陨石越近，圈心的暖光池越亮）。
+// 收尾（ART-D6-FIX P1-5）：命中前 SIGIL.preFade 秒起，金色笔画与暗衬从外往里收拢到圆心（一圈 0.3 m 软边的收拢前沿，各处按半径先后消失）；
+//   预警红外圈与倒计时满亮到命中前一帧，外圈只把线宽、暗衬、红晕收紧；命中那一帧整张收掉（冲击的地面层同一帧接上）。不再按噪声烧（会碎成斑块、溢出圈外）。
+// 正午（ART-D6-FIX P2）：金线两侧的暗衬随场景亮度加宽、加深（米色地砖上靠「暗 - 金 - 暗」读出笔画），不整体加亮。
 // 线宽：每条线按 fwidth 把「米」换成「像素」，全宽不足 SIGIL.minPx（0.6 px）时画成 0.6 px、亮度按宽度比例折掉（远处变暗而不是闪烁、断线）。
 // 时钟：core（顿帧期间照走）。GPU 资源：每个实例自己的几何、材质与 uniform（dispose 时释放），没有模块级共享 uniform。
 import { Mesh, PlaneGeometry, MeshBasicNodeMaterial, DoubleSide, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor } from 'three/webgpu';
@@ -15,10 +18,10 @@ import { RENDER_ORDER } from '../shade-core.js';
 import { atlasTexture } from '../atlas.js';
 import { sceneLit } from './shield-core.js';
 import {
-	SIGIL, METEOR_BEATS, WARN_RED, WARN_DARK, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, approachGlow, warnReadableAt, lineFold, requestFlashUnits
+	SIGIL, METEOR_BEATS, WARN_RED, WARN_DARK, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, sigilCollapse, approachGlow, warnReadableAt, lineFold, requestFlashUnits
 } from './meteor-core.js';
 
-export { SIGIL, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, approachGlow, warnReadableAt, lineFold };
+export { SIGIL, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, sigilCollapse, approachGlow, warnReadableAt, lineFold };
 
 const ZERO_DT = Object.freeze( { h: 0, core: 0, sparks: 0, ambient: 0 } );
 const TAU = Math.PI * 2;
@@ -87,17 +90,24 @@ function sigilMaterial( U, noise ) {
 	const lit = U.lit;
 	const nz = texture( noise, p.mul( 0.35 ) ).level( 0 );
 	// 暗衬的不透明度：暗场轻、正午重；被限流（暗色画）时收到 lum^1.5（正午里一圈暗带出现 / 消失本身就是一次明暗跳变，连放时每发一次）
-	const dark = mix( float( 0.32 ), float( 0.72 ), lit ).mul( U.lum.pow( 1.5 ) );
+	// 被限流（暗画，lum = SIGIL.dim）的一发只留线（外圈、倒计时前沿、笔画）：大面积的危险区底色、倒计时身后的淡红、暗衬都收掉 ——
+	// 连放时每 0.3 s 出现 / 消失一张，正午近景里整片地面跟着暗一下亮一下（ART-D6-FIX P0-1 实测：去掉暗画那几发，读数从 3 降到 1）
+	const full = smoothstep( SIGIL.dim + 0.05, 1, U.lum );
+	const dark = mix( float( 0.32 ), float( 0.85 ), lit ).mul( full );
+	// 收尾：笔画与暗衬从外往里收拢（collapse 0 → 1；0 时前沿在圈外，1 时收到圆心以内），外圈线宽与红晕收紧
+	const col = U.collapse;
+	const keepR = mix( float( R + 0.4 ), float( - 0.3 ), col );
+	const keep = float( 1 ).sub( smoothstep( keepR.sub( 0.3 ), keepR, r ) );
 	const red = color( WARN_RED ), gold = color( SIGIL.gold ), goldCore = color( SIGIL.goldCore );
 	const inside = float( 1 ).sub( smoothstep( R - 0.02, R + 0.02, r ) );
 
 	// —— 危险区底色 + 倒计时（前沿从圆心推到外圈）
-	let acc = { rgb: vec3( 0, 0, 0 ), a: inside.mul( mix( float( 0.05 ), float( 0.08 ), lit ) ).mul( U.ring ) };
+	let acc = { rgb: vec3( 0, 0, 0 ), a: inside.mul( mix( float( 0.05 ), float( 0.08 ), lit ) ).mul( U.ring ).mul( full ) };
 	acc.rgb = red.mul( 0.35 ).mul( acc.a );
 	const cdR = U.cd.mul( R );
 	const behind = float( 1 ).sub( smoothstep( cdR.sub( 0.02 ), cdR, r ) ).mul( step( 0.001, U.cd ) );
 	const trail = smoothstep( cdR.sub( 0.55 ), cdR, r ).mul( behind ); // 前沿身后一段渐浓
-	acc = over( acc, red.mul( 0.55 ), behind.mul( SIGIL.fill.tint ).add( trail.mul( 0.1 ) ).mul( inside ).mul( U.lum.mul( 0.5 ).add( 0.5 ) ) );
+	acc = over( acc, red.mul( 0.55 ), behind.mul( SIGIL.fill.tint ).add( trail.mul( 0.1 ) ).mul( inside ).mul( full ) );
 	const edge = aaLine( abs( r.sub( cdR ) ), SIGIL.fill.edge );
 	const edgeA = edge.cov.mul( step( 0.002, U.cd ) ).mul( float( 1 ).sub( step( 0.999, U.cd ) ) );
 	const edgeDark = float( 1 ).sub( smoothstep( SIGIL.fill.edge, SIGIL.fill.edge + 0.07, abs( r.sub( cdR ) ) ) ).mul( step( 0.002, U.cd ) ).mul( float( 1 ).sub( step( 0.999, U.cd ) ) );
@@ -108,10 +118,11 @@ function sigilMaterial( U, noise ) {
 	const dRing = abs( r.sub( R ) );
 	const angDist = abs( wrapPi( ang.sub( U.a0 ) ) ).div( Math.PI ); // 0 = 下笔处、1 = 对面
 	const ringOn = float( 1 ).sub( smoothstep( U.ring.sub( 0.012 ), U.ring, angDist ) );
-	const ringLine = aaLine( dRing, SIGIL.ring.halfWidth );
-	const ringDark = float( 1 ).sub( smoothstep( SIGIL.ring.halfWidth, SIGIL.ring.halfWidth + 0.09, dRing ) ).mul( ringOn );
-	// 外圈外侧一道很淡的红晕（危险区的边在暗场里有一点体积，不是一根细线）
-	const halo = exp( dRing.mul( dRing ).div( - 0.012 ) ).mul( ringOn ).mul( float( 1 ).sub( lit.mul( 0.6 ) ) );
+	const ringHw = float( SIGIL.ring.halfWidth ).mul( float( 1 ).sub( col.mul( 0.45 ) ) );
+	const ringLine = aaLine( dRing, ringHw );
+	const ringDark = float( 1 ).sub( smoothstep( ringHw, ringHw.add( 0.09 ), dRing ) ).mul( ringOn ).mul( float( 1 ).sub( col.mul( 0.6 ) ) );
+	// 外圈外侧一道很淡的红晕（危险区的边在暗场里有一点体积，不是一根细线）；收尾时收掉
+	const halo = exp( dRing.mul( dRing ).div( - 0.012 ) ).mul( ringOn ).mul( float( 1 ).sub( lit.mul( 0.6 ) ) ).mul( float( 1 ).sub( col ) );
 
 	// —— 法阵笔画（金色）：每组一个揭示比例
 	const sw = SIGIL.strokes.halfWidth;
@@ -177,11 +188,12 @@ function sigilMaterial( U, noise ) {
 	const coreRing = aaLine( dCore, sw );
 
 	const sigil = max( max( max( inner.cov.mul( innerOn ), hexCov ), max( tick.cov.mul( tickOn ), rune.cov.mul( runeOn ) ) ),
-		max( runeBand.cov.mul( runeBandOn ), coreRing.cov.mul( U.inner ) ) );
-	// 笔画的暗衬：笔画中心 2.5 倍半宽以内（亮场的明暗结构）
-	const near = ( dd, on ) => float( 1 ).sub( smoothstep( sw * 1.2, sw * 3.2, dd ) ).mul( on );
-	const sigilDark = max( max( near( dIn, innerOn ), near( hexD, 1 ) ), max( near( dTick, tickOn ), near( dRune, runeOn ) ) );
-	const tip = max( innerTip.mul( inner.cov ), hexTip );
+		max( runeBand.cov.mul( runeBandOn ), coreRing.cov.mul( U.inner ) ) ).mul( keep );
+	// 笔画的暗衬：笔画两侧一道深色带（亮场的明暗结构）；正午加宽（3.2 → 5.7 倍半宽），米色地砖上金线靠两侧的暗带读出
+	const nearOut = mix( float( sw * 3.2 ), float( sw * 5.7 ), lit );
+	const near = ( dd, on ) => float( 1 ).sub( smoothstep( float( sw * 1.2 ), nearOut, dd ) ).mul( on );
+	const sigilDark = max( max( near( dIn, innerOn ), near( hexD, 1 ) ), max( near( dTick, tickOn ), near( dRune, runeOn ) ) ).mul( keep );
+	const tip = max( innerTip.mul( inner.cov ), hexTip ).mul( keep );
 
 	// 叠：暗衬（外圈 + 笔画）→ 外圈红晕 → 笔画 → 外圈 → 笔尖
 	acc = over( acc, color( WARN_DARK ), max( ringDark.mul( dark ), sigilDark.mul( dark ).mul( 0.85 ) ) );
@@ -196,12 +208,10 @@ function sigilMaterial( U, noise ) {
 	const pool = exp( r.mul( r ).div( - 1.3 ) ).mul( U.glow ).mul( mix( float( 0.13 ), float( 0.08 ), lit ) );
 	acc = glowAdd( acc, color( 0xff7a28 ).mul( pool ) );
 
-	// 收场：按大尺度噪声一块块烧没（各处消失的时刻在 preFade 里错开，不是整圈同一帧变暗 —— 连放时每发一次的明暗跳变）
-	const nzF = texture( noise, p.mul( 0.11 ).add( 0.37 ) ).level( 0 ).b;
-	const burnK = smoothstep( nzF.sub( 0.12 ), nzF.add( 0.12 ), U.fade.mul( 1.3 ).sub( 0.15 ) );
-	m.colorNode = acc.rgb.mul( burnK );
-	m.opacityNode = acc.a.min( 1 ).mul( burnK );
-	m.maskNode = acc.a.add( pool ).mul( burnK ).greaterThan( 0.003 );
+	// 在不在（命中那一帧收掉；收尾的「收紧」在上面按 collapse 做）
+	m.colorNode = acc.rgb.mul( U.fade );
+	m.opacityNode = acc.a.min( 1 ).mul( U.fade );
+	m.maskNode = acc.a.add( pool ).mul( U.fade ).greaterThan( 0.003 );
 	m.name = 'vfx:sigil:ground';
 	return m;
 
@@ -215,7 +225,7 @@ export class TelegraphInstance extends VFXInstance {
 		this.U = {
 			t: uniform( 0 ), ring: uniform( 0 ), inner: uniform( 0 ), hex: uniform( 0 ), ticks: uniform( 0 ), runes: uniform( 0 ), cd: uniform( 0 ),
 			pulse: uniform( 1 ), fade: uniform( 1 ), glow: uniform( 0 ), a0: uniform( 0 ), hexRot: uniform( 0 ), runeRot: uniform( 0 ), lit: uniform( 0 ),
-			lum: uniform( 1 )
+			lum: uniform( 1 ), collapse: uniform( 0 )
 		};
 		const g = new PlaneGeometry( SIGIL.half * 2, SIGIL.half * 2 );
 		g.rotateX( - Math.PI / 2 );
@@ -227,15 +237,25 @@ export class TelegraphInstance extends VFXInstance {
 
 	}
 
-	/** 光照预告的放行系数（陨石出场时按它申请到的闪光放行系数设：被限流的那一发，圈心暖光也不亮）。 */
+	/** 光照预告的放行系数（陨石出场时按它申请到的闪光放行系数设：被限流的那一发，圈心暖光也不亮）。陨石调了它就算「接上了」：预警等陨石落地再收。 */
 	setGlowGain( k ) {
 
 		this.glowK = Math.min( 1, Math.max( 0, k ) );
+		this.linked = true;
+
+	}
+
+	/** 陨石落地那一步调：预警同一帧收掉（和冲击的地面层同一帧交接，不空一帧、也不和冲击地面叠一帧）。 */
+	land() {
+
+		this.landed = true;
+		this.plane.visible = false;
 
 	}
 
 	/**
-	 * params：{ position（圈心，世界坐标；y 取地面）, floorY = 0, hitAt = METEOR_BEATS.hit（从出场起多少秒砸下来：倒计时推到外圈、法阵烧掉的时刻）}
+	 * params：{ position（圈心，世界坐标；y 取地面）, floorY = 0, hitAt = METEOR_BEATS.hit（从出场起多少秒砸下来：倒计时推到外圈、法阵收掉的时刻）,
+	 *   flashUnits = 1（出场申请几份闪光额度，全给才放行）, flash?（直接给放行系数 0..1：不再申请 —— 示范的闪光闸拒掉的那发传 0，暗画、不占 Director 的额度）}
 	 * 实例在施放那一刻出场（rise），命中后 SIGIL.burn 秒回收。
 	 */
 	start( p ) {
@@ -246,10 +266,12 @@ export class TelegraphInstance extends VFXInstance {
 		this.hitAt = p.hitAt ?? METEOR_BEATS.hit;
 		this.t = 0;
 		this.glowK = p.glow ?? 1;
+		this.linked = false;
+		this.landed = false;
 		// 法阵笔画一画出来就是一次明暗跳变（近景金线一大片）：出场申请闪光额度（flashUnits 份，全给才算放行）；被限流时（连放）用暗色画 ——
 		// 位置、范围、倒计时照样读得出，只是不发亮。D6 一发整招在这里一次申请 1 + METEOR_FLASH_UNITS 份，陨石、冲击沿用这一发的放行系数
 		// （分开申请会出现「法阵亮了、陨石被拒」或法阵把额度占光、后面的陨石全哑的情况）
-		this.flash = requestFlashUnits( ( x ) => this.director.requestFlash( x ), p.flashUnits ?? 1 );
+		this.flash = typeof p.flash === 'number' ? Math.min( 1, Math.max( 0, p.flash ) ) : requestFlashUnits( ( x ) => this.director.requestFlash( x ), p.flashUnits ?? 1 );
 		this.U.lum.value = this.flash > 0 ? 1 : SIGIL.dim;
 		this.U.a0.value = this.rng.range( 0, Math.PI * 2 );
 		this.spin0 = this.rng.range( 0, Math.PI * 2 );
@@ -276,12 +298,14 @@ export class TelegraphInstance extends VFXInstance {
 		U.runes.value = strokeReveal( t, ST.runes );
 		U.cd.value = countdown( t, Object.assign( {}, SIGIL, fill ) );
 		U.pulse.value = ringPulse( t );
-		U.fade.value = sigilFade( t, this.hitAt );
+		// 接了陨石的：等陨石落地（land()）同一帧收，按节拍表的命中时刻再宽 LINK_GRACE 兜底（步号取整差一两步时不空一帧）；单独用的按节拍表收
+		U.fade.value = this.landed ? 0 : sigilFade( t, this.hitAt + ( this.linked ? LINK_GRACE : 0 ) );
+		U.collapse.value = sigilCollapse( t, this.hitAt );
 		U.glow.value = approachGlow( t, Object.assign( {}, METEOR_BEATS, { hit: this.hitAt } ) ) * this.glowK;
 		U.hexRot.value = this.spin0 + SIGIL.spin.hex * t;
 		U.runeRot.value = - this.spin0 + SIGIL.spin.runes * t;
 		// 淡没之后再留 HOLD 秒（不画）：命中那一步实例还在，倒计时读得到「推到外圈」（burn = 0 时淡没正好落在命中那一刻）
-		const live = t < this.hitAt + SIGIL.burn + HOLD;
+		const live = t < this.hitAt + SIGIL.burn + HOLD + ( this.linked ? LINK_GRACE : 0 );
 		this.plane.visible = live && U.fade.value > 0;
 		return live;
 
@@ -294,7 +318,7 @@ export class TelegraphInstance extends VFXInstance {
 		return {
 			center: this.center ? this.center.toArray() : null, t: +this.t.toFixed( 4 ), ring: +U.ring.value.toFixed( 4 ), inner: +U.inner.value.toFixed( 4 ),
 			hex: +U.hex.value.toFixed( 4 ), ticks: +U.ticks.value.toFixed( 4 ), runes: +U.runes.value.toFixed( 4 ), cd: +U.cd.value.toFixed( 4 ),
-			fade: +U.fade.value.toFixed( 4 ), glow: +U.glow.value.toFixed( 4 ), readable: U.ring.value >= SIGIL.ring.readable, hitAt: this.hitAt, flash: this.flash
+			fade: +U.fade.value.toFixed( 4 ), collapse: +U.collapse.value.toFixed( 4 ), glow: +U.glow.value.toFixed( 4 ), readable: U.ring.value >= SIGIL.ring.readable, hitAt: this.hitAt, flash: this.flash
 		};
 
 	}
@@ -303,6 +327,8 @@ export class TelegraphInstance extends VFXInstance {
 
 /** 法阵淡没后实例多留的时长（秒，不画）。 */
 const HOLD = 0.05;
+/** 接了陨石时，节拍表命中时刻之后还等陨石落地多久（秒，两步）。 */
+const LINK_GRACE = 2 / 60;
 
 /** 层清单（施放 = 0）。hdr 按材质系数估：外圈 0.42 × 呼吸、金色笔画 0.8 × 1.04、笔尖 0.9、倒计时前沿 0.5、光池 0.13（都压在高亮判据以下：读招信息不是高光）。 */
 export const SIGIL_LAYER_LIST = Object.freeze( [

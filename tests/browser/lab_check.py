@@ -37,10 +37,11 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
               P04 冲击波峰值 <= 0.06 且三档都写进输出 shader、减动 × 0.35、地裂 4–7 条、落点偏移 <= 0.35 m、层清单；
               P04 实测（d5_wave_probe.py 坐标码量法：不折叠、推开 1.5 px–0.06 屏高、波峰离环前沿 <= 0.15 m）；确定性与全段金标（5 个时刻）；
               两种后端对照；--d5-budget-out 时 overdraw 中景、近景各量一遍
-  15 d6      D6「预警法阵 → 陨石」：两种后端加载；三档红线（高亮 <= 8%、闪光、全屏警报；中景、近景各量）；正午、快节奏连放（?gap=0.3 / 0.5 s）
-              × 中景 / 近景的闪光与高亮；预警读得出（外圈揭示过半那一步对照施放前的干净帧数预警红像素）到命中 >= 1.4 s（N12 0.8–1.8 s）、
+  15 d6      D6「预警法阵 → 陨石」：两种后端加载；三档红线（高亮 <= 8%、闪光、全屏警报；中景、近景各量）；闪光矩阵（ART-D6-FIX：种子 3 / 4 / 7 ×
+              连放间隔 0.3 / 0.4 / 0.5 s × 近景 / 正午近景 / 中景 × 三档，另加 WebGL2 high，每组 8 s，记实际用到的种子）的闪光与高亮；预警读得出（外圈揭示过半那一步对照施放前的干净帧数预警红像素）到命中 >= 1.4 s（N12 0.8–1.8 s）、
               sight → hit 1.45 s、命中后 2.0–3.4 s（N3）、总长 3.6–6.5 s（N7）、贴地环停在预警圈上、compute 击飞只在 high + WebGPU、
-              冲击壳 / 尘团 / 余烬按档开关、发射器数、碎石块数、地裂 6–8 条、层清单；连放时 Director 限流（整招按 3 份申请，1 秒最多放行 1 发完整的；被限流的不点灯、不放余烬）；
+              冲击壳 / 尘团 / 余烬按档开关、发射器数、碎石块数、地裂 6–8 条、层清单、console 无 error / warning（共享计时的已知警告除外）；
+              连放时闪光闸 + Director 限流（放行的两发闪光段隔开 > 1 s，1 秒窗里最多 1 发放行；被限流的不点灯、不放余烬）；
               确定性与全段金标（5 个时刻）；两种后端对照；--d6-budget-out 时 overdraw 中景、近景各量一遍
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
@@ -1811,18 +1812,28 @@ D6_HIT_SHARE = (0.4, 0.6)  # N7：峰值放在总长约 50% 处（命中时刻 �
 D6_EMITTERS = {"webgpu": {"high": {"sigil": 0, "meteor": 2, "impact": 1}, "med": {"sigil": 0, "meteor": 2, "impact": 2}, "low": {"sigil": 0, "meteor": 1, "impact": 0}},
                "webgl": {"high": {"sigil": 0, "meteor": 2, "impact": 2}, "med": {"sigil": 0, "meteor": 2, "impact": 2}, "low": {"sigil": 0, "meteor": 1, "impact": 0}}}
 D6_ROCKS = {"high": 12, "med": 9, "low": 5}
-D6_MOBILE_NOTE = ("手机用 low 档（没有 bloom；不画冲击壳与贴地尘团、不出余烬和火星爆散；碎石 5 块（实例化网格）、地裂数据贴图 128；"
-                  "陨石只剩烟迹 1 个发射器、冲击没有发射器）。")
+D6_MOBILE_NOTE = ("手机用 low 档（没有 bloom；不画冲击壳与贴地尘团、不出余烬和火星爆散；陨石不画火舌（火团 + 烟迹读出轨迹）；碎石 5 块（实例化网格）、"
+                  "地裂数据贴图 128；陨石只剩烟迹 1 个发射器、冲击没有发射器）。")
 # 「预警读得出」的像素核对（读得出的那一步对照施放前的干净帧）：预警红变化像素 >= 这个数（中景 / 近景；量法见 JS_D6_READ）
 D6_READ_MIN_PX = {"mid": 100, "close": 100}  # 测量器分辨率（256 × 144）上变红的像素：>= 100 ≈ 一段 1 px 宽、长过 1/3 屏宽的弧（960 × 540 上 >= 1600 px）
-# 光敏：各种节奏 × 背景 × 机位都量（快节奏 ?gap=0.3 s：1 秒里 3 发多；?gap=0.5 s：两发一秒）。(标签, 附加参数)
-D6_FLASH_CASES = (("noon-mid", "&bg=noon"), ("noon-close", "&bg=noon&cam=close"), ("gap0.3-close", "&gap=0.3&cam=close"), ("gap0.3-mid", "&gap=0.3"),
-                  ("gap0.3-noon-close", "&gap=0.3&bg=noon&cam=close"), ("gap0.3-noon-mid", "&gap=0.3&bg=noon"), ("gap0.5-close", "&gap=0.5&cam=close"))
+# 光敏矩阵（ART-D6-FIX P1-2）：种子 × 连放间隔 × 场景，三档都扫（主后端），WebGL2 至少扫 high；每组实时跑 8 s（JS_WAIT_SIM，和测量器同一套量法），
+# 记实际用到的种子（__lab.director.seed，URL 里只写一次 seed）。门槛：闪光 <= 3 次 / 秒、全屏警报 0、高亮 <= 8%。
+# 原来固定 seed 3、只跑 4.2 s、只扫 high：high 档正午近景 seed 7 / gap 0.4 两次都读 4，没扫到。
+D6_FLASH_SIM_S = 8.0
+D6_FLASH_SEEDS = (3, 4, 7)
+D6_FLASH_GAPS = (0.3, 0.4, 0.5)
+D6_FLASH_SCENES = (("close", "&cam=close"), ("noon-close", "&bg=noon&cam=close"), ("mid", ""))
+# 共享代码的已知 console 警告（不是 D6 的）：WebGL2 后端步进时，管线输出那次 QuadMesh 渲染里 BloomNode.updateBefore 又嵌套渲染了一次，
+# three 的 WebGLTimestampQueryPool 在外层计时查询还没结束时又 beginQuery（code/threejs/post.js 的 bloom × three r18x WebGLBackend 计时；
+# D1 / D4 / D5 同样的步进各出 1 次，调用栈见 p2-notes §15.9）。D6 的结构检查断言 console 除它之外没有 error / warning。
+D6_SHARED_CONSOLE = ("beginQuery: a query is already active for target",)
 D6_GOLDEN_TIMES = (0.3, 1.0, 1.7, 2.2, 3.2)
 # 全段金标（WebGPU，?fx=D6&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：法阵画完、倒计时中 / 陨石在飞、倒计时过半 / 命中后 0.1 s（冲击壳、爆炸）/
 # 碎石碎屑落地 / 冒烟熔缝冷却。画面有意改动时重录并在这里写明原因。
-D6_GOLDEN: dict[str, tuple[str, float]] = {"0.3": ("fb0e5439", 0.0054), "1": ("70c6d9df", 0.0651), "1.7": ("d8dbe30d", 0.6538),
-                                           "2.2": ("faa4586f", 0.1438), "3.2": ("02012329", 0.0)}
+# ART-D6-FIX 重录（全部 5 帧有意改动）：法阵正午暗衬加宽 / 收尾改成向圆心收拢、陨石落点压低 + 贴地软边、震屏 0.9 → 0.6、冲击壳改贴地气浪、
+# 爆炸 lead 0.12 / 中心 −0.06 m / 软边按真实离地高度、转烟后与扬尘在亮场减薄、low 烟色与烟量。原金标 fb0e5439 / 70c6d9df / d8dbe30d / faa4586f / 02012329。
+D6_GOLDEN: dict[str, tuple[str, float]] = {"0.3": ("3d2a3511", 0.0054), "1": ("f0f449fa", 0.076), "1.7": ("3df34e47", 0.5154),
+                                           "2.2": ("9742110d", 0.1221), "3.2": ("01158878", 0.0)}
 D6_PARITY_TIMES = (1.0, 3.2)
 
 # 结构与节奏：从 0 逐步走完一轮（once），逐个实例记出场 / 读得出 / 命中 / 回收步号、发射器数、compute 开没开、各系统峰值、碎石块数、冲击壳画了几步、层清单
@@ -1955,6 +1966,11 @@ def _d6_run_ok(r: dict, tier: str, be: str) -> tuple[bool, dict]:
     return ok, facts
 
 
+def _d6_console_unexpected(console: list[dict]) -> list[dict]:
+    """console 里除共享代码已知警告（D6_SHARED_CONSOLE）之外的 error / warning / pageerror / http。"""
+    return [c for c in console if not any(k in c.get("text", "") for k in D6_SHARED_CONSOLE)]
+
+
 def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: str, results: list[dict], guarded, args, out: dict) -> None:
     """D6 的浏览器检查：加载、三档红线（高亮 <= 8%、闪光、全屏警报；中景、近景各量）、正午 / 快节奏连放的闪光与高亮、结构与节奏（预警到命中 >= 1.4 s 等）、
     预警读得出（像素）、连放的放行闪光、确定性与全段金标、两种后端对照；--d6-budget-out 时另导出预算 JSON（overdraw 中景、近景各量一遍取大的）。"""
@@ -1994,19 +2010,39 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                     store[tier] = g
         guarded(f"15-d6-tier-{tier}", tiers)
 
-    # 正午、快节奏连放（?gap=）× 机位：high 档，闪光 <= 3 次/秒、全屏警报 0、高亮 <= 8%；low 档正午近景另量一次（low 没有 bloom，物体级发光）
+    # 闪光矩阵（ART-D6-FIX P1-2）：三档 × 主后端 + WebGL2 high；种子 × 连放间隔 × 场景，每组 8 s。闪光 <= 3 次/秒、全屏警报 0、高亮 <= 8%、种子生效
     readings_extra: dict = {}
-    for tag, q in ((D6_FLASH_CASES + (("low-noon-close", "&bg=noon&cam=close"),)) if on("flash") else ()):
-        def extra(tag=tag, q=q):
-            tier = "low" if tag.startswith("low-") else "high"
-            lab.open(f"fx=D6&tier={tier}&meter=full&seed=3{q}{fq(primary)}")
-            r = page.evaluate(JS_WAIT_SIM, D6_CYCLE_SIM_S)
-            ok = (r["peakBrightPct"] <= D6_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= RED["flashes_per_s"]
-                  and r["alarms"] == 0 and r["meterSamples"] > 0 and not lab.console)
-            readings_extra[tag] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"]}
-            results.append(check(f"15-d6-flash-{tag}", ok, method, bright_limit_pct=D6_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
-        guarded(f"15-d6-flash-{tag}", extra)
+    combos = [(t, primary) for t in ("high", "med", "low")] + ([("high", "webgl")] if "webgl" in have and primary != "webgl" else [])
+    for tier, be in (combos if on("flash") else []):
+        for scene, q in D6_FLASH_SCENES:
+            for gap in D6_FLASH_GAPS:
+                for seed in D6_FLASH_SEEDS:
+                    tag = f"{tier}-{be}-{scene}-g{gap}-s{seed}"
+                    def extra(tag=tag, tier=tier, be=be, scene=scene, q=q, gap=gap, seed=seed):
+                        lab.open(f"fx=D6&tier={tier}&meter=full&seed={seed}&gap={gap}{q}{fq(be)}")
+                        seed_used = page.evaluate("() => __lab.director.seed")
+                        r = page.evaluate(JS_WAIT_SIM, D6_FLASH_SIM_S)
+                        ok = (r["peakBrightPct"] <= D6_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= RED["flashes_per_s"] and r["alarms"] == 0
+                              and r["meterSamples"] > 0 and seed_used == seed and r["simT"] >= D6_FLASH_SIM_S - 0.01 and not _d6_console_unexpected(lab.console))
+                        readings_extra[tag] = {"tier": tier, "backend": r["backend"], "scene": scene, "gap": gap, "seed": seed, "seedUsed": seed_used, "simT": r["simT"],
+                                               "peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"]}
+                        results.append(check(f"15-d6-flash-{tag}", ok, method, bright_limit_pct=D6_BRIGHT_LIMIT_PCT, seed_used=seed_used, console=list(lab.console), **r))
+                    guarded(f"15-d6-flash-{tag}", extra)
     out["d6_flash_cases"] = readings_extra
+    if readings_extra:
+        table: dict = {}
+        for v in readings_extra.values():
+            k = f"{v['tier']}-{v['backend']}-{v['scene']}"
+            row = table.setdefault(k, {"maxFlashesPerS": 0, "maxBrightPct": 0, "n": 0, "seeds": set(), "gaps": set()})
+            row["maxFlashesPerS"] = max(row["maxFlashesPerS"], v["peakFlashesPerS"])
+            row["maxBrightPct"] = max(row["maxBrightPct"], v["peakBrightPct"])
+            row["n"] += 1
+            row["seeds"].add(v["seedUsed"])
+            row["gaps"].add(v["gap"])
+        table = {k: dict(v, seeds=sorted(v["seeds"]), gaps=sorted(v["gaps"])) for k, v in table.items()}
+        out["d6_flash_table"] = table
+        results.append(check("15-d6-flash-matrix", all(v["maxFlashesPerS"] <= RED["flashes_per_s"] and v["maxBrightPct"] <= D6_BRIGHT_LIMIT_PCT for v in table.values())
+                             and len(readings_extra) == len(combos) * len(D6_FLASH_SCENES) * len(D6_FLASH_GAPS) * len(D6_FLASH_SEEDS), method, table=table))
 
     runs: dict = {}
     for tier in (("high", "med", "low") if on("run") else ()):
@@ -2015,6 +2051,7 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             r = page.evaluate(JS_D6_RUN, {"steps": 320, "readable": 0.5})
             runs[tier] = r
             ok, facts = _d6_run_ok(r, tier, primary)
+            ok = ok and not _d6_console_unexpected(lab.console)
             results.append(check(f"15-d6-run-{tier}", ok, method, console=list(lab.console), facts=facts,
                                  **{k: v for k, v in r.items() if k not in ("hits", "info")}, hit_events=r["hits"], info=r["info"]))
         guarded(f"15-d6-run-{tier}", structure)
@@ -2023,7 +2060,9 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             lab.open(f"fx=D6&tier=high&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off&forceWebGL=1")
             r = page.evaluate(JS_D6_RUN, {"steps": 320, "readable": 0.5})
             ok, facts = _d6_run_ok(r, "high", "webgl")
-            results.append(check("15-d6-run-high-webgl", ok, method, console=list(lab.console), facts=facts))
+            ok = ok and not _d6_console_unexpected(lab.console)
+            results.append(check("15-d6-run-high-webgl", ok, method, console=list(lab.console), facts=facts,
+                                 known_shared_console=[c for c in lab.console if c not in _d6_console_unexpected(lab.console)]))
         guarded("15-d6-run-high-webgl", structure_gl)
 
     # 预警读得出：外圈揭示到一半那一步（结构检查量到的 readable 步），对照施放前的干净帧数预警红像素；中景、近景、正午近景
@@ -2043,7 +2082,7 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     if on("readable"):
         guarded("15-d6-readable", readable)
 
-    # 快节奏连放的放行闪光（Director 限流）：1 秒滑窗里放行的 <= 3 发；被限流的那几发不点灯、不放余烬
+    # 快节奏连放的放行闪光（闪光闸 + Director 限流）：放行的相邻两发隔 > 1 s + 1.6 s 命中（两段闪光不同窗），1 秒滑窗里最多 1 发放行；被限流的那几发不点灯、不放余烬
     def rapid():
         lab.open(f"fx=D6&tier=high&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off&gap=0.3{fq(primary)}")
         r = page.evaluate(JS_D6_RAPID, {"steps": 420})
@@ -2051,10 +2090,11 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         granted = [x["t"] for x in imp if x["flash"] > 0]
         win = max((sum(1 for y in granted if x <= y <= x + 1.0 + 1e-9) for x in granted), default=0)
         refused = [x for x in imp if x["flash"] == 0]
-        ok = (len(imp) >= 8 and win <= 3 and len(refused) >= 1
+        spacing = min((b - a for a, b in zip(granted, granted[1:])), default=None)
+        ok = (len(imp) >= 8 and win <= 1 and len(granted) >= 2 and spacing is not None and spacing > 3.0 and len(refused) >= 1
               and all(not x["light"] and x["embersPeak"] == 0 and x["poolPeak"] == 0 and x["hotPeak"] == 0 for x in refused)
               and all(x["light"] and x["poolPeak"] > 0 for x in imp if x["flash"] > 0) and not lab.console)
-        results.append(check("15-d6-rapid-limiter", ok, method, impacts=imp, grantedPerSecondMax=win, refused=len(refused), console=list(lab.console)))
+        results.append(check("15-d6-rapid-limiter", ok, method, impacts=imp, grantedPerSecondMax=win, grantedSpacing=spacing, refused=len(refused), console=list(lab.console)))
     if on("rapid"):
         guarded("15-d6-rapid-limiter", rapid)
 
@@ -2114,8 +2154,11 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "flash_cases": readings_extra,
             "bright_by_cam": bright_table,
             "bright_limit_pct": D6_BRIGHT_LIMIT_PCT,
-            "flash_note": ("冲击每发申请一次闪光（Director.requestFlash，1 秒滑窗第 4 次起放行 0）：光池、爆炸白热与辉光、冲击壳自发光、熔缝白热、碎屑烧红、余烬、瞬时光源都乘放行系数；"
-                           "flash_times_ms 是冲击组从命中算的 [0]。flash_cases 是正午、快节奏连放（?gap=0.3 / 0.5 s）× 中景 / 近景的实测每秒闪光峰值与高亮"),
+            "flash_note": ("每发整招先过闪光闸（meteor-core MeteorFlashGate：这一发的法阵出场段、命中段和已放行的每一发都隔开 > 1.1 s），过了闸才在法阵出场时按 1 + 2 份"
+                           "向 Director.requestFlash 申请（全给才放行）；没过闸 / 被拒的整招暗画、哑火（震屏 × 0.25）。光池、爆炸白热与辉光、冲击壳自发光、熔缝白热、碎屑烧红、"
+                           "余烬、瞬时光源都乘放行系数。flash_times_ms 是冲击组从命中算的 [0]。flash_cases 是闪光矩阵（种子 3 / 4 / 7 × 连放 0.3 / 0.4 / 0.5 s × "
+                           "近景 / 正午近景 / 中景 × 三档 + WebGL2 high，每组 8 s）的实测每秒闪光峰值与高亮，seedUsed 是页面实际用到的种子"),
+            "flash_table": out.get("d6_flash_table"),
             "n_windows_s": {k: list(v) for k, v in D6_WINDOWS.items()},
             "readable": out.get("d6_readable"),
             "timing": {t: {"lead_s": round((v["impFirst"] - v["readable"]) / 60, 4), "sight_lead_s": round((v["impFirst"] - v["sight"]) / 60, 4),
@@ -2154,13 +2197,13 @@ def run_d6(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         low = doc["_meta"]["tiers"].get("low") or {}
         shape_ok = (all(all(dc is not None and mx is not None and dc <= mx for dc, mx in v["draw_calls"].values()) for v in shape.values())
                     and all(v["bright"] is not None and v["bright"] <= D6_BRIGHT_LIMIT_PCT for v in shape.values())
-                    and all(all(x is not None and x <= lim[t] for x in v["overdraw"].values()) for t, v in shape.items())
+                    and all(all(x is not None and x <= lim[t] - 1 for x in v["overdraw"].values()) for t, v in shape.items())
                     and len(peaks_close) == 3 and len(peaks_mid) == 3
                     and all(v["flashes"].get("D6-impact") == [0] and v["flashes"].get("D6-telegraph") == [0] and v["flashes"].get("D6-meteor") == [] for v in shape.values())
                     and all((v["flashes_per_s"] or 0) <= RED["flashes_per_s"] for v in shape.values())
                     and all(isinstance(v, dict) and (v.get("emitters") or 0) <= mob["emitters"] - 1 and (v.get("draw_calls") or 0) <= mob["draw_calls"]
                             for k, v in low.items() if k != "scene" and isinstance(v, dict) and "emitters" in v))
-        # overdraw 门槛是预算检查器的 PC 档上限（high 5 / med 4 / low 3，中景、近景取大的）；离上限还差几层（余量）另记，不够 1 层的在 p2-notes §15 写明
+        # overdraw 门槛：预算检查器的 PC 档上限（high 5 / med 4 / low 3，中景、近景取大的）再留 1 层余量（ART-D6-FIX P1-3）；余量另记在 overdraw_margin
         margin = {t: {k: (lim[t] - x if x is not None else None) for k, x in v["overdraw"].items()} for t, v in shape.items()}
         doc["_meta"]["d6"]["overdraw_margin"] = margin
         results.append(check("15-d6-budget-shape", shape_ok, method, limits=lim, mobile=mob, overdraw_margin=margin, **shape))
