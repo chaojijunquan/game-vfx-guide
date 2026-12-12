@@ -16,10 +16,10 @@
 // GPU 资源：每个实例自己的几何、材质、地裂数据贴图（dispose 时一起释放），不释放共享资源（atlas 贴图）；场景受光写进自己发射器的起始颜色。
 import {
 	Mesh, PlaneGeometry, CylinderGeometry, IcosahedronGeometry, MeshBasicNodeMaterial, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter,
-	ClampToEdgeWrapping, DoubleSide, FrontSide, Vector3, Matrix4, Quaternion, Euler, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor,
+	ClampToEdgeWrapping, DoubleSide, FrontSide, BackSide, Vector3, Matrix4, Quaternion, Euler, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor,
 	LinearSRGBColorSpace
 } from 'three/webgpu';
-import { uniform, uv, vec2, vec3, vec4, float, texture, smoothstep, mix, max, min, abs, exp, atan, sin, step, color, dot, normalWorld, normalView, positionViewDirection, faceDirection } from 'three/tsl';
+import { uniform, uv, vec2, vec3, vec4, float, texture, smoothstep, mix, max, min, abs, exp, atan, sin, step, color, dot, normalWorld, normalView, positionViewDirection } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
 import { RENDER_ORDER } from '../shade-core.js';
 import { atlasTexture } from '../atlas.js';
@@ -45,6 +45,8 @@ const ZERO_DT = Object.freeze( { h: 0, core: 0, sparks: 0, ambient: 0 } );
 const AXIS_Z = new Vector3( 0, 0, 1 ), AXIS_Y = new Vector3( 0, 1, 0 );
 /** 地面面片的半边长（米）：比环的最大半径多一圈噪声起伏的余量。 */
 const GROUND_HALF = 3.0;
+/** 尘冠筒的几何高度（单位高的几分之几）：顶边土浪最高 0.77，筒做到 0.8 就够。 */
+const CROWN_TOP = 0.8;
 /** 场景光向（实验室舞台的太阳 (−4, 9, 6)）在地面上的投影方向；缝壁、凹坑壁、碎石的受光都按它（自定：没有读场景灯的方向）。 */
 const SUN = new Vector3( - 4, 9, 6 ).normalize();
 const SUN_XZ = [ - 4 / Math.hypot( 4, 6 ), 6 / Math.hypot( 4, 6 ) ];
@@ -61,7 +63,7 @@ export const SLAM_LOOK = Object.freeze( {
 	rock: Object.freeze( [ 0x4a3020, 0x8f6a45, 0xcaa47a ] ), // 碎石暗 / 中 / 亮
 	ringGain: 1.25, // 环前沿近白的亮度（暗场；正午乘 0.8）
 	heat: 1.1, // 刚裂开的缝里的余热亮度
-	dust: Object.freeze( { ring: 7, plume: 5, grit: 30 } )
+	dust: Object.freeze( { ring: 7, plume: 5, grit: 30 } ) // 外推仍 7 团（ART-D5-FIX2 试过 8–11 团：med 近景 overdraw 顶到 4，超出留余量的上限 3；只把团放大 0.5–0.8 → 0.62–0.92 m）
 } );
 
 /** 层清单（落地帧 = 0；阴影从 −lead 起）。hdr 是按材质系数估的值。 */
@@ -198,14 +200,14 @@ function groundMaterial( U, crackTex, noise, size ) {
 /** 竖直尘冠（开口圆筒，预乘）：顶边不规则的尖；外面受光（亮 / 本色两档 + 底部暗一档），里面背光。U：a、erode、t、lit、phase。 */
 function crownMaterial( U, noise ) {
 
-	const m = premult( new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: DoubleSide } ) );
-	const u = uv().x, v = uv().y;
+	// 只画后半圈的内壁（BackSide）。ART-D5-FIX2：前壁（朝相机的外侧面）近景正对着看是一张半透明平片、挡住木桩脚；
+	// 前半圈的体积交给外推那圈尘团（11 团连成的尘墙，是软边粒子），这里不再画前壁 —— 也省下前后两层筒壁叠出来的一层 overdraw
+	const m = premult( new MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: BackSide } ) );
+	const u = uv().x, v = uv().y.mul( CROWN_TOP );
 	const ang = u.mul( Math.PI * 2 );
 	// 顶边：几道起伏的土浪（解析的正弦叠加，不取细噪声 —— 细噪声会把尘幕切成一排竖条、读成栅栏）
-	// 里面（看得见的是后半圈）矮一截：远处那道尘幕本来就该显得低，也少一层和前半圈叠在一起的片元
-	const outer = step( 0, faceDirection );
-	const top = sin( ang.mul( 5 ).add( U.phase ) ).mul( 0.22 ).add( sin( ang.mul( 11 ).sub( U.phase.mul( 1.7 ) ) ).mul( 0.12 ) ).add( 0.62 ).clamp( 0.2, 1 )
-		.mul( mix( float( 0.62 ), float( 1 ), outer ) );
+	// 后半圈是远处那道尘幕，本来就该显得低一点
+	const top = sin( ang.mul( 5 ).add( U.phase ) ).mul( 0.22 ).add( sin( ang.mul( 11 ).sub( U.phase.mul( 1.7 ) ) ).mul( 0.12 ) ).add( 0.62 ).clamp( 0.2, 1 ).mul( 0.8 );
 	const shape = float( 1 ).sub( smoothstep( top.sub( 0.08 ), top, v ) );
 	// 塌下去时从上往下、按低频团块噪声一大块一大块地缺
 	const n1 = texture( noise, vec2( u.mul( 7 ), v.mul( 0.35 ).add( 0.21 ) ) ).level( 0 );
@@ -215,11 +217,8 @@ function crownMaterial( U, noise ) {
 	const facing = abs( dot( normalView, positionViewDirection ) );
 	const a = shape.mul( keep ).mul( U.a ).mul( float( 1 ).sub( v.div( top ).mul( 0.45 ) ) ).mul( smoothstep( 0.08, 0.5, facing ) );
 	const hi = step( top.mul( 0.55 ), v );
-	const lo = float( 1 ).sub( step( 0.18, v ) );
 	const amb = mix( float( 0.62 ), float( 1 ), U.lit );
-	const outRgb = mix( mix( color( SLAM_LOOK.dustMid ), color( SLAM_LOOK.dustHi ), hi.mul( 0.9 ) ), color( SLAM_LOOK.dustLo ), lo.mul( 0.7 ) ).mul( amb );
-	const inRgb = mix( color( SLAM_LOOK.dustLo ), color( SLAM_LOOK.dustMid ), v.mul( 0.5 ) ).mul( amb.mul( 0.75 ) );
-	const rgb = mix( inRgb, outRgb, outer );
+	const rgb = mix( mix( color( SLAM_LOOK.dustLo ), color( SLAM_LOOK.dustMid ), v.mul( 0.5 ) ), color( SLAM_LOOK.dustHi ), hi.mul( 0.35 ) ).mul( amb.mul( 0.8 ) );
 	m.colorNode = rgb.mul( a );
 	m.opacityNode = a.mul( 0.92 );
 	m.maskNode = a.greaterThan( 0.01 );
@@ -325,8 +324,9 @@ export class SlamInstance extends VFXInstance {
 		this.ground = this.addMesh( new Mesh( gg, groundMaterial( this.U, this.crackTex, this.noise, this.texSize ) ), 0.5 );
 		this.ground.renderOrder = RENDER_ORDER.ground;
 		this.CU = { a: uniform( 0 ), erode: uniform( 0 ), t: uniform( 0 ), lit: uniform( 0 ), phase: uniform( 0 ) };
-		const cg = new CylinderGeometry( 1.12, 1, 1, 72, 1, true );
-		cg.translate( 0, 0.5, 0 );
+		// 筒只做到 0.8 高（顶边的土浪最高到 0.77；原来 1 高的筒上面两成全是透明片元，白占 overdraw；ART-D5-FIX2），uv.y 在着色里乘回 0.8
+		const cg = new CylinderGeometry( 1 + 0.12 * CROWN_TOP, 1, CROWN_TOP, 72, 1, true );
+		cg.translate( 0, CROWN_TOP * 0.5, 0 );
 		this.crown = this.addMesh( new Mesh( cg, crownMaterial( this.CU, this.noise ) ), 0.35 );
 		this.crown.renderOrder = RENDER_ORDER.body;
 		this.RU = { amb: uniform( 1 ) };
@@ -361,11 +361,11 @@ export class SlamInstance extends VFXInstance {
 		const L = SLAM_LOOK.dust;
 		// 不设 alphaTest：quarks 的丢片元判据按整张贴图（不分格）取 alpha，和 shade 按格取的不是同一块，会把一团切成四块
 		const mat = () => premultMaterial( atlasTexture( 'toon_dust' ), { emissive: 0.15 } );
-		// 环前沿外推的一圈：从半径 0.9 m 的一圈出生、几乎平着往外冲（锥角 80°），速度有快有慢（2.4–7.2 m/s），阻尼大：快出、急停；
+		// 环前沿外推的一圈：从半径 0.9 m 的一圈出生、几乎平着往外冲（锥角 80°），速度有快有慢（2.8–6.6 m/s，ART-D5-FIX2 收窄一点、团排得齐一些），阻尼大：快出、急停；
 		// 停下来以后靠浮力往上翻、边转边涨大（翻卷），侵蚀把它咬散（ART-D5-FIX：原来冲出去就停住）
 		this.dustRing = this.addSystem( burstSystem( {
 			material: mat(),
-			life: [ 0.8, 1.35 ], speed: [ 2.4, 7.2 ], startSize: [ 0.5, 0.8 ], shape: new ConeEmitter( { radius: 0.9, thickness: 0.3, angle: 1.4, mode: EmitterMode.Burst } ),
+			life: [ 0.8, 1.35 ], speed: [ 2.8, 6.6 ], startSize: [ 0.62, 0.92 ], shape: new ConeEmitter( { radius: 0.9, thickness: 0.3, angle: 1.4, mode: EmitterMode.Burst } ),
 			rotation: [ - 0.45, 0.45 ], spin: [ - 0.7, 0.7 ],
 			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.05, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ),
 			size: curveKeys( [ [ 0, 0.3 ], [ 0.25, 1.0 ], [ 0.7, 1.3 ], [ 1, 1.45 ] ] ),
@@ -401,6 +401,7 @@ export class SlamInstance extends VFXInstance {
 		this.wavePeak = 0;
 		this.waveTime = - 1;
 		this.waveBorn = d.steps;
+		this.waveNorm = SLAM.wave.norm * S; // 波的距离单位跟实例尺度走：环前沿乘了 S，波峰也要乘（ART-D5-FIX2：scale ≠ 1 时波离开环）
 		this.tierAtStart = d.tier;
 		const T = slamTier( d.tier );
 		// 地裂：本实例的随机流取布局、光栅化进自己的数据贴图

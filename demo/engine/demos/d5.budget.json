@@ -16,18 +16,18 @@
       "has_low_tier_fallback": true,
       "layer_count": 6,
       "layer_lint": [],
-      "bright_coverage_pct": 0.201,
+      "bright_coverage_pct": 0.377,
       "fullscreen_flash": false,
       "overdraw_layers": 4,
-      "overdraw_hot_area": 0.0054
+      "overdraw_hot_area": 0.0069
     }
   ],
   "scene": {
     "peak_concurrent_effects": 1,
     "global_particles": 42,
-    "frame_draw_calls": 26,
-    "gpu_frame_ms": 0.27,
-    "bright_coverage_pct": 0.201
+    "frame_draw_calls": 25,
+    "gpu_frame_ms": 0.119,
+    "bright_coverage_pct": 0.377
   },
   "accessibility": {
     "reduced_flash": true,
@@ -39,13 +39,13 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 259,
+    "meter_samples": 258,
     "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
-      "frame_peak": 26,
+      "frame_peak": 25,
       "vfx_peak": 6,
-      "non_vfx_peak": 20,
+      "non_vfx_peak": 19,
       "no_effect_peak": 18
     },
     "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
@@ -62,7 +62,7 @@
           ]
         },
         {
-          "key": "ea0bc88a-f029-49e6-82c8-4bd55068c895",
+          "key": "639e4ab7-29c8-497d-9db6-3174480a8809",
           "kb": 256,
           "defs": [
             "slam"
@@ -103,41 +103,41 @@
             "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 3,
+            "layers_multi": 4,
             "covered_p95": 3,
-            "p95_multi": 3,
+            "p95_multi": 4,
             "max": 7,
-            "fragments_per_covered": 1.582,
-            "covered_pct": 7.085,
+            "fragments_per_covered": 1.528,
+            "covered_pct": 7.2,
             "step": 45,
             "t_s": 0.75,
             "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 4,
+            "surviving_max": 5,
             "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0054
+            "hot_area_pct": 0.0069
           },
           "scene": {
             "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 3,
+            "layers_multi": 4,
             "covered_p95": 3,
-            "p95_multi": 3,
+            "p95_multi": 4,
             "max": 7,
-            "fragments_per_covered": 1.582,
-            "covered_pct": 7.085,
+            "fragments_per_covered": 1.528,
+            "covered_pct": 7.2,
             "step": 45,
             "t_s": 0.75,
             "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 4,
+            "surviving_max": 5,
             "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0054
+            "hot_area_pct": 0.0069
           }
         },
         "med": {
@@ -146,40 +146,40 @@
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 3,
+            "covered_p95": 2,
             "p95_multi": 3,
-            "max": 7,
-            "fragments_per_covered": 1.611,
-            "covered_pct": 1.379,
-            "step": 34,
-            "t_s": 0.5667,
-            "surviving_layers": 3,
-            "surviving_p95": 3,
-            "surviving_max": 4,
-            "peak_max": 7,
+            "max": 6,
+            "fragments_per_covered": 1.338,
+            "covered_pct": 3.443,
+            "step": 40,
+            "t_s": 0.6667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0069
+            "hot_area_pct": 0.0039
           },
           "scene": {
             "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 3,
+            "covered_p95": 2,
             "p95_multi": 3,
-            "max": 7,
-            "fragments_per_covered": 1.611,
-            "covered_pct": 1.379,
-            "step": 34,
-            "t_s": 0.5667,
-            "surviving_layers": 3,
-            "surviving_p95": 3,
-            "surviving_max": 4,
-            "peak_max": 7,
+            "max": 6,
+            "fragments_per_covered": 1.338,
+            "covered_pct": 3.443,
+            "step": 40,
+            "t_s": 0.6667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0069
+            "hot_area_pct": 0.0039
           }
         },
         "low": {
@@ -234,32 +234,32 @@
           "t": 0.75,
           "layers": 4,
           "p95": 3,
-          "p95Multi": 3,
+          "p95Multi": 4,
           "max": 7,
-          "fragmentsPerCovered": 1.582,
-          "coveredPct": 7.085,
-          "hotPixels": 167,
+          "fragmentsPerCovered": 1.528,
+          "coveredPct": 7.2,
+          "hotPixels": 274,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
               "name": "batch1[slam.dustRing]",
               "kind": "batch",
-              "fragments": 3624,
-              "coveredPct": 2.638,
+              "fragments": 4950,
+              "coveredPct": 3.451,
               "max": 2,
-              "hotMean": 1.204,
+              "hotMean": 1.394,
               "layersWithout": 3,
               "p95Without": 2
             },
             {
               "name": "slam.crown",
               "kind": "mesh",
-              "fragments": 3443,
-              "coveredPct": 2.647,
-              "max": 2,
-              "hotMean": 0.88,
+              "fragments": 1847,
+              "coveredPct": 1.425,
+              "max": 1,
+              "hotMean": 0.865,
               "layersWithout": 3,
-              "p95Without": 2
+              "p95Without": 3
             },
             {
               "name": "slam.ground",
@@ -267,7 +267,7 @@
               "fragments": 5925,
               "coveredPct": 4.572,
               "max": 1,
-              "hotMean": 0.832,
+              "hotMean": 0.828,
               "layersWithout": 3,
               "p95Without": 3
             },
@@ -277,8 +277,8 @@
               "fragments": 859,
               "coveredPct": 0.623,
               "max": 2,
-              "hotMean": 0.653,
-              "layersWithout": 3,
+              "hotMean": 0.577,
+              "layersWithout": 4,
               "p95Without": 3
             },
             {
@@ -287,8 +287,8 @@
               "fragments": 448,
               "coveredPct": 0.327,
               "max": 2,
-              "hotMean": 0.407,
-              "layersWithout": 3,
+              "hotMean": 0.354,
+              "layersWithout": 4,
               "p95Without": 3
             },
             {
@@ -297,7 +297,7 @@
               "fragments": 231,
               "coveredPct": 0.173,
               "max": 3,
-              "hotMean": 0.156,
+              "hotMean": 0.124,
               "layersWithout": 4,
               "p95Without": 3
             }
@@ -316,18 +316,18 @@
           "draw_calls_max": 6,
           "texture_kb": 942,
           "duration_ms": 3617,
-          "bright_coverage_pct": 0.201,
+          "bright_coverage_pct": 0.377,
           "overdraw_layers": 4,
-          "overdraw_hot_area": 0.0054,
+          "overdraw_hot_area": 0.0069,
           "overdraw_cam": "mid"
         },
         "scene": {
           "global_particles": 42,
-          "frame_draw_calls": 26,
-          "bright_coverage_pct": 0.201,
+          "frame_draw_calls": 25,
+          "bright_coverage_pct": 0.377,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 4,
-          "overdraw_hot_area": 0.0054,
+          "overdraw_hot_area": 0.0069,
           "overdraw_cam": "mid"
         },
         "peak_flashes_per_s": 0
@@ -340,18 +340,18 @@
           "draw_calls_max": 6,
           "texture_kb": 942,
           "duration_ms": 3617,
-          "bright_coverage_pct": 0.201,
+          "bright_coverage_pct": 0.374,
           "overdraw_layers": 3,
-          "overdraw_hot_area": 0.0069,
+          "overdraw_hot_area": 0.0039,
           "overdraw_cam": "mid"
         },
         "scene": {
           "global_particles": 25,
-          "frame_draw_calls": 26,
-          "bright_coverage_pct": 0.201,
+          "frame_draw_calls": 25,
+          "bright_coverage_pct": 0.374,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 3,
-          "overdraw_hot_area": 0.0069,
+          "overdraw_hot_area": 0.0039,
           "overdraw_cam": "mid"
         },
         "peak_flashes_per_s": 0
@@ -395,13 +395,13 @@
     "d5": {
       "readings": {
         "high": {
-          "peakBrightPct": 0.201,
+          "peakBrightPct": 0.377,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "peakParticles": 42
         },
         "med": {
-          "peakBrightPct": 0.201,
+          "peakBrightPct": 0.374,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "peakParticles": 25
@@ -537,8 +537,8 @@
       "timing_note": "实例在落地前 0.24 s 出场（落点阴影收拢），落地后 3.36 s 回收：N1 冲击段 = 环 0.42 s；N3 = 落地到回收；N13 = 地裂 0.22 揭示 + 0.34 停留 + 2.8 淡出。duration_ms 是 Director 实测寿命（从出场算，含落地前 0.24 s）",
       "scene_overdraw_layers": {
         "low": 2,
-        "high": 4,
-        "med": 3
+        "med": 3,
+        "high": 4
       },
       "overdraw_by_cam": {
         "high": {
@@ -578,12 +578,12 @@
             "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 3,
+            "layers_multi": 4,
             "covered_p95": 3,
-            "p95_multi": 3,
+            "p95_multi": 4,
             "max": 7,
-            "fragments_per_covered": 1.575,
-            "covered_pct": 14.171,
+            "fragments_per_covered": 1.44,
+            "covered_pct": 13.617,
             "step": 40,
             "t_s": 0.6667,
             "surviving_layers": 3,
@@ -592,18 +592,18 @@
             "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.01
+            "hot_area_pct": 0.0201
           },
           "scene": {
             "layers": 4,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 3,
+            "layers_multi": 4,
             "covered_p95": 3,
-            "p95_multi": 3,
+            "p95_multi": 4,
             "max": 7,
-            "fragments_per_covered": 1.575,
-            "covered_pct": 14.171,
+            "fragments_per_covered": 1.44,
+            "covered_pct": 13.617,
             "step": 40,
             "t_s": 0.6667,
             "surviving_layers": 3,
@@ -612,7 +612,7 @@
             "peak_max": 7,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.01
+            "hot_area_pct": 0.0201
           }
         },
         "med": {
@@ -621,40 +621,40 @@
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 3,
+            "covered_p95": 2,
             "p95_multi": 3,
             "max": 6,
-            "fragments_per_covered": 1.599,
-            "covered_pct": 4.694,
-            "step": 34,
-            "t_s": 0.5667,
+            "fragments_per_covered": 1.3,
+            "covered_pct": 12.434,
+            "step": 40,
+            "t_s": 0.6667,
             "surviving_layers": 3,
-            "surviving_p95": 3,
+            "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0147
+            "hot_area_pct": 0.0116
           },
           "scene": {
             "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 3,
+            "covered_p95": 2,
             "p95_multi": 3,
             "max": 6,
-            "fragments_per_covered": 1.599,
-            "covered_pct": 4.694,
-            "step": 34,
-            "t_s": 0.5667,
+            "fragments_per_covered": 1.3,
+            "covered_pct": 12.434,
+            "step": 40,
+            "t_s": 0.6667,
             "surviving_layers": 3,
-            "surviving_p95": 3,
+            "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 6,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0.0147
+            "hot_area_pct": 0.0116
           }
         },
         "low": {
@@ -707,11 +707,11 @@
             "t": 0.6667,
             "layers": 4,
             "p95": 3,
-            "p95Multi": 3,
+            "p95Multi": 4,
             "max": 7,
-            "fragmentsPerCovered": 1.575,
-            "coveredPct": 14.171,
-            "hotPixels": 257,
+            "fragmentsPerCovered": 1.44,
+            "coveredPct": 13.617,
+            "hotPixels": 341,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
@@ -720,8 +720,38 @@
                 "fragments": 1298,
                 "coveredPct": 0.901,
                 "max": 3,
-                "hotMean": 1.152,
+                "hotMean": 0.953,
+                "layersWithout": 4,
+                "p95Without": 3
+              },
+              {
+                "name": "batch1[slam.dustRing]",
+                "kind": "batch",
+                "fragments": 6473,
+                "coveredPct": 4.673,
+                "max": 2,
+                "hotMean": 0.941,
+                "layersWithout": 4,
+                "p95Without": 2
+              },
+              {
+                "name": "slam.ground",
+                "kind": "mesh",
+                "fragments": 11204,
+                "coveredPct": 8.645,
+                "max": 1,
+                "hotMean": 0.789,
                 "layersWithout": 3,
+                "p95Without": 3
+              },
+              {
+                "name": "slam.crown",
+                "kind": "mesh",
+                "fragments": 4595,
+                "coveredPct": 3.546,
+                "max": 1,
+                "hotMean": 0.721,
+                "layersWithout": 4,
                 "p95Without": 3
               },
               {
@@ -730,39 +760,9 @@
                 "fragments": 612,
                 "coveredPct": 0.427,
                 "max": 3,
-                "hotMean": 0.856,
-                "layersWithout": 3,
-                "p95Without": 3
-              },
-              {
-                "name": "slam.ground",
-                "kind": "mesh",
-                "fragments": 11204,
-                "coveredPct": 8.645,
-                "max": 1,
-                "hotMean": 0.751,
-                "layersWithout": 3,
-                "p95Without": 2
-              },
-              {
-                "name": "slam.crown",
-                "kind": "mesh",
-                "fragments": 9799,
-                "coveredPct": 7.47,
-                "max": 2,
-                "hotMean": 0.677,
-                "layersWithout": 3,
-                "p95Without": 2
-              },
-              {
-                "name": "batch1[slam.dustRing]",
-                "kind": "batch",
-                "fragments": 4779,
-                "coveredPct": 3.559,
-                "max": 2,
-                "hotMean": 0.564,
+                "hotMean": 0.666,
                 "layersWithout": 4,
-                "p95Without": 2
+                "p95Without": 3
               },
               {
                 "name": "slam.rocks",
@@ -770,7 +770,7 @@
                 "fragments": 1234,
                 "coveredPct": 0.853,
                 "max": 2,
-                "hotMean": 0.28,
+                "hotMean": 0.246,
                 "layersWithout": 4,
                 "p95Without": 3
               }
@@ -779,66 +779,76 @@
         },
         "med": {
           "D5-slam": {
-            "step": 34,
-            "t": 0.5667,
+            "step": 40,
+            "t": 0.6667,
             "layers": 3,
-            "p95": 3,
+            "p95": 2,
             "p95Multi": 3,
             "max": 6,
-            "fragmentsPerCovered": 1.599,
-            "coveredPct": 4.694,
-            "hotPixels": 763,
+            "fragmentsPerCovered": 1.3,
+            "coveredPct": 12.434,
+            "hotPixels": 710,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
-                "name": "slam.crown",
+                "name": "slam.ground",
                 "kind": "mesh",
-                "fragments": 3462,
-                "coveredPct": 2.575,
-                "max": 2,
-                "hotMean": 1.117,
-                "layersWithout": 2,
+                "fragments": 11204,
+                "coveredPct": 8.645,
+                "max": 1,
+                "hotMean": 0.859,
+                "layersWithout": 3,
                 "p95Without": 2
               },
               {
-                "name": "slam.ground",
+                "name": "slam.crown",
                 "kind": "mesh",
-                "fragments": 4318,
-                "coveredPct": 3.332,
+                "fragments": 4595,
+                "coveredPct": 3.546,
                 "max": 1,
-                "hotMean": 0.996,
-                "layersWithout": 2,
+                "hotMean": 0.711,
+                "layersWithout": 3,
                 "p95Without": 2
               },
               {
                 "name": "batch1[slam.dustRing]",
                 "kind": "batch",
-                "fragments": 1512,
-                "coveredPct": 1.167,
+                "fragments": 2785,
+                "coveredPct": 2.149,
                 "max": 1,
-                "hotMean": 0.582,
+                "hotMean": 0.576,
                 "layersWithout": 3,
-                "p95Without": 3
+                "p95Without": 2
+              },
+              {
+                "name": "batch2[slam.dustPlume]",
+                "kind": "batch",
+                "fragments": 1174,
+                "coveredPct": 0.888,
+                "max": 2,
+                "hotMean": 0.442,
+                "layersWithout": 3,
+                "p95Without": 2
               },
               {
                 "name": "batch0[slam.grit]",
                 "kind": "batch",
-                "fragments": 266,
-                "coveredPct": 0.174,
+                "fragments": 378,
+                "coveredPct": 0.265,
                 "max": 3,
-                "hotMean": 0.211,
+                "hotMean": 0.292,
                 "layersWithout": 3,
-                "p95Without": 3
+                "p95Without": 2
               },
               {
                 "name": "slam.rocks",
                 "kind": "mesh",
-                "fragments": 171,
-                "coveredPct": 0.132,
-                "max": 1,
-                "hotMean": 0.187,
+                "fragments": 816,
+                "coveredPct": 0.603,
+                "max": 2,
+                "hotMean": 0.256,
                 "layersWithout": 3,
-                "p95Without": 3
+                "p95Without": 2
               }
             ]
           }

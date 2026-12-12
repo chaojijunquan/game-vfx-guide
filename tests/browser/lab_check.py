@@ -1403,16 +1403,19 @@ D5_MOBILE_NOTE = ("手机用 low 档（没有 bloom；P04 屏幕冲击波照开�
 # 画面有意改动时重录并在这里写明原因。
 # ART-D5-FIX 重录（0.5 不变）：P04 波心跟着环前沿、逐像素防折叠 + 精确地面单应；环 width1 0.09 → 0.26 m 且边收细边淡；
 # 尘团加侵蚀 / 四档明暗 / 往上翻滚；尘冠按视角衰减；落尘斑阈值放软。改前：0.62 734936f8 / 0.0570、0.75 31ca123f / 0.1058、1.2 d901c9d0、2.6 70201f26
+# ART-D5-FIX2 重录（0.5、2.6 不变）：尘冠只画后半圈内壁（前壁不再挡木桩脚）、筒高 0.8；外推尘团放大 0.62–0.92 m、速度 2.8–6.6 m/s。
+# 改前：0.62 fae3e2d8 / 0.1275、0.75 492ca727 / 0.2116、1.2 dae05435
 D5_GOLDEN_TIMES = (0.5, 0.62, 0.75, 1.2, 2.6)
 D5_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.5": ("1c94e603", 0.0), "0.62": ("fae3e2d8", 0.1275), "0.75": ("492ca727", 0.2116), "1.2": ("dae05435", 0.0), "2.6": ("017454e8", 0.0),
+    "0.5": ("1c94e603", 0.0), "0.62": ("4e999533", 0.3309), "0.75": ("8698d5b8", 0.3445), "1.2": ("88ea0a30", 0.0), "2.6": ("017454e8", 0.0),
 }
 D5_PARITY_TIMES = (0.62, 1.2)
 # P04 实测（ART-D5-FIX P1，量法见 tests/browser/d5_wave_probe.py 与 p2-notes §14）：坐标码面片读出输出 shader 实际推开的像素。
-# 门槛：不折叠（映射 p → s(p) 的雅可比行列式处处 > 0：det <= 0 的像素 0 个、最小值 > 0.15）；量法自检（标定帧反解）99.9 分位 <= 1.5 px；
-# 推开量 >= 1.5 px（确实有波）且 <= 0.06 屏高；波峰离环前沿 <= 0.15 m（各时刻 16 个方向的中位数取最大）。
+# 门槛：不折叠（映射 p → s(p) 的雅可比行列式处处 > 0：det <= 0 的像素 0 个、最小值 > 0.15）；量法自检（标定帧反解）99.9 分位 <= 2.0 px；
+# 推开量中景 >= 5 px、近景 >= 10 px（确实有波、读得出）且 <= 0.06 屏高；波峰离环前沿 <= 0.15 m（各时刻 16 个方向的中位数取最大）。
 # high 档中景 / 近景量全部时刻；med / low 只量三个时刻（输出 shader 三档相同，量它们是为了预算 JSON 的逐档读数是实测）
-D5_PROBE = {"det_min": 0.15, "self_px": 1.5, "min_px": 1.5, "max_h": 0.06, "front_m": 0.15}
+# ART-D5-FIX2：推开量下限按机位分开（中景 >= 5 px、近景 >= 10 px，原来两档都只要 1.5 px，太松）；自检门槛 2.0 px。
+D5_PROBE = {"det_min": 0.15, "self_px": 2.0, "min_px": {"mid": 5.0, "close": 10.0}, "max_h": 0.06, "front_m": 0.15}
 D5_PROBE_SHORT = (0.5733, 0.6233, 0.74)
 
 # 结构与节奏：从 0 逐步走完一轮（once），记出场 / 落地 / 回收步号、hit 事件、各系统峰值、碎石块数、尘冠画了几步、冲击波读数、层清单
@@ -1553,8 +1556,8 @@ def run_d5(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         out["d5_wave_probe"] = brief
         ok = all(v["fold_px"] == 0 and v["det_min"] is not None and v["det_min"] > D5_PROBE["det_min"]
                  and v["self_check_p999_px"] is not None and v["self_check_p999_px"] <= D5_PROBE["self_px"]
-                 and v["peak_px"] >= D5_PROBE["min_px"] and v["peak_screen_h"] <= D5_PROBE["max_h"]
-                 and v["front_abs_max_m"] is not None and v["front_abs_max_m"] <= D5_PROBE["front_m"] for v in got.values()) and not lab.console
+                 and v["peak_px"] >= D5_PROBE["min_px"][k.split("-")[1]] and v["peak_screen_h"] <= D5_PROBE["max_h"]
+                 and v["front_abs_max_m"] is not None and v["front_abs_max_m"] <= D5_PROBE["front_m"] for k, v in got.items()) and not lab.console
         results.append(check("14-d5-wave-probe", ok, method, got=brief, limits=D5_PROBE, console=list(lab.console)))
     guarded("14-d5-wave-probe", wave_probe)
 
