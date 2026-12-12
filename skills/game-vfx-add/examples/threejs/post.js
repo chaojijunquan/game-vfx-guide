@@ -23,8 +23,8 @@
 // 其余开关接口已留好，打开会直接抛错并写明「P2c 实现」，不会静默忽略。
 //
 // 只用裸模块名 import（three/webgpu、three/tsl、three/addons/…），由 importmap 或打包器解析。
-import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending, Vector2, Vector4 } from 'three/webgpu';
-import { pass, mrt, output, float, vec2, vec4, max, min, select, luminance, step, smoothstep, screenUV, screenSize, uniform, cos, dot } from 'three/tsl';
+import { RenderPipeline, BlendMode, MaterialBlending, AdditiveBlending, Vector2, Vector3, Vector4 } from 'three/webgpu';
+import { pass, mrt, output, float, vec2, vec3, vec4, max, min, select, luminance, step, smoothstep, screenUV, screenSize, uniform, cos, dot } from 'three/tsl';
 import { bloom as bloomNodeFn } from 'three/addons/tsl/display/BloomNode.js';
 import { distortionMrtOf, DISTORTION_MAX, distortionGain } from './distortion.js';
 import { DIM_MAX, CHROMA_MAX, isDimReader, markCanvasRender } from './director-core.js';
@@ -50,6 +50,11 @@ export const VIGNETTE_OUTER = 1.45;
 export const SCREEN_WAVE_SLOTS = 2;
 /** P04 偏移总长上限（屏高单位；设计书 §3.2 D5 行：扭曲幅度 <= 0.06）。 */
 export const SCREEN_WAVE_MAX = 0.06;
+/**
+ * P04 防折叠系数（ART-D5-FIX）：每道波推开量 F 沿屏幕径向的斜率 |dF/dr| 与 F / r 都限在它以内。采样映射 s = p − F·r̂ 在极坐标下的雅可比是
+ * (1 − dF/dr)(1 − F/r)，两项都 > 0 就不会前后颠倒（审查看到的左右对称花纹就是 dF/dr > 1）。两道波叠加也 < 0.9。自定。
+ */
+export const SCREEN_WAVE_FOLD = 0.45;
 
 const TODO_P2C = {
 	pixel: 'P06 像素化管线（D7）',
@@ -123,8 +128,13 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 
 	// P04 屏幕冲击波（screenWave，ART-D5）：移植 pmndrs ShockWaveEffect（shock-wave.frag，Zlib）的思路 —— 波带 [radius, radius + waveSize] 里
 	// 按 (1 − cos θ) / 2 把采样点往波心拉（画面往外推），再乘 decay = max(extent − d², 0) / extent。和 pmndrs 不同的是距离 d 不用屏幕距离：
-	// 每道波带一个 2 × 2 矩阵 m（把相对波心的屏幕偏移 q，屏高单位、x 已乘纵横比，换成地面坐标 ÷ 归一化半径），所以波贴着地面、随透视压成椭圆，
-	// 只落在地面环附近，不会一路扩到整屏。推开方向沿屏幕上的径向。几道波的偏移相加后总长夹到 SCREEN_WAVE_MAX。
+	// 每道波带一个 3 × 3 单应矩阵 h（三行 h0 / h1 / h2：把相对波心的屏幕偏移 q，屏高单位、x 已乘纵横比，精确反投到地面，得到地面坐标 ÷ 归一化半径，
+	// ART-D5-FIX 由原来的 2 × 2 线性近似改来：近景透视强时线性近似的波带离环前沿差到 0.5 m），所以波贴着地面、和地面环同心同半径，
+	// 只落在地面环附近，不会一路扩到整屏。推开方向沿屏幕上的径向。几道波的偏移相加后总长夹到 SCREEN_WAVE_MAX。地平线以上（单应分母变号）不推。
+	// 防折叠（ART-D5-FIX）：地面上 0.5 m 宽的波带投到屏幕上只有十几个像素（斜视时纵向更窄），名义幅度 0.05 屏高推过去，斜率远大于 1，
+	// 采样点前后颠倒、画面折出左右对称的花纹。所以逐像素按「这条径向上波带在屏幕上有多宽」限幅：sq = 沿屏幕径向走 1 个屏高单位、地面距离 d 变多少
+	// （单应的方向导数，解析求），F 的径向斜率 <= amp · sq · (π / waveSize + 2 / √extent)，把它压到 SCREEN_WAVE_FOLD 以内；
+	// 另把 F 夹到 SCREEN_WAVE_FOLD · |q|（波心附近不越过波心）。环的左右两侧波带在屏幕上宽、推得多，透视压扁的前后两侧推得少。
 	// 并进输出 shader：只是改场景色的采样坐标（多一次采样），不加全屏 pass、不要 MRT 附件，low 档也能开。
 	let waveSlots = null, waveRead = null;
 	if ( opts.screenWave ) {
@@ -134,17 +144,32 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 		let woff = vec2( 0, 0 );
 		for ( let i = 0; i < SCREEN_WAVE_SLOTS; i ++ ) {
 
-			// c：波心（screenUV，y 向下）；m：(m.xy · q, m.zw · q) = 地面坐标；p：(radius, waveSize, amp, extent)，amp = 0 时这一槽不起作用
-			const c = uniform( new Vector2( 0.5, 0.5 ) ), m = uniform( new Vector4( 1, 0, 0, 1 ) ), p = uniform( new Vector4( - 1, 0.2, 0, 1.2 ) );
+			// c：波心（screenUV，y 向下）；h0 / h1 / h2：单应矩阵三行，(h0 · q̃, h1 · q̃) / (h2 · q̃) = 地面坐标（q̃ = (q, 1)）；
+			// p：(radius, waveSize, amp, extent)，amp = 0 时这一槽不起作用
+			const c = uniform( new Vector2( 0.5, 0.5 ) ), p = uniform( new Vector4( - 1, 0.2, 0, 1.2 ) );
+			const h0 = uniform( new Vector3( 1, 0, 0 ) ), h1 = uniform( new Vector3( 0, 1, 0 ) ), h2 = uniform( new Vector3( 0, 0, 1 ) );
 			const q = screenUV.sub( c ).mul( vec2( aspect, 1 ) );
-			const g = vec2( dot( m.xy, q ), dot( m.zw, q ) );
+			const ql = max( q.length(), 1e-5 );
+			const qn = q.div( ql );
+			const qh = vec3( q, 1 );
+			const vw = dot( h2, qh );
+			const front = step( 1e-6, vw.mul( h2.z ) ); // 和波心在地平线同一侧
+			const vz = select( vw.abs().lessThan( 1e-6 ), float( 1e-6 ), vw );
+			const g = vec2( dot( h0, qh ), dot( h1, qh ) ).div( vz );
 			const dist = g.length();
+			// 沿屏幕径向 qn 的方向导数：∂g/∂r = (dv.xy − g · dv.z) / vw，dv = (h0.xy · qn, h1.xy · qn, h2.xy · qn)
+			const dv = vec3( dot( h0.xy, qn ), dot( h1.xy, qn ), dot( h2.xy, qn ) );
+			const dg = dv.xy.sub( g.mul( dv.z ) ).div( vz );
+			const sq = dot( g, dg ).div( max( dist, 1e-5 ) ).abs();
 			const x = dist.sub( p.x );
-			const band = step( 0, x ).mul( step( x, p.y ) );
+			const band = step( 0, x ).mul( step( x, p.y ) ).mul( front );
 			const cs = float( 1 ).sub( cos( x.mul( Math.PI * 2 ).div( max( p.y, 1e-4 ) ) ) ).mul( 0.5 );
 			const decay = max( p.w.sub( dist.mul( dist ) ), 0 ).div( max( p.w, 1e-4 ) );
-			woff = woff.add( q.div( max( q.length(), 1e-5 ) ).mul( band.mul( cs ).mul( decay ).mul( p.z ) ) );
-			waveSlots.push( { c, m, p } );
+			const slope = sq.mul( float( Math.PI ).div( max( p.y, 1e-4 ) ).add( float( 2 ).div( max( p.w, 1e-4 ).sqrt() ) ) );
+			const amp = min( p.z, float( SCREEN_WAVE_FOLD ).div( max( slope, 1e-4 ) ) );
+			const push = min( band.mul( cs ).mul( decay ).mul( amp ), ql.mul( SCREEN_WAVE_FOLD ) );
+			woff = woff.add( qn.mul( push ) );
+			waveSlots.push( { c, h0, h1, h2, p } );
 
 		}
 
@@ -229,7 +254,7 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 
 		},
 		/**
-		 * P04：交进读冲击波参数的函数 fn(camera) → [{ cx, cy, m: [a, b, c, d], radius, waveSize, amp, extent }, …]（最多 SCREEN_WAVE_SLOTS 道，
+		 * P04：交进读冲击波参数的函数 fn(camera) → [{ cx, cy, h: [9 个数，单应矩阵按行], radius, waveSize, amp, extent }, …]（最多 SCREEN_WAVE_SLOTS 道，
 		 * 每次 render() 读一次；recipes/P04-screen-wave.js 的 bindScreenWave 交的是它的读值函数）。没开 screenWave 的管线读了也不用。
 		 */
 		_bindScreenWave( fn ) {
@@ -270,7 +295,9 @@ export function buildPipeline( renderer, scene, camera, options = {} ) {
 					if ( w && w.amp > 0 ) {
 
 						s.c.value.set( w.cx, w.cy );
-						s.m.value.set( w.m[ 0 ], w.m[ 1 ], w.m[ 2 ], w.m[ 3 ] );
+						s.h0.value.set( w.h[ 0 ], w.h[ 1 ], w.h[ 2 ] );
+						s.h1.value.set( w.h[ 3 ], w.h[ 4 ], w.h[ 5 ] );
+						s.h2.value.set( w.h[ 6 ], w.h[ 7 ], w.h[ 8 ] );
 						s.p.value.set( w.radius, w.waveSize, Math.min( SCREEN_WAVE_MAX, w.amp ), w.extent );
 
 					} else s.p.value.z = 0;

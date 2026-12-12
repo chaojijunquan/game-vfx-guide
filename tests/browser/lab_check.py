@@ -32,7 +32,8 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
               确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
   14 d5      D5「落地冲击波」：两种后端加载；三档红线（闪光 0、全屏警报 0、高亮 <= 10%）；一次 hit（role slam、顿帧 70 ms）、落地前 0.24 s 出场、
               落地后 3.36 s 回收（N3 / N13）、环 0.42 s（N1）、发射器数（high / med 3、low 1）、low 不出扬尘与尘冠、碎石块数、
-              P04 冲击波峰值 <= 0.06 且三档都写进输出 shader、减动 × 0.35、地裂 4–7 条、落点偏移 <= 0.35 m、层清单；确定性与全段金标（5 个时刻）；
+              P04 冲击波峰值 <= 0.06 且三档都写进输出 shader、减动 × 0.35、地裂 4–7 条、落点偏移 <= 0.35 m、层清单；
+              P04 实测（d5_wave_probe.py 坐标码量法：不折叠、推开 1.5 px–0.06 屏高、波峰离环前沿 <= 0.15 m）；确定性与全段金标（5 个时刻）；
               两种后端对照；--d5-budget-out 时 overdraw 中景、近景各量一遍
   7 engine    tests/browser/engine_check.py 的全部检查（三种接法 × 两种后端、三项泄漏浸泡、池不够时首轮 = 重放、
               句柄代号、预热后最长帧、档位发射比、顿帧冻结、减动 shake、尺度、跟随、每帧深度拷贝数……），--skip-engine 跳过
@@ -1377,11 +1378,19 @@ D5_MOBILE_NOTE = ("手机用 low 档（没有 bloom；P04 屏幕冲击波照开�
                   "砂砾约三成、碎石 6 块、地裂数据贴图 128；只剩砂砾 1 个发射器）。")
 # 全段金标（WebGPU，?fx=D5&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：落地前阴影 / 落地后环与冲击波 / 环扩到大半、扬尘 / 碎石落地 / 地裂淡出中。
 # 画面有意改动时重录并在这里写明原因。
+# ART-D5-FIX 重录（0.5 不变）：P04 波心跟着环前沿、逐像素防折叠 + 精确地面单应；环 width1 0.09 → 0.26 m 且边收细边淡；
+# 尘团加侵蚀 / 四档明暗 / 往上翻滚；尘冠按视角衰减；落尘斑阈值放软。改前：0.62 734936f8 / 0.0570、0.75 31ca123f / 0.1058、1.2 d901c9d0、2.6 70201f26
 D5_GOLDEN_TIMES = (0.5, 0.62, 0.75, 1.2, 2.6)
 D5_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.5": ("1c94e603", 0.0), "0.62": ("734936f8", 0.0570), "0.75": ("31ca123f", 0.1058), "1.2": ("d901c9d0", 0.0), "2.6": ("70201f26", 0.0),
+    "0.5": ("1c94e603", 0.0), "0.62": ("fae3e2d8", 0.1275), "0.75": ("492ca727", 0.2116), "1.2": ("dae05435", 0.0), "2.6": ("017454e8", 0.0),
 }
 D5_PARITY_TIMES = (0.62, 1.2)
+# P04 实测（ART-D5-FIX P1，量法见 tests/browser/d5_wave_probe.py 与 p2-notes §14）：坐标码面片读出输出 shader 实际推开的像素。
+# 门槛：不折叠（映射 p → s(p) 的雅可比行列式处处 > 0：det <= 0 的像素 0 个、最小值 > 0.15）；量法自检（标定帧反解）99.9 分位 <= 1.5 px；
+# 推开量 >= 1.5 px（确实有波）且 <= 0.06 屏高；波峰离环前沿 <= 0.15 m（各时刻 16 个方向的中位数取最大）。
+# high 档中景 / 近景量全部时刻；med / low 只量三个时刻（输出 shader 三档相同，量它们是为了预算 JSON 的逐档读数是实测）
+D5_PROBE = {"det_min": 0.15, "self_px": 1.5, "min_px": 1.5, "max_h": 0.06, "front_m": 0.15}
+D5_PROBE_SHORT = (0.5733, 0.6233, 0.74)
 
 # 结构与节奏：从 0 逐步走完一轮（once），记出场 / 落地 / 回收步号、hit 事件、各系统峰值、碎石块数、尘冠画了几步、冲击波读数、层清单
 JS_D5_RUN = """async (o) => {
@@ -1506,6 +1515,26 @@ def run_d5(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         results.append(check("14-d5-reduced-motion", ok, method, wavePeak=r["wavePeak"], wavePeakNormal=hi.get("wavePeak"), amps=r["amps"], console=list(lab.console)))
     guarded("14-d5-reduced-motion", reduced)
 
+    # P04 屏幕冲击波实测：实际推开多少像素、有没有折叠、波峰是不是落在环前沿（ART-D5-FIX P1）
+    wave_meas: dict = {}
+    def wave_probe():
+        from d5_wave_probe import measure_case, PROBE_TIMES
+        lab.console.clear()
+        got = {}
+        for tier in ("high", "med", "low"):
+            for cam in ("mid", "close"):
+                got[f"{tier}-{cam}"] = measure_case(page, lab.base, tier, cam, PROBE_TIMES if tier == "high" else D5_PROBE_SHORT, fq(primary))
+        for tier in ("high", "med", "low"):
+            wave_meas[tier] = max(got[f"{tier}-{c}"]["peak_screen_h"] for c in ("mid", "close"))
+        brief = {k: {x: v[x] for x in ("backend", "peak_px", "peak_screen_h", "fold_px", "det_min", "self_check_p999_px", "front_abs_max_m")} for k, v in got.items()}
+        out["d5_wave_probe"] = brief
+        ok = all(v["fold_px"] == 0 and v["det_min"] is not None and v["det_min"] > D5_PROBE["det_min"]
+                 and v["self_check_p999_px"] is not None and v["self_check_p999_px"] <= D5_PROBE["self_px"]
+                 and v["peak_px"] >= D5_PROBE["min_px"] and v["peak_screen_h"] <= D5_PROBE["max_h"]
+                 and v["front_abs_max_m"] is not None and v["front_abs_max_m"] <= D5_PROBE["front_m"] for v in got.values()) and not lab.console
+        results.append(check("14-d5-wave-probe", ok, method, got=brief, limits=D5_PROBE, console=list(lab.console)))
+    guarded("14-d5-wave-probe", wave_probe)
+
     def det():
         lab.open(D5_QS + fq(primary))
         a = page.evaluate(JS_D4_SEEK_CAPTURE, {"ts": list(D5_GOLDEN_TIMES), "prefix": "d5-"})
@@ -1553,14 +1582,18 @@ def run_d5(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         peaks_close = {t: overdraw_peaks(o["frames"]) for t, o in overdraw_close.items() if o and o.get("available") and o.get("frames")}
         peaks = _d4_merge_peaks(peaks_mid, peaks_close)
         _d4_apply_peaks(doc, peaks, "high")
-        wave = {t: (runs.get(t) or {}).get("wavePeak") for t in ("high", "med", "low")}
+        wave = {t: wave_meas.get(t) for t in ("high", "med", "low")}
+        wave_nominal = {t: (runs.get(t) or {}).get("wavePeak") for t in ("high", "med", "low")}
         doc["_meta"]["d5"] = {
             "readings": readings,
             "flash_note": "D5 不申请闪光（设计书 §3.2 D5 行：闪光 0）：flash_times_ms 为空；三档实测每秒闪光峰值见 readings（全 0）",
             "distortion_amp": wave,
             "distortion_limit": D5_WAVE_LIMIT,
-            "distortion_note": ("P04 屏幕冲击波（pmndrs ShockWaveEffect 的思路，amplitude 0.05、speed 3.5、waveSize 0.2）推开画面的最大偏移（屏高单位），"
-                                "三档相同（并进输出 shader，low 也开）；post.js 另把偏移总长夹到 0.06"),
+            "distortion_nominal": wave_nominal,
+            "distortion_probe": out.get("d5_wave_probe"),
+            "distortion_note": ("distortion_amp = P04 屏幕冲击波实测推开画面的最大偏移（屏高单位，中景 / 近景取大的；tests/browser/d5_wave_probe.py 坐标码面片读出，"
+                                "明细与折叠读数见 distortion_probe）。distortion_nominal 是名义幅度（amplitude 0.05 × 波形 × 衰减 × 环的淡出，没算折叠限幅，上界）。"
+                                "输出 shader 逐像素按投影后的波带宽度限幅（post.js SCREEN_WAVE_FOLD 0.45），再把总长夹到 0.06；三档同一个 shader"),
             "n_windows_s": {k: list(v) for k, v in D5_WINDOWS.items()},
             "timing": {t: {"lead_s": round((v["land"] - v["first"]) / 60, 4), "after_land_s": round((v["end"] - v["land"]) / 60, 4),
                            "ring_s": round((v["ringEnd"] - v["land"]) / 60, 4), "emitters": v["emitters"], "rocks": v["rocks"], "peak": v["peak"]}

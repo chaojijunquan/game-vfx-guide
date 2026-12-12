@@ -4,7 +4,9 @@
 //   M13 地面冲击环：tslfx shape / impact（MIT，G4 R9a）—— 半径 t^0.5、粗细 1 → 0（easeOutCubic），重档 0.3–0.45 s
 //   P04 屏幕冲击波：pmndrs postprocessing ShockWaveEffect（Zlib，G4 §1.5 / R9b）—— (1 − cos θ) / 2 环带推开 UV × 距离衰减，
 //       amplitude 0.05、speed 3.5、waveSize 0.2、maxRadius 1。这里把「距离」换成地面上的距离（÷ 环的最大半径），扰动只落在地面环附近、
-//       随透视压成椭圆，不是 pmndrs 那种以屏幕高为单位、一路扩到整屏的圆
+//       随透视压成椭圆，不是 pmndrs 那种以屏幕高为单位、一路扩到整屏的圆。
+//       ART-D5-FIX：波心半径不再按 speed · t 线性走，改成跟着环前沿 ringRadius（t^0.5）—— 线性走时前 0.2 s 波落在坑里、不在前沿；
+//       波带以环前沿为中心。amplitude 0.05 是名义上限，输出 shader 再按投影后的波带宽度逐像素限幅（post.js SCREEN_WAVE_FOLD），不会折叠
 //   C09 地裂：Lightning-VFX generateCrackBranches（G2 §1.8 / R6）—— 4–7 条、分叉概率 0.72、深度 2，揭示 0.22 s、淡出 2.8 s；
 //       粗细两遍（半宽 0.08 / 0.025）
 //   碎石：同上（3–8 块、重力 18、寿命 1–2.2 s）；这里一次绘制多画几块小的
@@ -13,9 +15,11 @@ import { mulberry32 } from '../rng.js';
 /** 节奏与尺寸（秒 / 米）。t = 0 是落地那一刻；实例在落地前 lead 秒出场（落点阴影收拢）。 */
 export const SLAM = Object.freeze( {
 	lead: 0.24,
-	ring: Object.freeze( { life: 0.42, radius: 2.5, width0: 0.62, width1: 0.09, back: 0.42 } ), // N3 / M13：0.3–0.45 s
+	// N3 / M13：0.3–0.45 s。width1 >= 0.25 m（ART-D5-FIX：0.2 s 后不能收成一圈细线），收细的同时淡出（ringFade）
+	ring: Object.freeze( { life: 0.42, radius: 2.5, width0: 0.62, width1: 0.26 } ),
 	crown: Object.freeze( { life: 0.48, height: 0.42, rise: 0.06 } ),
-	wave: Object.freeze( { amplitude: 0.05, speed: 3.5, waveSize: 0.2, maxRadius: 1, norm: 2.5 } ), // P04
+	// P04（speed 是移植原值，只作记录：波心半径跟着环前沿走，见 waveState）
+	wave: Object.freeze( { amplitude: 0.05, speed: 3.5, waveSize: 0.2, maxRadius: 1, norm: 2.5 } ),
 	cracks: Object.freeze( { count: Object.freeze( [ 4, 7 ] ), branch: 0.72, depth: 2, length: Object.freeze( [ 1.2, 2.25 ] ), step: 0.11,
 		halfWidth: Object.freeze( [ 0.025, 0.08 ] ), reveal: 0.22, hold: 0.34, fade: 2.8, extent: 2.5 } ),
 	rocks: Object.freeze( { count: 14, gravity: 18, speed: Object.freeze( [ 3.4, 6.8 ] ), size: Object.freeze( [ 0.05, 0.12 ] ), life: Object.freeze( [ 1.0, 1.55 ] ),
@@ -51,12 +55,12 @@ export function ringWidth( t, S = SLAM ) {
 
 }
 
-/** 环的透明度包络：落地第一帧就满（有分量），最后 35% 寿命收掉。 */
+/** 环的透明度包络：落地第一帧就满（有分量），前 30% 寿命不动，之后边收细边淡（ART-D5-FIX：变细的同时淡出，不留一圈细线）。 */
 export function ringFade( t, S = SLAM ) {
 
 	const x = t / S.ring.life;
 	if ( x < 0 || x >= 1 ) return 0;
-	return 1 - Math.pow( clamp01( ( x - 0.65 ) / 0.35 ), 1.5 );
+	return 1 - Math.pow( clamp01( ( x - 0.3 ) / 0.7 ), 1.25 );
 
 }
 
@@ -72,21 +76,23 @@ export function crownShape( t, S = SLAM ) {
 }
 
 /**
- * P04 屏幕冲击波（pmndrs ShockWaveEffect 的时间推进）：radius = speed · t − waveSize；单位是「地面距离 ÷ norm」。
- * 衰减 decay(d) = max(extent − d², 0) / extent，extent = maxRadius + waveSize；整条波带都衰减到 0（d > √extent）就结束。
- * 返回 { radius, waveSize, amp, extent, live }；amp 已乘减动倍率 gain。
+ * P04 屏幕冲击波的时间推进：波带 [radius, radius + waveSize] 以环前沿为中心（radius = ringRadius / norm − waveSize / 2），单位是「地面距离 ÷ norm」；
+ * 和环同寿命（0.42 s），幅度跟环一起淡（ringFade）。衰减 decay(d) = max(extent − d², 0) / extent，extent = maxRadius + waveSize。
+ * 返回 { radius, front（环前沿，同单位）, waveSize, amp, extent, live }；amp 已乘减动倍率 gain，是名义幅度（屏高单位）：
+ * 输出 shader 还要按投影后的波带宽度逐像素限幅（post.js SCREEN_WAVE_FOLD），实际推开多少以实测为准（tests/browser/d5_wave_probe.py）。
  */
 export function waveState( t, gain = 1, S = SLAM ) {
 
 	const W = S.wave;
-	const radius = W.speed * t - W.waveSize;
+	const front = ringRadius( Math.max( 0, t ), S ) / W.norm;
+	const radius = front - W.waveSize * 0.5;
 	const extent = W.maxRadius + W.waveSize;
-	const live = t >= 0 && radius < Math.sqrt( extent );
-	return { radius, waveSize: W.waveSize, amp: live ? W.amplitude * gain : 0, extent, live };
+	const live = t >= 0 && t < S.ring.life;
+	return { radius, front, waveSize: W.waveSize, amp: live ? W.amplitude * gain * ringFade( t, S ) : 0, extent, live };
 
 }
 
-/** 冲击波这一刻真正推开画面的最大幅度（屏高单位）：波带里 (1 − cos θ) / 2 × decay 的最大值 × amp。读数用。 */
+/** 冲击波这一刻的名义最大幅度（屏高单位）：波带里 (1 − cos θ) / 2 × decay 的最大值 × amp。没算输出 shader 的折叠限幅，是上界；实测见 d5_wave_probe.py。 */
 export function wavePeakOffset( t, gain = 1, S = SLAM ) {
 
 	const w = waveState( t, gain, S );

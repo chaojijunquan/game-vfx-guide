@@ -3,18 +3,18 @@
 // 着色在 post.js 的输出 shader 里（buildPipeline( …, { screenWave: true } )，不加 pass、三档都能开）。这里管：
 //   - 每个 Director 一份波源表（ScreenWaveBus）：配方实例出场时 add(自己)、回池时 remove(自己)；没有模块级共享 uniform，
 //     几个实例同时在场时各自一道波（最新的两道进管线的两个槽），互不覆盖
-//   - 管线每次 render() 调读值函数：按相机把每道波的波心投到屏幕上，算出「屏幕偏移 → 地面坐标 ÷ 归一化半径」的 2 × 2 矩阵
-//     （波心两侧各 ± norm 米的投影取平均：透视下近大远小折中成一个椭圆）
+//   - 管线每次 render() 调读值函数：按相机把每道波的波心投到屏幕上，算出「屏幕偏移 → 地面坐标 ÷ 归一化半径」的 3 × 3 单应矩阵
+//     （地平面到屏幕是一个射影变换，求逆就是精确的反投影；ART-D5-FIX 由 2 × 2 线性近似改来，近景透视强时波带不再偏离环前沿）
 //   - 减动模式（Director.reducedMotion）幅度 × DISTORTION_REDUCED_GAIN；波心在相机背后、或投影退化时这道波不画
 // 用法：bindScreenWave( pipe, director )（管线重建后要再调一次）。波源对象要有 waveLive()、waveCenter（Vector3，世界坐标）、
 //       waveTime（秒，从冲击那一刻起）、waveNorm（米：波的距离单位）、waveBorn（出生步号，排序用）。
-import { Vector3 } from 'three/webgpu';
+import { Vector3, Matrix3, Matrix4 } from 'three/webgpu';
 import { DISTORTION_REDUCED_GAIN } from '../distortion.js';
 import { SCREEN_WAVE_SLOTS } from '../post.js';
 import { waveState, wavePeakOffset } from './slam-core.js';
 
 const BUS = new WeakMap();
-const _c = new Vector3(), _a = new Vector3(), _b = new Vector3(), _v = new Vector3();
+const _v = new Vector3(), _pv = new Matrix4(), _hs = new Matrix3();
 
 export class ScreenWaveBus {
 
@@ -103,33 +103,29 @@ export function bindScreenWave( pipe, director ) {
 
 }
 
-function toScreen( camera, p, aspect, out ) {
-
-	_v.copy( p ).project( camera );
-	out.x = ( ( _v.x + 1 ) * 0.5 ) * aspect;
-	out.y = ( 1 - _v.y ) * 0.5;
-	return out;
-
-}
-
 /**
- * 波心 center（世界）、归一化半径 norm（米）→ { cx, cy（screenUV，y 向下）, m: [a, b, c, d] }：地面坐标 ÷ norm = (a·qx + b·qy, c·qx + d·qy)，
- * q = (screenUV − c) × (纵横比, 1)。波心在相机背后、或投影退化（几乎平视）时返回 null。
+ * 波心 center（世界，地面上）、归一化半径 norm（米）→ { cx, cy（screenUV，y 向下）, h: [9 个数，按行] }：
+ * (h0 · q̃, h1 · q̃) / (h2 · q̃) = 地面坐标 (Δx, Δz) ÷ norm，q̃ = ((screenUV − c) × (纵横比, 1), 1)。
+ * 推导：地面点 X = center + norm · (gx, 0, gz) 的裁剪坐标 (x, y, w) = M · (gx, gz, 1)（M 的三列 = norm · PV 第 0 列、norm · PV 第 2 列、PV · (center, 1)
+ * 的 x / y / w 行）；q = ((x / w + 1) / 2 · 纵横比 − cx · 纵横比, (1 − y / w) / 2 − cy) 是 (x, y, w) 的射影变换 A；h = (A · M)⁻¹。
+ * 波心在相机背后、或退化（几乎平视）时返回 null。
  */
 export function screenWaveParams( camera, aspect, center, norm ) {
 
 	_v.copy( center ).applyMatrix4( camera.matrixWorldInverse );
 	if ( _v.z > - camera.near ) return null; // 在相机背后
-	const c0 = toScreen( camera, center, aspect, { x: 0, y: 0 } );
-	const ex = { x: 0, y: 0 }, ez = { x: 0, y: 0 };
-	const xp = toScreen( camera, _a.copy( center ).add( _c.set( norm, 0, 0 ) ), aspect, { x: 0, y: 0 } );
-	const xm = toScreen( camera, _b.copy( center ).sub( _c ), aspect, { x: 0, y: 0 } );
-	ex.x = ( xp.x - xm.x ) * 0.5; ex.y = ( xp.y - xm.y ) * 0.5;
-	const zp = toScreen( camera, _a.copy( center ).add( _c.set( 0, 0, norm ) ), aspect, { x: 0, y: 0 } );
-	const zm = toScreen( camera, _b.copy( center ).sub( _c ), aspect, { x: 0, y: 0 } );
-	ez.x = ( zp.x - zm.x ) * 0.5; ez.y = ( zp.y - zm.y ) * 0.5;
-	const det = ex.x * ez.y - ez.x * ex.y;
-	if ( ! ( Math.abs( det ) > 1e-6 ) ) return null;
-	return { cx: c0.x / aspect, cy: c0.y, m: [ ez.y / det, - ez.x / det, - ex.y / det, ex.x / det ] };
+	const e = _pv.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse ).elements; // 列主序
+	const row = ( r ) => [ norm * e[ r ], norm * e[ 8 + r ], e[ r ] * center.x + e[ 4 + r ] * center.y + e[ 8 + r ] * center.z + e[ 12 + r ] ];
+	const X = row( 0 ), Y = row( 1 ), W = row( 3 );
+	if ( ! ( W[ 2 ] > 1e-9 ) ) return null;
+	const cx = ( X[ 2 ] / W[ 2 ] + 1 ) * 0.5, cy = ( 1 - Y[ 2 ] / W[ 2 ] ) * 0.5;
+	// A：qx · w = (纵横比 / 2) · x + 纵横比 · (1 / 2 − cx) · w；qy · w = −y / 2 + (1 / 2 − cy) · w
+	const ax = aspect * 0.5, bx = aspect * ( 0.5 - cx ), by = 0.5 - cy;
+	const r0 = X.map( ( v, k ) => ax * v + bx * W[ k ] ), r1 = Y.map( ( v, k ) => - 0.5 * v + by * W[ k ] );
+	_hs.set( r0[ 0 ], r0[ 1 ], r0[ 2 ], r1[ 0 ], r1[ 1 ], r1[ 2 ], W[ 0 ], W[ 1 ], W[ 2 ] );
+	if ( ! ( Math.abs( _hs.determinant() ) > 1e-12 ) ) return null;
+	const h = _hs.invert().elements; // 列主序 → 按行交出去
+	const s = 1 / ( Math.abs( h[ 8 ] ) > 1e-12 ? h[ 8 ] : 1 ); // 整体缩放不改变单应，归一到 h22 = 1（数值稳一点）
+	return { cx, cy, h: [ h[ 0 ] * s, h[ 3 ] * s, h[ 6 ] * s, h[ 1 ] * s, h[ 4 ] * s, h[ 7 ] * s, h[ 2 ] * s, h[ 5 ] * s, h[ 8 ] * s ] };
 
 }

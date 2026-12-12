@@ -51,23 +51,43 @@ test( '地面环：半径 ∝ t^0.5（快出慢停），寿命末到最大半径
 	}
 
 	assert.ok( near( ringWidth( 0 ), SLAM.ring.width0, 1e-9 ) );
-	assert.ok( ringWidth( L ) <= SLAM.ring.width0 * 0.2 ); // 粗边到细线，不是一开始就是细线
+	// 由粗到细，但收尾仍有 0.25 m 以上的厚度（ART-D5-FIX P1：0.2 s 后不能收成一圈细线）
+	assert.ok( SLAM.ring.width1 >= 0.25 && ringWidth( L ) >= 0.25 && ringWidth( L ) <= SLAM.ring.width0 * 0.5 );
 	assert.ok( ringFade( L ) <= 1e-6 && ringFade( 0.05 ) > 0.5 );
+	// 变细的同时淡出：环宽收到一半路程以后，透明度也在往下走；落地后 0.2 s 起（审查看到细线的时段）已经淡了一截
+	let fPrev = Infinity;
+	for ( let t = 0; t < L; t += L / 40 ) {
+
+		const f = ringFade( t );
+		assert.ok( f <= fPrev + 1e-12 );
+		fPrev = f;
+
+	}
+
+	assert.ok( ringFade( 0.3 ) < 0.6 && ringFade( 0.38 ) < 0.25 );
 
 } );
 
-test( 'P04 冲击波：radius = speed · t − waveSize；整段最大推开幅度 0.05 <= 0.06；减动 0.35 倍；0.4 s 内结束', () => {
+test( 'P04 冲击波：波带以环前沿为中心（跟着 ringRadius 走）；名义幅度 <= 0.05、跟环一起淡；减动 0.35 倍；和环同寿命', () => {
 
 	const w = waveState( 0.1 );
-	assert.ok( near( w.radius, 3.5 * 0.1 - 0.2, 1e-12 ) );
 	assert.ok( near( w.extent, 1.2, 1e-12 ) );
-	assert.ok( w.live && w.amp === 0.05 );
+	assert.ok( w.live && near( w.amp, 0.05 * ringFade( 0.1 ), 1e-12 ) );
+	// ART-D5-FIX P1：每一刻波带中心都落在环前沿上（原来按 speed · t 线性走，前 0.2 s 落在坑里）
+	for ( const t of [ 0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4 ] ) {
+
+		const s = waveState( t );
+		assert.ok( near( ( s.radius + s.waveSize / 2 ) * SLAM.wave.norm, ringRadius( t ), 1e-9 ), `t ${ t }` );
+		assert.ok( near( s.front * SLAM.wave.norm, ringRadius( t ), 1e-9 ) );
+
+	}
 	const max = waveMaxOffset();
 	assert.ok( max > 0.045 && max <= 0.06, `max ${ max }` );
 	assert.ok( near( waveMaxOffset( 0.35 ), max * 0.35, 1e-9 ) );
 	assert.equal( wavePeakOffset( - 0.01 ), 0 );
-	assert.equal( waveState( 0.4 ).live, false );
-	assert.equal( wavePeakOffset( 0.4 ), 0 );
+	assert.equal( waveState( SLAM.ring.life ).live, false );
+	assert.equal( wavePeakOffset( SLAM.ring.life ), 0 );
+	assert.ok( waveState( 0.4 ).amp < 0.05 * 0.1 ); // 环收尾时已经淡没
 	// 前沿出生时（radius < 0）只推开正半边，不是整屏一起抖
 	assert.ok( wavePeakOffset( 0.01 ) < max );
 
@@ -218,6 +238,16 @@ test( 'd5.budget.json：闪光 0、扭曲幅度 <= 0.06、overdraw 留余量（h
 
 		assert.ok( m.distortion_amp[ tier ] <= 0.06 );
 		assert.equal( m.readings[ tier ].peakFlashesPerS, 0 );
+
+	}
+
+	// 扭曲幅度是实测（坐标码量法，ART-D5-FIX）：每档中景 / 近景都量过、没有折叠、波峰落在环前沿 0.15 m 以内
+	const probe = m.distortion_probe;
+	assert.ok( probe && Object.keys( probe ).length === 6 );
+	for ( const v of Object.values( probe ) ) {
+
+		assert.equal( v.fold_px, 0 );
+		assert.ok( v.det_min > 0.15 && v.peak_screen_h <= 0.06 && v.peak_px >= 1.5 && v.front_abs_max_m <= 0.15 );
 
 	}
 

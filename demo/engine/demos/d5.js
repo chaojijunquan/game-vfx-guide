@@ -1,11 +1,11 @@
 // D5 —— 落地冲击波（N3 N13 N1 · S2 卡通 · earth）
 // 配方：M13 地面冲击环（code/threejs/recipes/M13-ground-slam.js：半径 t^0.5、0.42 s、粗细 easeOutCubic 收）·
-//       P04 屏幕冲击波（TSL 自写，移植 pmndrs ShockWaveEffect：amplitude 0.05、speed 3.5、waveSize 0.2；并进 post.js 的输出 shader，三档都开，
+//       P04 屏幕冲击波（TSL 自写，移植 pmndrs ShockWaveEffect：amplitude 0.05、waveSize 0.2，波心跟着环前沿走、逐像素防折叠；并进 post.js 的输出 shader，三档都开，
 //           波源登记在 recipes/P04-screen-wave.js）· C09 地裂（4–7 条递归分叉、揭示 0.22 s、淡出 2.8 s）· M15 地面反应场（凹坑、落尘，N13）·
 //       K01 扬尘 / 砂砾（toon_dust 图集，代码生成；low 档不出扬尘）+ 一次绘制的碎石
-// 期望读数（设计书 §3.2 D5 行）：闪光 0（不申请 requestFlash）；扭曲幅度 <= 0.06（冲击波推开画面的最大偏移，屏高单位）。
+// 期望读数（设计书 §3.2 D5 行）：闪光 0（不申请 requestFlash）；扭曲幅度 <= 0.06（冲击波推开画面的最大偏移，屏高单位；实测见 tests/browser/d5_wave_probe.py）。
 // 节奏（每轮 4.1 s）：0.30 s 实例出场（落点阴影收拢 0.24 s）→ 0.54 s 落地（hit 事件 role 'slam'，顿帧 70 ms / 震屏 0.55 只发事件）：
-//   环 0.42 s 扩到 2.7 m、尘冠 0.55 s、冲击波约 0.37 s、地裂 0.22 s 揭示 → 碎石 1–1.55 s、扬尘 0.9–1.85 s → 地裂停 0.34 s 后 2.8 s 淡出 → 3.9 s 回收。
+//   环 0.42 s 扩到 2.5 m、尘冠 0.48 s、冲击波和环同寿命 0.42 s、地裂 0.22 s 揭示 → 碎石 1–1.55 s、扬尘 0.8–1.75 s → 地裂停 0.34 s 后 2.8 s 淡出 → 3.9 s 回收。
 // 落点：木桩侧面 0.95 m（施法者 → 木桩连线的左侧，默认中景 / 近景都看得到落点；近景视野下沿只到木桩脚下）的地面上，
 //   每轮用 hashSeed(seed, 'D5-land', 轮次) 的独立流（rng_vfx）取 <= 0.35 m 的小偏移。
 // 机位：页面默认 mid（中景）；?cam=close 近景。

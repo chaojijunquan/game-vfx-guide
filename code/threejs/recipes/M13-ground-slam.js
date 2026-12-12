@@ -8,7 +8,8 @@
 //     刚裂开的地方里面带一点余热）+ 冲击环（贴地画，前沿一道近白的亮边、往后是土黄 → 褐、尾边按噪声撕开，外侧一圈细暗边，亮场里靠它读出）+ 落尘斑。
 //     贴着地面画（离地 1.2 cm、不写深度），不会被地面深度切出直边；面片四周都是透明的。
 //   竖直尘冠：一圈开口的圆筒跟着环前沿，顶边是不规则的尖（卡通土浪），外面受光、里面背光（两种颜色），0.07 s 冲到顶、0.55 s 内塌下去、被噪声咬碎。
-//   扬尘（K01，toon_dust 图集，预乘）：环前沿外推的一圈尘团（快出慢停）+ 落点往上翻的几团（慢、大）；按 G 分 3 档色阶上色、按 B 从边缘往里缩掉。
+//   扬尘（K01，toon_dust 图集，预乘）：环前沿外推的一圈尘团（快出急停，停下后浮力托着往上翻）+ 落点往上翻滚的几团（快慢不一、减速后翻卷）；
+//     四档明暗、噪声侵蚀把团子边缘切出缝、越往后咬得越深（ART-D5-FIX）。竖直尘冠按视角衰减（两侧不留竖直硬边）。
 //   碎石：一次绘制的实例化网格（每块是自己抖过顶点的二十面体，三档色阶受光），抛物线、落地弹一下、缩没；大块慢、小块快。砂砾（K01）最快、最细。
 //   亮场景（正午）：按 Director.ambientLight 的亮度（sceneLit）调整 —— 环外侧暗边、缝沿暗边、凹坑都靠明暗结构读出，不整体加亮。
 // 时钟（顿帧分层）：环、地裂、尘冠、冲击波走 core（顿帧期间照走）；碎石、砂砾、环外推的扬尘走 sparks（顿帧结束一起飞出）；往上翻的尘团走 ambient。
@@ -18,7 +19,7 @@ import {
 	ClampToEdgeWrapping, DoubleSide, FrontSide, Vector3, Matrix4, Quaternion, Euler, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor,
 	LinearSRGBColorSpace
 } from 'three/webgpu';
-import { uniform, uv, vec2, vec3, vec4, float, texture, smoothstep, mix, max, min, abs, exp, atan, sin, step, color, dot, normalWorld, faceDirection } from 'three/tsl';
+import { uniform, uv, vec2, vec3, vec4, float, texture, smoothstep, mix, max, min, abs, exp, atan, sin, step, color, dot, normalWorld, normalView, positionViewDirection, faceDirection } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
 import { RENDER_ORDER } from '../shade-core.js';
 import { atlasTexture } from '../atlas.js';
@@ -56,10 +57,11 @@ export const SLAM_LOOK = Object.freeze( {
 	lipDark: 0x2c1a0c, // 背光一侧的缝沿、环外侧暗边
 	sand: EARTH.main, sandHi: EARTH.core, sandLo: EARTH.accent,
 	dustHi: 0xe4d2b0, dustMid: 0xb7977a, dustLo: 0x7d6650, // 尘土三档（earth 的 main / accent 往灰里拉：扬尘、环身、尘冠）
+	dustDeep: 0x45352a, // 尘团背光的深暗部（ART-D5-FIX：明暗分四档）
 	rock: Object.freeze( [ 0x4a3020, 0x8f6a45, 0xcaa47a ] ), // 碎石暗 / 中 / 亮
 	ringGain: 1.25, // 环前沿近白的亮度（暗场；正午乘 0.8）
 	heat: 1.1, // 刚裂开的缝里的余热亮度
-	dust: Object.freeze( { ring: 9, plume: 3, grit: 30 } )
+	dust: Object.freeze( { ring: 7, plume: 5, grit: 30 } )
 } );
 
 /** 层清单（落地帧 = 0；阴影从 −lead 起）。hdr 是按材质系数估的值。 */
@@ -70,7 +72,7 @@ export const SLAM_LAYER_LIST = Object.freeze( [
 	{ id: 'crown', role: 'core', start: 0, life: SLAM.crown.life, blend: 'premult', hdr: 1, parts: 'crown' },
 	{ id: 'dust', role: 'smoke', start: 0.02, life: 2.0, blend: 'premult', hdr: 0.9, parts: [ 'dustRing', 'dustPlume' ] },
 	{ id: 'rocks', role: 'sparks', start: 0, life: SLAM.rocks.life[ 1 ] + 0.05, blend: 'none', hdr: 0.9, parts: [ 'rocks', 'grit' ] },
-	{ id: 'wave', role: 'distortion', start: 0, life: 0.38, blend: 'none', hdr: 0 }
+	{ id: 'wave', role: 'distortion', start: 0, life: SLAM.ring.life, blend: 'none', hdr: 0 }
 ] );
 
 const premult = ( m ) => {
@@ -114,10 +116,12 @@ function groundMaterial( U, crackTex, noise, size ) {
 	const shadow = float( 1 ).sub( smoothstep( U.shR.mul( 0.55 ), U.shR, r.mul( nz.g.mul( 0.2 ).add( 0.9 ) ) ) ).mul( U.shA );
 	let acc = { rgb: vec3( 0, 0, 0 ), a: shadow };
 
-	// —— 落尘斑（环扫过以后，按噪声成片；随地裂一起淡）
+	// —— 落尘斑（环扫过以后，按噪声成片；随地裂一起淡）。ART-D5-FIX：阈值放软（0.55–0.7 的硬阈值在暗场里切成一块块迷彩），
+	// 再乘一层更低频的噪声让成片的浓淡有起伏，是一层薄薄的浮土、不是贴上去的斑
 	const depN = texture( noise, pm.mul( 0.55 ).add( 3.7 ) ).level( 0 );
-	const dep = smoothstep( 0.55, 0.7, depN.g ).mul( smoothstep( 0.5, 0.85, r ) ).mul( float( 1 ).sub( smoothstep( 1.3, 2.1, r ) ) ).mul( U.dep );
-	acc = over( acc, color( SLAM_LOOK.dustMid ).mul( amb.mul( 0.8 ) ), dep.mul( 0.2 ) );
+	const depL = texture( noise, pm.mul( 0.21 ).add( 1.3 ) ).level( 0 );
+	const dep = smoothstep( 0.3, 0.9, depN.g ).mul( depL.r.mul( 0.6 ).add( 0.4 ) ).mul( smoothstep( 0.5, 0.95, r ) ).mul( float( 1 ).sub( smoothstep( 1.2, 2.2, r ) ) ).mul( U.dep );
+	acc = over( acc, color( SLAM_LOOK.dustMid ).mul( amb.mul( 0.8 ) ), dep.mul( 0.18 ) );
 
 	// —— 凹坑：半径 0.5 m 起伏；坑底暗，背光一侧的坑壁（朝光）亮；坑沿一圈亮边
 	const rc = nz.b.sub( 0.5 ).mul( 0.1 ).add( 0.36 );
@@ -206,8 +210,10 @@ function crownMaterial( U, noise ) {
 	// 塌下去时从上往下、按低频团块噪声一大块一大块地缺
 	const n1 = texture( noise, vec2( u.mul( 7 ), v.mul( 0.35 ).add( 0.21 ) ) ).level( 0 );
 	const keep = smoothstep( U.erode, U.erode.add( 0.1 ), n1.g.mul( 0.5 ).add( float( 1 ).sub( v.div( top ) ).mul( 0.5 ) ) );
-	// 往上越来越薄：是一道扬起的尘幕，不是一堵墙
-	const a = shape.mul( keep ).mul( U.a ).mul( float( 1 ).sub( v.div( top ).mul( 0.45 ) ) );
+	// 往上越来越薄：是一道扬起的尘幕，不是一堵墙。按视角衰减（ART-D5-FIX）：左右两侧的筒壁是侧着看的，一层叠得很密、
+	// 轮廓是一条竖直的硬边 —— 面和视线越平行越透明，两侧自然虚掉
+	const facing = abs( dot( normalView, positionViewDirection ) );
+	const a = shape.mul( keep ).mul( U.a ).mul( float( 1 ).sub( v.div( top ).mul( 0.45 ) ) ).mul( smoothstep( 0.08, 0.5, facing ) );
 	const hi = step( top.mul( 0.55 ), v );
 	const lo = float( 1 ).sub( step( 0.18, v ) );
 	const amb = mix( float( 0.62 ), float( 1 ), U.lit );
@@ -236,21 +242,29 @@ function rockMaterial( U ) {
 
 }
 
-// 卡通尘团（预乘，toon_dust 图集）：G 分 3 档色阶（亮 / 本色 / 暗），B 侵蚀键随寿命从边缘往里缩，A 是硬边覆盖。
+// 卡通尘团（预乘，toon_dust 图集）。ART-D5-FIX（审查：像棉花、平涂、像贴纸）：
+//   轮廓：按低频噪声把图集采样坐标扭一点（±1.2% 图集宽，不越过格边留白），鼓包的圆边变得不规整、团块之间的交界是歪的
+//   侵蚀：图集的侵蚀键 B 混一层随寿命往上滚的噪声（每颗粒子偏一块），阈值随寿命升 —— 刚冲出来时边缘就切出几道缝，
+//     越往后缝越深，最后整团被咬成几块散掉；被咬开的边一圈薄一点、暗一点（翻卷的尘边）
+//   明暗：G 受光叠一点噪声（明暗交界线不是规整圆弧），四档 —— 背光的深暗部 / 暗 / 本色 / 亮，交界只留 0.03 的过渡（卡通的干净色块，
+//     但有体积，不是一块颜色）；越往后亮面收窄、整体沉暗
 // 受光（场景亮度）从粒子颜色读：这个实例出场时写进发射器的起始颜色（每个实例一份）
-function dustNode( { age, tex, a, color: pc } ) {
+function dustNode( { age, seed, uv: quv, tileUV, color: pc } ) {
 
 	const light = pc.r.mul( INK_LIGHT_RANGE ); // 0.45（暗场）.. 1.1（正午）
-	// 侵蚀只啃外缘（啃深了一团会裂成几块鼓包、读成飘着的碎片 / 爆米花）；收尾靠整团缩小（尺寸曲线）加后 40% 寿命变薄淡掉，
-	// 同时亮面收窄、整体沉暗（尘落下去）
-	const thr = mix( float( 0.03 ), float( 0.28 ), age.pow( 1.5 ) );
-	const keep = smoothstep( thr, thr.add( 0.08 ), tex.b );
-	const thin = float( 1 ).sub( smoothstep( 0.6, 1, age ) );
-	const alpha = a.mul( tex.a ).mul( keep ).mul( thin ).mul( smoothstep( 0.0, 0.35, tex.r ).mul( 0.4 ).add( 0.6 ) ); // 边上薄一点（是尘，不是石头）
-	const g = tex.g;
-	const hi = step( mix( float( 0.74 ), float( 0.9 ), age ), g ), md = step( 0.48, g );
-	const col = mix( mix( color( SLAM_LOOK.dustLo ), color( SLAM_LOOK.dustMid ), md ), color( SLAM_LOOK.dustHi ), hi );
-	const rgb = col.mul( light.mul( 0.72 ).add( 0.06 ) ).mul( mix( float( 1 ), float( 0.72 ), age ) );
+	const n = texture( atlasTexture( 'tiles' ), quv.mul( 0.38 ).add( vec2( seed.mul( 7.3 ), seed.mul( 3.1 ).sub( age.mul( 0.22 ) ) ) ) ).level( 0 );
+	const tex = texture( atlasTexture( 'toon_dust' ), tileUV.add( n.ba.sub( 0.5 ).mul( 0.024 ) ) );
+	const key = tex.b.mul( 0.6 ).add( n.g.mul( 0.5 ) ).sub( 0.08 );
+	const thr = mix( float( 0.2 ), float( 0.62 ), age.pow( 1.2 ) );
+	const keep = smoothstep( thr, thr.add( 0.035 ), key );
+	const rim = float( 1 ).sub( smoothstep( thr.add( 0.035 ), thr.add( 0.12 ), key ) );
+	const thin = float( 1 ).sub( smoothstep( 0.62, 1, age ) );
+	const alpha = pc.a.mul( tex.a ).mul( keep ).mul( thin ).mul( mix( float( 1 ), float( 0.6 ), rim ) ).mul( smoothstep( 0.0, 0.3, tex.r ).mul( 0.3 ).add( 0.7 ) );
+	const g = tex.g.add( n.r.sub( 0.5 ).mul( 0.2 ) ).sub( age.mul( 0.1 ) );
+	const s1 = smoothstep( 0.32, 0.35, g ), s2 = smoothstep( 0.5, 0.53, g ), hiAt = mix( float( 0.75 ), float( 0.88 ), age ), s3 = smoothstep( hiAt, hiAt.add( 0.03 ), g );
+	let col = mix( mix( mix( color( SLAM_LOOK.dustDeep ), color( SLAM_LOOK.dustLo ), s1 ), color( SLAM_LOOK.dustMid ), s2 ), color( SLAM_LOOK.dustHi ), s3 );
+	col = mix( col, color( SLAM_LOOK.dustDeep ), rim.mul( 0.4 ) );
+	const rgb = col.mul( light.mul( 0.72 ).add( 0.06 ) ).mul( mix( float( 1 ), float( 0.7 ), age ) );
 	return { rgb: rgb.mul( alpha ), a: alpha };
 
 }
@@ -347,24 +361,26 @@ export class SlamInstance extends VFXInstance {
 		const L = SLAM_LOOK.dust;
 		// 不设 alphaTest：quarks 的丢片元判据按整张贴图（不分格）取 alpha，和 shade 按格取的不是同一块，会把一团切成四块
 		const mat = () => premultMaterial( atlasTexture( 'toon_dust' ), { emissive: 0.15 } );
-		// 环前沿外推的一圈：从半径 0.5 m 的一圈出生、几乎平着往外冲（锥角 80°），阻尼大：快出慢停
+		// 环前沿外推的一圈：从半径 0.9 m 的一圈出生、几乎平着往外冲（锥角 80°），速度有快有慢（2.4–7.2 m/s），阻尼大：快出、急停；
+		// 停下来以后靠浮力往上翻、边转边涨大（翻卷），侵蚀把它咬散（ART-D5-FIX：原来冲出去就停住）
 		this.dustRing = this.addSystem( burstSystem( {
 			material: mat(),
-			life: [ 0.75, 1.15 ], speed: [ 3.4, 6.2 ], startSize: [ 0.42, 0.64 ], shape: new ConeEmitter( { radius: 0.9, thickness: 0.3, angle: 1.4, mode: EmitterMode.Burst } ),
-			rotation: [ - 0.35, 0.35 ], spin: [ - 0.5, 0.5 ],
+			life: [ 0.8, 1.35 ], speed: [ 2.4, 7.2 ], startSize: [ 0.5, 0.8 ], shape: new ConeEmitter( { radius: 0.9, thickness: 0.3, angle: 1.4, mode: EmitterMode.Burst } ),
+			rotation: [ - 0.45, 0.45 ], spin: [ - 0.7, 0.7 ],
 			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.05, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ),
-			size: curveKeys( [ [ 0, 0.3 ], [ 0.3, 1.0 ], [ 0.65, 1.15 ], [ 1, 0.7 ] ] ),
-			force: [ 0, 1, 0, 0.35 ], damp: 4.2,
+			size: curveKeys( [ [ 0, 0.3 ], [ 0.25, 1.0 ], [ 0.7, 1.3 ], [ 1, 1.45 ] ] ),
+			force: [ 0, 1, 0, 1.1 ], damp: 3.4,
 			shade: { tiles: { cols: 2, rows: 2, random: true, loops: 0 }, node: dustNode }, renderOrder: RENDER_ORDER.smoke
 		} ), { layer: 'sparks', baseBurst: L.ring, sortEvery: 4 } );
-		// 落点往上翻的几团：慢、大、留得久（竖直方向的体积，N3 斜视要有竖直元素）
+		// 落点往上翻滚的尘团：落地就翻起来，快的冲高（4.6 m/s）、慢的贴着坑口鼓起来（1 m/s），阻尼让快的很快减速，
+		// 之后浮力托着慢慢往上翻、边转边涨大、被侵蚀咬散（竖直方向的体积，N3 斜视要有竖直元素）
 		this.dustPlume = this.addSystem( burstSystem( {
 			material: mat(),
-			life: [ 0.95, 1.3 ], speed: [ 1.2, 2.2 ], startSize: [ 0.6, 0.85 ], shape: new ConeEmitter( { radius: 0.45, thickness: 0.3, angle: 0.6 } ),
-			rotation: [ - 0.3, 0.3 ], spin: [ - 0.35, 0.35 ],
+			life: [ 1.0, 1.7 ], speed: [ 1.0, 4.6 ], startSize: [ 0.42, 0.72 ], shape: new ConeEmitter( { radius: 0.45, thickness: 0.3, angle: 0.55 } ),
+			rotation: [ - 0.45, 0.45 ], spin: [ - 0.6, 0.6 ],
 			color: gradient( [ [ 0, 1, 1, 1, 0 ], [ 0.06, 1, 1, 1, 1 ], [ 1, 1, 1, 1, 1 ] ] ),
-			size: curveKeys( [ [ 0, 0.4 ], [ 0.3, 1.0 ], [ 0.7, 1.15 ], [ 1, 0.75 ] ] ),
-			force: [ 0, - 1, 0, 0.6 ], damp: 2.4,
+			size: curveKeys( [ [ 0, 0.35 ], [ 0.25, 1.0 ], [ 0.7, 1.45 ], [ 1, 1.7 ] ] ),
+			force: [ 0, 1, 0, 0.5 ], damp: 2.6,
 			shade: { tiles: { cols: 2, rows: 2, random: true, loops: 0 }, node: dustNode }, renderOrder: RENDER_ORDER.smoke + 0.5
 		} ), { layer: 'ambient', baseBurst: L.plume, sortEvery: 4 } );
 
@@ -417,7 +433,7 @@ export class SlamInstance extends VFXInstance {
 
 			this.dustRing.ps.emitter.position.set( this.center.x, this.floorY + 0.12 * S, this.center.z );
 			this.dustRing.ps.emitter.quaternion.copy( up ).multiply( _qSpin.setFromAxisAngle( AXIS_Z, spin ) );
-			this.dustPlume.ps.emitter.position.set( this.center.x, this.floorY + 0.4 * S, this.center.z );
+			this.dustPlume.ps.emitter.position.set( this.center.x, this.floorY + 0.22 * S, this.center.z );
 			this.dustPlume.ps.emitter.quaternion.copy( up );
 
 		}
@@ -431,10 +447,10 @@ export class SlamInstance extends VFXInstance {
 
 	}
 
-	/** P04 波源接口（P04-screen-wave.js）：落地后到冲击波散完。 */
+	/** P04 波源接口（P04-screen-wave.js）：落地后到环收完（波带跟着环前沿走，同寿命）。 */
 	waveLive() {
 
-		return !! this.slot && this.t >= 0 && this.t < 0.6;
+		return !! this.slot && this.t >= 0 && this.t < SLAM.ring.life;
 
 	}
 
@@ -482,7 +498,7 @@ export class SlamInstance extends VFXInstance {
 
 		}
 
-		// 粒子：sparks 时钟第一次走动（顿帧结束）那一步发碎屑类；往上翻的尘团等尘冠快塌完（落地后 0.36 s）再翻起来
+		// 粒子：sparks 时钟第一次走动（顿帧结束）那一步发碎屑类；往上翻滚的尘团落地后 0.05 s 就翻起来（和尘冠一起，是同一股往上冲的土）
 		if ( this.landed && ! this.fired.grit && ( dt.sparks > 0 || this.ts > 0 ) ) {
 
 			this.fired.grit = true;
@@ -496,7 +512,7 @@ export class SlamInstance extends VFXInstance {
 
 		}
 
-		if ( this.dustOn && ! this.fired.plume && tr >= 0.36 ) {
+		if ( this.dustOn && ! this.fired.plume && tr >= 0.05 ) {
 
 			this.fired.plume = true;
 			this.fire( this.dustPlume );
