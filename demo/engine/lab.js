@@ -195,7 +195,10 @@ async function main() {
 	} );
 
 	const meterOn = P.meter !== 'off';
-	let pipe = buildPipeline( renderer, scene, camera, pipelineOptions( director.tier, meterOn, demoUsed.post ) );
+	// 示范自己建管线（D7 的像素管线 X01）：setup 返回的对象带 pipeline() 时，建 / 重建管线都问它；其余示范照旧
+	const makePipe = ( tier ) => ( typeof demo.pipeline === 'function' ? demo.pipeline( { renderer, scene, camera, tier, meterOn } )
+		: buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn, demoUsed.post ) ) );
+	let pipe = makePipe( director.tier );
 	director.usePipeline( pipe ); // 接法 c：本引擎管线，特效材质挂 MRT（emissive / vfxMask）
 	bindScreenWave( pipe, director ); // P04（D5）：管线开了 screenWave 才接上这个 Director 的波源表
 	const meter = new VfxMeter( renderer );
@@ -244,7 +247,7 @@ async function main() {
 		state.tierReason = change ? change.reason : '';
 		overdraw.resetPeaks();
 		pipe.dispose();
-		pipe = buildPipeline( renderer, scene, camera, pipelineOptions( tier, meterOn, demoUsed.post ) );
+		pipe = makePipe( tier );
 		director.usePipeline( pipe ); // low 档关 bloom 但仍有 vfxMask（读数开时），两种情况 MRT 都在；读数关 + low 档时才没有 MRT
 		bindScreenWave( pipe, director );
 		renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, PIXEL_RATIO_CAP[ tier ] ) );

@@ -5,6 +5,7 @@ import { D3 } from './d3.js';
 import { D4 } from './d4.js';
 import { D5 } from './d5.js';
 import { D6 } from './d6.js';
+import { D7 } from './d7.js';
 
 export const DEMOS = [
 	D1,
@@ -13,6 +14,6 @@ export const DEMOS = [
 	D4,
 	D5,
 	D6,
-	{ id: 'D7', name: '像素冲刺斩', disabled: true },
+	D7,
 	{ id: 'D8', name: '冰冻 + 火把 + 拾取 + 高亮', disabled: true }
 ];

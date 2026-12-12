@@ -1,0 +1,924 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D7-dash",
+      "particles": 0,
+      "emitters": 0,
+      "draw_calls": 7,
+      "draw_calls_max": 11,
+      "post_passes": 0,
+      "texture_kb": 0,
+      "duration_ms": 983,
+      "flash_times_ms": [
+        400
+      ],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 5,
+      "layer_lint": [],
+      "bright_coverage_pct": 1.606,
+      "fullscreen_flash": false,
+      "overdraw_layers": 2,
+      "overdraw_hot_area": 0
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 1,
+    "global_particles": 0,
+    "frame_draw_calls": 14,
+    "gpu_frame_ms": 0.026,
+    "bright_coverage_pct": 1.606
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 252,
+    "peak_flashes_per_s": 1,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 14,
+      "vfx_peak": 7,
+      "non_vfx_peak": 8,
+      "no_effect_peak": 7
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D7-dash = dash（纯网格 11 个），本档峰值 0 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D7-dash": []
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 1,
+      "until_step": 59,
+      "tiers": {
+        "high": {
+          "D7-dash": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.095,
+            "covered_pct": 2.981,
+            "step": 18,
+            "t_s": 0.3,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.095,
+            "covered_pct": 2.981,
+            "step": 18,
+            "t_s": 0.3,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          }
+        },
+        "med": {
+          "D7-dash": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.095,
+            "covered_pct": 2.981,
+            "step": 18,
+            "t_s": 0.3,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.095,
+            "covered_pct": 2.981,
+            "step": 18,
+            "t_s": 0.3,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          }
+        },
+        "low": {
+          "D7-dash": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.095,
+            "covered_pct": 2.981,
+            "step": 18,
+            "t_s": 0.3,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.095,
+            "covered_pct": 2.981,
+            "step": 18,
+            "t_s": 0.3,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 0,
+      "breakdown": {
+        "D7-dash": {
+          "step": 18,
+          "t": 0.3,
+          "layers": 2,
+          "p95": 2,
+          "p95Multi": 2,
+          "max": 3,
+          "fragmentsPerCovered": 1.095,
+          "coveredPct": 2.981,
+          "hotPixels": 355,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "dash.mesh0",
+              "kind": "mesh",
+              "fragments": 2710,
+              "coveredPct": 1.836,
+              "max": 3,
+              "hotMean": 1.932,
+              "layersWithout": 1,
+              "p95Without": 1
+            },
+            {
+              "name": "dash.mesh9",
+              "kind": "mesh",
+              "fragments": 1521,
+              "coveredPct": 1.174,
+              "max": 1,
+              "hotMean": 0.104,
+              "layersWithout": 2,
+              "p95Without": 2
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D7-dash": {
+          "particles": 0,
+          "emitters": 0,
+          "draw_calls": 7,
+          "draw_calls_max": 11,
+          "texture_kb": 0,
+          "duration_ms": 983,
+          "bright_coverage_pct": 1.606,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 0,
+          "frame_draw_calls": 14,
+          "bright_coverage_pct": 1.606,
+          "peak_concurrent_effects": 1,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 1
+      },
+      "med": {
+        "D7-dash": {
+          "particles": 0,
+          "emitters": 0,
+          "draw_calls": 7,
+          "draw_calls_max": 11,
+          "texture_kb": 0,
+          "duration_ms": 983,
+          "bright_coverage_pct": 1.606,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 0,
+          "frame_draw_calls": 14,
+          "bright_coverage_pct": 1.606,
+          "peak_concurrent_effects": 1,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 1
+      },
+      "low": {
+        "D7-dash": {
+          "particles": 0,
+          "emitters": 0,
+          "draw_calls": 6,
+          "draw_calls_max": 11,
+          "texture_kb": 0,
+          "duration_ms": 983,
+          "bright_coverage_pct": 1.606,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 0,
+          "frame_draw_calls": 13,
+          "bright_coverage_pct": 1.606,
+          "peak_concurrent_effects": 1,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 1
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "手机用 low 档（像素管线本身就把场景降到 1/16 像素；残影最多 3 个、火花 9 颗；没有 bloom，没有发射器，整招 7 次以内的绘制：残影 3 + 刀光 1 + 命中 1 + 扬尘 2）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {}
+    },
+    "exported_by": "python tests/browser/lab_check.py --d7-budget-out，2026-12-12，Playwright 无头（channel=chrome），?fx=D7&tier=high|med|low&meter=full&seed=1，每档两轮（模拟 4.2 s），中景（默认机位）与近景（&cam=close）各量一遍，高亮、闪光取两者里大的；overdraw：?meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量，中景、近景各量一遍，overdraw_layers 取两者里大的",
+    "d7": {
+      "readings": {
+        "mid": {
+          "high": {
+            "peakBrightPct": 0.524,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "med": {
+            "peakBrightPct": 0.524,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "low": {
+            "peakBrightPct": 0.521,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        },
+        "close": {
+          "high": {
+            "peakBrightPct": 1.606,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "med": {
+            "peakBrightPct": 1.606,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "low": {
+            "peakBrightPct": 1.606,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          }
+        }
+      },
+      "flash_cases": {
+        "s1-normal-close": {
+          "peakBrightPct": 1.606,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-normal-mid": {
+          "peakBrightPct": 0.524,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-normal-noon-close": {
+          "peakBrightPct": 2.835,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-normal-noon-mid": {
+          "peakBrightPct": 0.705,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.25-close": {
+          "peakBrightPct": 2.162,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.25-mid": {
+          "peakBrightPct": 0.713,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.25-noon-close": {
+          "peakBrightPct": 3.841,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.25-noon-mid": {
+          "peakBrightPct": 0.77,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.4-close": {
+          "peakBrightPct": 1.668,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.4-mid": {
+          "peakBrightPct": 0.54,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.4-noon-close": {
+          "peakBrightPct": 2.897,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s1-gap0.4-noon-mid": {
+          "peakBrightPct": 0.73,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
+        "s5-normal-close": {
+          "peakBrightPct": 1.606,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-normal-mid": {
+          "peakBrightPct": 0.524,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-normal-noon-close": {
+          "peakBrightPct": 2.835,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-normal-noon-mid": {
+          "peakBrightPct": 0.705,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.25-close": {
+          "peakBrightPct": 2.2,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.25-mid": {
+          "peakBrightPct": 0.738,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.25-noon-close": {
+          "peakBrightPct": 3.792,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.25-noon-mid": {
+          "peakBrightPct": 0.795,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.4-close": {
+          "peakBrightPct": 1.644,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.4-mid": {
+          "peakBrightPct": 0.54,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.4-noon-close": {
+          "peakBrightPct": 2.886,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s5-gap0.4-noon-mid": {
+          "peakBrightPct": 0.722,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
+        "s3-off-normal-close": {
+          "peakBrightPct": 1.731,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
+        "s3-off-gap0.25-close": {
+          "peakBrightPct": 2.083,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
+        "s3-off-gap0.25-noon-close": {
+          "peakBrightPct": 4.112,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
+        "s3-low-gap0.25-noon-close": {
+          "peakBrightPct": 2.854,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        }
+      },
+      "bright_by_cam": {
+        "high": {
+          "D7-dash": {
+            "mid": 0.524,
+            "close": 1.606
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 1
+          },
+          "scene": {
+            "mid": 0.524,
+            "close": 1.606
+          }
+        },
+        "low": {
+          "D7-dash": {
+            "mid": 0.521,
+            "close": 1.606
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 1
+          },
+          "scene": {
+            "mid": 0.521,
+            "close": 1.606
+          }
+        },
+        "med": {
+          "D7-dash": {
+            "mid": 0.524,
+            "close": 1.606
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 1
+          },
+          "scene": {
+            "mid": 0.524,
+            "close": 1.606
+          }
+        }
+      },
+      "bright_limit_pct": 8.0,
+      "flash_limit_normal_per_s": 1,
+      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影暗一档。flash_times_ms 是从本轮开始算的命中时刻 [400]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，另加像素 off 与 low 档，每组模拟 8.2 s",
+      "n_windows_s": {
+        "N10": [
+          1.4,
+          2.3
+        ],
+        "N1": [
+          0.3,
+          0.9
+        ]
+      },
+      "slash_s": {
+        "sweep": 0.06,
+        "hold": 0.06,
+        "trail": 0.24
+      },
+      "timing": {
+        "high": {
+          "sweep_s": 0.033333333333333326,
+          "hold_s": 0.06666666666666665,
+          "slash_life_s": 0.3500000000000006,
+          "hit_t": 0.39999999999999997,
+          "sweep_end": 0.39999999999999997,
+          "sparks_s": 0.3500000000000008,
+          "home_s": 1.8667,
+          "ghost_max": 3,
+          "ghost_cap": 7,
+          "records": 4,
+          "spark_max": 15,
+          "want_sparks": 15,
+          "star_steps": 4,
+          "vh_min_gap_steps": 2,
+          "pose_min_gap_s": 0.16660000000000003,
+          "draw_max": 7,
+          "systems": [
+            0
+          ],
+          "conc": 1,
+          "failed": []
+        },
+        "med": {
+          "sweep_s": 0.033333333333333326,
+          "hold_s": 0.06666666666666665,
+          "slash_life_s": 0.3500000000000006,
+          "hit_t": 0.39999999999999997,
+          "sweep_end": 0.39999999999999997,
+          "sparks_s": 0.3500000000000008,
+          "home_s": 1.8667,
+          "ghost_max": 3,
+          "ghost_cap": 7,
+          "records": 4,
+          "spark_max": 12,
+          "want_sparks": 12,
+          "star_steps": 4,
+          "vh_min_gap_steps": 2,
+          "pose_min_gap_s": 0.16660000000000003,
+          "draw_max": 7,
+          "systems": [
+            0
+          ],
+          "conc": 1,
+          "failed": []
+        },
+        "low": {
+          "sweep_s": 0.033333333333333326,
+          "hold_s": 0.06666666666666665,
+          "slash_life_s": 0.3500000000000006,
+          "hit_t": 0.39999999999999997,
+          "sweep_end": 0.39999999999999997,
+          "sparks_s": 0.3500000000000008,
+          "home_s": 1.8667,
+          "ghost_max": 2,
+          "ghost_cap": 3,
+          "records": 3,
+          "spark_max": 9,
+          "want_sparks": 9,
+          "star_steps": 4,
+          "vh_min_gap_steps": 2,
+          "pose_min_gap_s": 0.16660000000000003,
+          "draw_max": 6,
+          "systems": [
+            0
+          ],
+          "conc": 1,
+          "failed": []
+        }
+      },
+      "timing_note": "实例时钟（sparks 层，顿帧 0.17 s 期间停）：sweep = 刀光出现到头挥到底、hold = 到尾开始追、slash_life = 刀光出现到收完；home_s = 角色施放 → 回到原位（N10）；sparks_s = 火花在场时长（N1）；star_steps = 白主帧画了几步（60 Hz 步，2 帧 × 30 fps）",
+      "pixel_stability": {
+        "snap-mid": {
+          "maxSwim": 0.00748,
+          "meanSwim": 0.0007,
+          "swimFrames": 8,
+          "area": 537,
+          "moved": 11,
+          "pairs": 48,
+          "error": null
+        },
+        "snap-close": {
+          "maxSwim": 0.0034,
+          "meanSwim": 0.0003,
+          "swimFrames": 9,
+          "area": 1172,
+          "moved": 23,
+          "pairs": 48,
+          "error": null
+        },
+        "nosnap-mid": {
+          "maxSwim": 0.06716,
+          "meanSwim": 0.01644,
+          "swimFrames": 21,
+          "area": 535,
+          "moved": 12,
+          "pairs": 48,
+          "error": null
+        },
+        "nosnap-close": {
+          "maxSwim": 0.01895,
+          "meanSwim": 0.00533,
+          "swimFrames": 28,
+          "area": 1173,
+          "moved": 19,
+          "pairs": 48,
+          "error": null
+        }
+      },
+      "pixel_note": "X01 pixelationPass pixelSize 4：960 × 540 → 240 × 135（场景像素 1/16）；pixelationPass 计 0 个后处理 pass（替代场景 pass，设计书 §5.1）；不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带的游动比（对齐开 / 关）",
+      "scene_overdraw_layers": {
+        "high": 2,
+        "low": 2,
+        "med": 2
+      },
+      "overdraw_by_cam": {
+        "high": {
+          "D7-dash": {
+            "mid": 2,
+            "close": 2
+          },
+          "scene": {
+            "mid": 2,
+            "close": 2
+          }
+        },
+        "med": {
+          "D7-dash": {
+            "mid": 2,
+            "close": 2
+          },
+          "scene": {
+            "mid": 2,
+            "close": 2
+          }
+        },
+        "low": {
+          "D7-dash": {
+            "mid": 2,
+            "close": 2
+          },
+          "scene": {
+            "mid": 2,
+            "close": 2
+          }
+        }
+      },
+      "overdraw_close": {
+        "high": {
+          "D7-dash": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.166,
+            "covered_pct": 4.373,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.166,
+            "covered_pct": 4.373,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          }
+        },
+        "med": {
+          "D7-dash": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.166,
+            "covered_pct": 4.373,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.166,
+            "covered_pct": 4.373,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          }
+        },
+        "low": {
+          "D7-dash": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.051,
+            "covered_pct": 14.275,
+            "step": 22,
+            "t_s": 0.3667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.051,
+            "covered_pct": 14.275,
+            "step": 22,
+            "t_s": 0.3667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          }
+        }
+      },
+      "budget_note": "post_passes = 0：像素管线替代场景 pass、不开 bloom；draw_calls 只数特效（角色、木桩是场景物体）；没有 quarks 批与贴图",
+      "overdraw_margin": {
+        "high": {
+          "D7-dash": 3,
+          "scene": 3
+        },
+        "med": {
+          "D7-dash": 2,
+          "scene": 2
+        },
+        "low": {
+          "D7-dash": 1,
+          "scene": 1
+        }
+      }
+    }
+  }
+}
