@@ -25,9 +25,10 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
   12 d3      D3「溶解消失」：两种后端加载（页面默认机位 mid、报告为默认）；三档红线（高亮 <= 3%、闪光、全屏警报）；
               溶解节奏（0.35 s 出场、1.6 s 后角色藏起、整段在 N9 的 1.6–3.6 s 里）、阈值走到终点、藏起后不再发射、三个粒子系统、
               low 档不出魂烟也没有 bloom、层清单、暗角 0.4；确定性与全段金标（5 个时刻）；两种后端对照
-  13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报）；6 次格挡用 6 个不同的槽、
+  13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报；中景、近景各量一遍）；6 次格挡用 6 个不同的槽、
               hit 事件顿帧建议值 65 / 85 ms、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
-              拖尾丝、碎屑 med 及以上，墨烟三档都不出）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
+              拖尾丝、碎屑 med 及以上，暗火花三档）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
+              正午中景的受击波纹读得出（d4_ripple_probe.py 的量法，不低于初版；暗场不变脏）；
               确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
   14 d5      D5「落地冲击波」：两种后端加载；三档红线（闪光 0、全屏警报 0、高亮 <= 10%）；一次 hit（role slam、顿帧 70 ms）、落地前 0.24 s 出场、
               落地后 3.36 s 回收（N3 / N13）、环 0.42 s（N1）、发射器数（high / med 3、low 1）、low 不出扬尘与尘冠、碎石块数、
@@ -965,19 +966,26 @@ D4_BRIGHT_LIMIT_PCT = 8.0  # 设计书 §3.2 D4 行：期望读数 高亮峰值 
 D4_N11_WINDOW_S = (1.0, 1.1)  # vfx-matrix N11：格挡 1.0–1.1 s
 D4_HITSTOP = {"normal": 0.065, "perfect": 0.085}
 D4_SPARKS = {"normal": 70, "perfect": 105}
-D4_MOBILE_NOTE = ("手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪；精防不出拖尾丝、碎屑（这两个发射器 low 档不建，墨烟三档都不出；"
+D4_MOBILE_NOTE = ("手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪、不画贴地冲击环；精防不出拖尾丝、碎屑（这两个发射器 low 档不建；"
                   "格挡组 3 个发射器）；火花、暗火花、碎裂光点约三成、贴图取 128 小图；碎片 70 片照出，一次绘制）。")
+# 正午中景普通档的受击波纹（ART-D4-FIX3 P1；量法见 tests/browser/d4_ripple_probe.py 与 p2-notes §13.9）：0.650 s 对 0.900 s，
+# 变化像素（|ΔY| > 13）与亮度增量（ΔY 的 99.5 分位）不低于初版 1eca5a2 的读数（2336 像素、+41；当时的截图同一测法重量）；
+# 暗场普通档：变化像素、亮度增量不低于、变暗像素不高于 ART-D4-FIX（59a4bf3）的读数（2017、+43、551；亮场景的改动在暗场是 0）。只在 WebGPU 下判
+D4_RIPPLE_NOON_FLOOR = {"changed": 2336, "inc": 41.0}
+D4_RIPPLE_DARK = {"changed": 2017, "inc": 43.0, "darker": 551}
 # 全段金标（WebGPU，?fx=D4&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：普通档首击星芒 / 首击波纹与火花 / 第二击接触 / 第五击后 / 碎裂；
 # 精防档（&grade=perfect）首击波纹与火花 / 第二击接触。画面有意改动时重录并在这里写明原因。
 # 2026-12-10 ART-D4 首录（碎裂光源挪到盾面外、碎屑寿命 0.7 s 之后）。
 # 2026-12-10 ART-D4-FIX 重录：6 槽取 max、波前 1.05 rad、精防结晶与回波、亮场景衬底（暗场为 0）、参差的出场前沿、碎裂沿盾面往外传 +
 #   贴地冲击环、70 片各不相同的碎片、不规则闪光圈、命中光偏紫变弱、墨烟三档都不出、热浪满幅。
+# 2026-12-11 ART-D4-FIX3 重录 1.0 / 2.3 / 3.5 s 与精防 1.0 s：连击让位（新的一击落下时老的波纹、结晶压暗）、贴地冲击环后带收窄、
+#   0.45 s 提早淡完、外沿不再起锯齿。0.6 / 0.75 s 两档不变（暗场、第二击之前：亮场景的改动在暗场是 0，让位还没起作用）。
 D4_GOLDEN_TIMES = (0.6, 0.75, 1.0, 2.3, 3.5)
 D4_GOLDEN_PERFECT_TIMES = (0.75, 1.0)
 D4_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.6": ("38bf2cdf", 0.0760), "0.75": ("a0530179", 0.0190), "1": ("3a6178a2", 0.0678), "2.3": ("94c18537", 0.0109), "3.5": ("31e3e049", 0.5181),
+    "0.6": ("38bf2cdf", 0.0760), "0.75": ("a0530179", 0.0190), "1": ("b89f2116", 0.0678), "2.3": ("5c2b2c93", 0.0109), "3.5": ("4e91395b", 0.3418),
 }
-D4_GOLDEN_PERFECT: dict[str, tuple[str, float]] = {"0.75": ("5ae3100f", 0.2360), "1": ("5659e243", 0.9576)}
+D4_GOLDEN_PERFECT: dict[str, tuple[str, float]] = {"0.75": ("5ae3100f", 0.2360), "1": ("72e82651", 0.8491)}
 D4_PARITY_TIMES = (0.75, 3.5)
 
 JS_D4_SEEK_CAPTURE = """async (o) => {
@@ -1009,12 +1017,11 @@ JS_D4_RUN = """async (o) => {
       if (inst.def.id === 'parry' && inst.slot && inst.slot.active) {
         const k = inst.spawnIndex;
         let r = par.get(k);
-        if (!r) { r = { index: k, first: s, end: -1, grade: inst.grade, sparks: 0, arcs: 0, strands: 0, ink: 0, inkSparks: 0, debris: 0, haze: 0, flashMesh: 0, ringSlot: inst.ringSlot, emitters: 0 }; par.set(k, r); }
+        if (!r) { r = { index: k, first: s, end: -1, grade: inst.grade, sparks: 0, arcs: 0, strands: 0, inkSparks: 0, debris: 0, haze: 0, flashMesh: 0, ringSlot: inst.ringSlot, emitters: 0, ink: inst.ink !== undefined }; par.set(k, r); }
         r.sparks = Math.max(r.sparks, inst.sparks.ps.particleNum);
         r.arcs = Math.max(r.arcs, inst.arcs.ps.particleNum);
-        const pn = (e) => (e ? e.ps.particleNum : 0); // 拖尾丝、碎屑 low 档不建、墨烟三档不建（null）
+        const pn = (e) => (e ? e.ps.particleNum : 0); // 拖尾丝、碎屑 low 档不建（null）
         r.strands = Math.max(r.strands, pn(inst.strands));
-        r.ink = Math.max(r.ink, pn(inst.ink));
         r.inkSparks = Math.max(r.inkSparks, pn(inst.inkSparks));
         r.debris = Math.max(r.debris, pn(inst.debris));
         r.emitters = inst.systems.length;
@@ -1048,7 +1055,7 @@ JS_D4_RUN = """async (o) => {
 
 def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bool, dict]:
     """JS_D4_RUN 的结果按档位 / 格挡档判：6 次格挡用 6 个不同的槽、hit 事件的顿帧建议值、每次格挡 1.0–1.1 s 回收、火花颗数、
-    精防层按档开关（热浪只 high；拖尾丝、碎屑 med 及以上；墨烟三档都不出；暗火花三档）、格挡实例的发射器数（low 3、其余 5）、70 片碎片、
+    精防层按档开关（热浪只 high；拖尾丝、碎屑 med 及以上；暗火花三档；墨烟的代码已删）、格挡实例的发射器数（low 3、其余 5）、70 片碎片、
     命中点在椭球面上、同时在场 <= 4、层清单。"""
     ps = r["parries"]
     spans = [round((p["end"] - p["first"]) / 60, 4) for p in ps if p["end"] > 0]
@@ -1060,7 +1067,6 @@ def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bo
     layer = {
         "strands": perfect and tier in ("high", "med"),
         "debris": perfect and tier in ("high", "med"),
-        "ink": False,  # ART-D4-FIX：墨烟三档都不出
         "inkSparks": perfect,
         "haze": perfect and tier == "high",
     }
@@ -1075,7 +1081,7 @@ def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bo
           and len(ev) == 6 and all(abs(h["hitStop"] - D4_HITSTOP[grade]) < 1e-9 for h in ev)
           and facts["roles"] == (["perfect"] if perfect else ["block"])
           and all(abs(n - want_sparks) <= 1 for n in facts["sparks"])
-          and all(facts["layers_on"].values()) and all(p["arcs"] > 0 and p["flashMesh"] > 0 for p in ps)
+          and all(facts["layers_on"].values()) and all(p["arcs"] > 0 and p["flashMesh"] > 0 and not p["ink"] for p in ps)
           and facts["emitters"] == [facts["want_emitters"]]
           and r["shards"] == 70 and r["motes"] > 0 and r["demo"]["brk"] and r["demo"]["brk"]["shards"] == 70
           and all(x is not None and x < 1e-6 for x in r["onSurface"]) and len(r["onSurface"]) == 6
@@ -1122,6 +1128,40 @@ def _d4_apply_peaks(doc: dict, peaks: dict, tier: str) -> None:
         doc["_meta"]["mobile_tier"]["over_limit"] = {k: v for k, v in over.items() if v}
 
 
+def _d4_apply_bright(doc: dict, mid: dict, close: dict, tier: str) -> dict:
+    """高亮屏占比、闪光每秒峰值：中景（mid，导出时的那份 budgetJson）与近景（close）各档各组取大的写回预算 JSON（顶层按 tier 档），
+    返回 { 档: { 组: { mid, close } } } 的对照表。"""
+    def fx_bright(b: dict) -> dict:
+        row = {fx["id"]: fx.get("bright_coverage_pct") for fx in b.get("effects", [])}
+        row["scene"] = (b.get("scene") or {}).get("bright_coverage_pct")
+        row["flashes"] = (b.get("_meta") or {}).get("peak_flashes_per_s")
+        return row
+    big = lambda x, y: y if x is None else x if y is None else max(x, y)  # noqa: E731
+    table: dict = {}
+    tiers = doc["_meta"].get("tiers") or {}
+    for t in set(mid) | set(close):
+        a, b = fx_bright(mid.get(t) or {}), fx_bright(close.get(t) or {})
+        table[t] = {k: {"mid": a.get(k), "close": b.get(k)} for k in sorted(set(a) | set(b))}
+        row = tiers.get(t) or {}
+        for k in table[t]:
+            v = big(a.get(k), b.get(k))
+            if k == "flashes":
+                if "peak_flashes_per_s" in row:
+                    row["peak_flashes_per_s"] = v
+            elif isinstance(row.get(k), dict):
+                row[k]["bright_coverage_pct"] = v
+                row[k]["bright_cam"] = "close" if (b.get(k) or 0) > (a.get(k) or 0) else "mid"
+        if t == tier:
+            for fx in doc["effects"]:
+                if fx["id"] in table[t]:
+                    fx["bright_coverage_pct"] = big(a.get(fx["id"]), b.get(fx["id"]))
+            if isinstance(doc.get("scene"), dict) and "bright_coverage_pct" in doc["scene"]:
+                doc["scene"]["bright_coverage_pct"] = big(a.get("scene"), b.get("scene"))
+            if "peak_flashes_per_s" in doc["_meta"]:
+                doc["_meta"]["peak_flashes_per_s"] = big(a.get("flashes"), b.get("flashes"))
+    return table
+
+
 def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: str, results: list[dict], guarded, args, out: dict) -> None:
     """D4 的浏览器检查：加载、三档 × 两档格挡的红线（高亮 <= 8%）、结构与节奏、N / P 键、确定性与全段金标、两种后端对照；
     --d4-budget-out 时另导出预算 JSON（精防档：两档里层数最多、最亮的那一档）。"""
@@ -1137,18 +1177,21 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             results.append(check(f"13-d4-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], cam=actual["cam"], console=list(lab.console)))
         guarded(f"13-d4-load-{be}", load)
 
-    budgets, overdraw, overdraw_close, readings = {}, {}, {}, {}
+    budgets, budgets_close, overdraw, overdraw_close, readings, readings_close = {}, {}, {}, {}, {}, {}
     for tier in ("high", "med", "low"):
         for grade in ("normal", "perfect"):
             def tiers(tier=tier, grade=grade):
-                lab.open(f"fx=D4&tier={tier}&meter=full&seed=1&grade={grade}{fq(primary)}")
-                r = page.evaluate(JS_WAIT_SIM, D4_CYCLE_SIM_S)
-                ok = (r["peakBrightPct"] <= D4_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= RED["flashes_per_s"]
-                      and r["alarms"] == 0 and r["meterSamples"] > 0 and r["peakParticles"] > 0 and not lab.console)
-                readings[f"{tier}-{grade}"] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"], "peakParticles": r["peakParticles"]}
-                results.append(check(f"13-d4-tier-{tier}-{grade}", ok, method, bright_limit_pct=D4_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
+                # 高亮、闪光中景（页面默认机位）、近景（&cam=close）各量一遍（ART-D4-FIX3：原来只量中景）；预算取两者里大的
+                for cam, tag, store, bstore in (("", "", readings, budgets), ("&cam=close", "-close", readings_close, budgets_close)):
+                    lab.open(f"fx=D4&tier={tier}&meter=full&seed=1&grade={grade}{cam}{fq(primary)}")
+                    r = page.evaluate(JS_WAIT_SIM, D4_CYCLE_SIM_S)
+                    ok = (r["peakBrightPct"] <= D4_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= RED["flashes_per_s"]
+                          and r["alarms"] == 0 and r["meterSamples"] > 0 and r["peakParticles"] > 0 and not lab.console)
+                    store[f"{tier}-{grade}"] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"], "peakParticles": r["peakParticles"]}
+                    results.append(check(f"13-d4-tier-{tier}-{grade}{tag}", ok, method, bright_limit_pct=D4_BRIGHT_LIMIT_PCT, console=list(lab.console), **r))
+                    if args.d4_budget_out and grade == "perfect":
+                        bstore[tier] = page.evaluate("() => __lab.budgetJson()")
                 if args.d4_budget_out and grade == "perfect":
-                    budgets[tier] = page.evaluate("() => __lab.budgetJson()")
                     # overdraw 中景（页面默认机位）、近景（?cam=close）各量一遍；预算取两者里大的那个（ART-D4-FIX）
                     for cam, store in (("", overdraw), ("&cam=close", overdraw_close)):
                         lab.open(f"fx=D4&tier={tier}&seed=1&grade=perfect&meter=overdraw&paused=1&once=1&evidence=1&hud=0{cam}{fq(primary)}")
@@ -1173,6 +1216,22 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             results.append(check(f"13-d4-run-{tag}", ok, method, console=list(lab.console), facts=facts,
                                  **{k: v for k, v in r.items() if k not in ("parries", "hits")}, parries=r["parries"], hit_events=r["hits"]))
         guarded(f"13-d4-run-{tag}", structure)
+
+    # 正午中景普通档的受击波纹读得出（ART-D4-FIX3 P1，量法见 d4_ripple_probe.py）；暗场普通档不变脏。只在 WebGPU 下判（门槛按 WebGPU 截图定）
+    def ripple():
+        from d4_ripple_probe import measure_case
+        lab.console.clear()
+        got = {c: measure_case(page, lab.base, c, fq(primary)) for c in ("noon-normal", "dark-normal")}
+        out["d4_ripple"] = got
+        if got["noon-normal"]["backend"] != "WebGPU":
+            results.append(check("13-d4-noon-ripple", None, method, reason="主后端不是 WebGPU，跳过（门槛按 WebGPU 截图定）", got=got))
+            return
+        n, dk = got["noon-normal"], got["dark-normal"]
+        ok = (n["changed"] >= D4_RIPPLE_NOON_FLOOR["changed"] and n["inc"] >= D4_RIPPLE_NOON_FLOOR["inc"]
+              and dk["changed"] >= D4_RIPPLE_DARK["changed"] and dk["inc"] >= D4_RIPPLE_DARK["inc"] and dk["darker"] <= D4_RIPPLE_DARK["darker"]
+              and not lab.console)
+        results.append(check("13-d4-noon-ripple", ok, method, got=got, noon_floor=D4_RIPPLE_NOON_FLOOR, dark=D4_RIPPLE_DARK, console=list(lab.console)))
+    guarded("13-d4-noon-ripple", ripple)
 
     # N / P 键：切换格挡档（从下一击起生效），和 ?grade= 同一个开关
     def keys():
@@ -1244,16 +1303,22 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         by = (f"python tests/browser/lab_check.py --d4-budget-out，{time.strftime('%Y-%m-%d')}，{method}，"
               f"?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1{fq(primary)}，每档一轮完整（模拟 {D4_CYCLE_SIM_S} s）；"
               f"overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量")
-        by += "；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers 取两者里大的"
+        by += "；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers、高亮屏占比、闪光都取两者里大的"
         doc = d1_budget(budgets, overdraw, by, "high", D4_MOBILE_NOTE)
         peaks_mid = {t: overdraw_peaks(o["frames"]) for t, o in overdraw.items() if o and o.get("available") and o.get("frames")}
         peaks_close = {t: overdraw_peaks(o["frames"]) for t, o in overdraw_close.items() if o and o.get("available") and o.get("frames")}
         peaks = _d4_merge_peaks(peaks_mid, peaks_close)
         _d4_apply_peaks(doc, peaks, "high")
+        bright_by_cam = _d4_apply_bright(doc, budgets, budgets_close, "high")
         doc["_meta"]["d4"] = {
             "grade": "perfect",
             "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
             "readings": readings,
+            "readings_close": readings_close,
+            "bright_flash_by_cam": bright_by_cam,
+            "bright_flash_note": ("高亮屏占比、闪光（每秒峰值）中景（页面默认机位）与近景（&cam=close）各量一遍（ART-D4-FIX3），各组与整体取两者里大的；"
+                                  "low 档闪光读数 0 的原因：没有 bloom，且 low 档不画贴地冲击环（ringOn），格挡的星芒、闪光圈和碎裂那一下照常走 "
+                                  "requestFlash，但亮度跳变的面积到不了闪光计的门槛（18 × 14 块里同时跳变的块数）"),
             "bright_limit_pct": D4_BRIGHT_LIMIT_PCT,
             "bright_note": "设计书 §3.2 D4 行的期望读数：高亮峰值 <= 8%；bright_coverage_pct 是整段（bright: 'all'）峰值",
             "n11_window_s": list(D4_N11_WINDOW_S),
@@ -1278,7 +1343,8 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             fx = {e["id"]: e for e in b.get("effects", [])}
             shape[t] = {
                 "draw_calls": {k: (v.get("draw_calls"), v.get("draw_calls_max")) for k, v in fx.items()},
-                "bright": max((v.get("bright_coverage_pct") or 0) for v in fx.values()) if fx else None,
+                "bright": max([(v.get("bright_coverage_pct") or 0) for v in fx.values()]
+                              + [(v.get("bright_coverage_pct") or 0) for v in (budgets_close.get(t) or {}).get("effects", [])]) if fx else None,
                 "overdraw": {k: (peaks.get(t) or {}).get(k, {}).get("layers") for k in fx},
                 "scene_overdraw": (peaks.get(t) or {}).get("scene", {}).get("layers"),
                 "block_duration_ms": (fx.get("D4-block") or {}).get("duration_ms"),
@@ -1290,7 +1356,7 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                     and all(v["bright"] is not None and v["bright"] <= D4_BRIGHT_LIMIT_PCT for v in shape.values())
                     and all(all(x is not None and x <= lim[t] for x in v["overdraw"].values()) for t, v in shape.items())
                     and all(v["scene_overdraw"] is not None and v["scene_overdraw"] <= lim[t] - 1 for t, v in shape.items())
-                    and len(peaks_close) == 3 and len(peaks_mid) == 3
+                    and len(peaks_close) == 3 and len(peaks_mid) == 3 and len(budgets_close) == 3
                     and all(v["block_duration_ms"] is not None and D4_N11_WINDOW_S[0] * 1000 <= v["block_duration_ms"] <= D4_N11_WINDOW_S[1] * 1000 for v in shape.values())
                     and all(v["concurrent"] is not None and v["concurrent"] <= 4 for v in shape.values())
                     and shape["high"]["post_passes"] == [0, 2] and shape["med"]["post_passes"] == [0, 2] and shape["low"]["post_passes"] == [0, 0])

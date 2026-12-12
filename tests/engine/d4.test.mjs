@@ -1,6 +1,7 @@
 // D4「护盾受击」的纯函数单测（ART-D4）：出场 outBack、椭球半径、受击环形缓冲 6 槽、波纹波前与包络、椭球点 / 法线 / 方向、
-// 命中点抽样、70 片碎片布局（不对称、尺寸各异）、碎片闭式运动、闪光包络、两档格挡参数与档位开关、墨烟图集；
-// ART-D4-FIX：碎片轮廓各不相同（shardShapes）、碎裂从最后一击处往外传（crumbleGate）、贴地冲击环、亮场景系数、墨烟受光的编码
+// 命中点抽样、70 片碎片布局（不对称、尺寸各异）、碎片闭式运动、闪光包络、两档格挡参数与档位开关、ink_puff 图集（D4 已不用）；
+// ART-D4-FIX：碎片轮廓各不相同（shardShapes）、碎裂从最后一击处往外传（crumbleGate）、贴地冲击环、亮场景系数、碎屑受光的编码；
+// ART-D4-FIX3：连击让位（rippleYield）、贴地冲击环提早淡完（groundRingFade）、墨烟代码删掉
 //
 // 运行：node --test "tests/engine/*.test.mjs"
 import test from 'node:test';
@@ -13,8 +14,8 @@ import { VfxRng } from '../../code/threejs/rng.js';
 import {
 	SHIELD, PARRY, parryGrade, parryLayerOn, outBack, shieldPopScale, shieldRadii, rippleFront, rippleGain, HitRing,
 	ellipsoidPoint, ellipsoidNormal, ellipsoidDir, angleBetween, pickHitDir, shardLayout, shardOffset, shardScale,
-	flashGain, flashRingFade, flashRingRadius, shieldPhase, shatterSpan, shardShapes, crumbleGate, groundRingRadius, sceneLit,
-	encodeInkLight, decodeInkLight, INK_LIGHT_RANGE
+	flashGain, flashRingFade, flashRingRadius, shieldPhase, shatterSpan, shardShapes, crumbleGate, groundRingRadius, groundRingFade, sceneLit,
+	rippleYield, encodeInkLight, decodeInkLight, INK_LIGHT_RANGE
 } from '../../code/threejs/recipes/shield-core.js';
 
 const ROOT = join( dirname( fileURLToPath( import.meta.url ) ), '..', '..' );
@@ -31,10 +32,11 @@ test( '参数照设计书 §3.2 D4 行：6 槽、0.3 s outBack、70 片；顿帧
 	assert.equal( PARRY.grades.normal.sparks, 70 );
 	assert.equal( PARRY.grades.perfect.sparks, 105 );
 	assert.ok( PARRY.duration >= 1.0 && PARRY.duration <= 1.1 );
-	// 精防独有：拖尾丝、暗烟、碎屑、热浪；普通档全是 0
+	// 精防独有：拖尾丝、暗火花（设计书的「暗烟」）、碎屑、热浪；普通档全是 0。墨烟不做（ART-D4-FIX3 删掉参数与代码）
 	const N = PARRY.grades.normal, P = PARRY.grades.perfect;
-	assert.deepEqual( [ N.strands, N.ink, N.inkSparks, N.debris, N.haze ], [ 0, 0, 0, 0, false ] );
-	assert.ok( P.strands > 0 && P.ink > 0 && P.inkSparks > 0 && P.debris > 0 && P.haze === true );
+	assert.deepEqual( [ N.strands, N.inkSparks, N.debris, N.haze ], [ 0, 0, 0, false ] );
+	assert.ok( P.strands > 0 && P.inkSparks > 0 && P.debris > 0 && P.haze === true );
+	assert.ok( ! ( 'ink' in N ) && ! ( 'ink' in P ), '两档都没有墨烟参数' );
 	// 精防更亮、更大、更利（波带更窄）
 	assert.ok( P.star.size > N.star.size && P.star.hdr > N.star.hdr && P.ring.size > N.ring.size && P.ring.opacity > N.ring.opacity );
 	assert.ok( P.ripple > N.ripple && P.rippleWidth < N.rippleWidth );
@@ -44,12 +46,13 @@ test( '参数照设计书 §3.2 D4 行：6 槽、0.3 s outBack、70 片；顿帧
 
 } );
 
-test( '档位开关：热浪只 high；拖尾丝、碎屑 med 及以上；墨烟三档都不出（ART-D4-FIX：正常视距看不出、却是格挡组 overdraw 最大来源，砍掉）', () => {
+test( '档位开关：热浪只 high；拖尾丝、碎屑 med 及以上；暗火花三档都出；档位表里没有墨烟（ART-D4-FIX 砍掉、ART-D4-FIX3 删掉代码）', () => {
 
 	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'haze', t ) ), [ true, false, false ] );
 	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'strands', t ) ), [ true, true, false ] );
 	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'debris', t ) ), [ true, true, false ] );
-	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'ink', t ) ), [ false, false, false ] );
+	assert.deepEqual( [ 'high', 'med', 'low' ].map( ( t ) => parryLayerOn( 'inkSparks', t ) ), [ true, true, true ] );
+	assert.deepEqual( Object.keys( PARRY.tiers ).sort(), [ 'debris', 'haze', 'strands' ] );
 
 } );
 
@@ -295,6 +298,57 @@ test( '连挡 6 槽分得开：单槽波前收到 1.05 rad 内（6 道波纹各�
 
 } );
 
+test( '连击让位（ART-D4-FIX3）：单击不让；连挡时越新越亮、最新的一道满亮；新的一击在 yieldIn 内慢慢压下老的，不是一帧跳暗', () => {
+
+	const E = SHIELD.empty, Y = SHIELD.ripple.yield;
+	// 单击：其余槽是空的（哨兵年龄最老），不算更新的
+	assert.equal( rippleYield( [ 0.3, E, E, E, E, E ], 0 ), 1 );
+	// ?volley=1 的 1.15 s：6 击依次 0.55 … 1.05 s，年龄 0.6 / 0.5 / … / 0.1
+	const ages = [ 0.6, 0.5, 0.4, 0.3, 0.2, 0.1 ];
+	const g = ages.map( ( _, i ) => rippleYield( ages, i ) );
+	assert.equal( g[ 5 ], 1, '最新的一道不让' );
+	for ( let i = 0; i < 5; i ++ ) assert.ok( g[ i ] < g[ i + 1 ], `越老越暗：${ g.join( ' / ' ) }` );
+	assert.ok( Math.abs( g[ 4 ] - Y ) < 1e-9 && Math.abs( g[ 0 ] - Math.pow( Y, 5 ) ) < 1e-9 );
+	// 0.4 s 一下的正常节奏：第二击刚落下（年龄 0）时第一道还没被压，yieldIn 之后压到 yield 倍
+	assert.equal( rippleYield( [ 0.4, 0, E, E, E, E ], 0 ), 1 );
+	const mid = rippleYield( [ 0.4 + SHIELD.ripple.yieldIn / 2, SHIELD.ripple.yieldIn / 2, E, E, E, E ], 0 );
+	assert.ok( mid < 1 && mid > Y, `过渡中 ${ mid }` );
+	assert.ok( Math.abs( rippleYield( [ 0.5, 0.1, E, E, E, E ], 0 ) - Y ) < 1e-9 );
+	// 和环形缓冲一起用：顺序无关（按年龄比，不按槽号）
+	const ring = new HitRing();
+	for ( let k = 0; k < 6; k ++ ) {
+
+		ring.add( [ 1, k, 0 ] );
+		ring.step( 0.1 );
+
+	}
+
+	const ys = Array.from( ring.ages, ( _, i ) => rippleYield( ring.ages, i ) );
+	assert.equal( Math.max( ...ys ), 1 );
+	assert.equal( ys.filter( ( v ) => v === 1 ).length, 1 );
+
+} );
+
+test( '贴地冲击环提早淡完（ART-D4-FIX3）：attack 秒内升起、之后单调减；走到 85% 时已不到 3%（不留暗盘）', () => {
+
+	const R = SHIELD.ring;
+	assert.equal( groundRingFade( 0 ), 0 );
+	assert.equal( groundRingFade( 1 ), 0 );
+	assert.ok( groundRingFade( R.attack / R.life ) > 0.85 );
+	let prev = Infinity;
+	for ( let i = 2; i <= 20; i ++ ) {
+
+		const v = groundRingFade( i / 20 );
+		assert.ok( v <= prev + 1e-12 );
+		prev = v;
+
+	}
+
+	assert.ok( groundRingFade( 0.85 ) < 0.03, `${ groundRingFade( 0.85 ) }` );
+	assert.ok( R.life <= 0.45 );
+
+} );
+
 test( '碎片轮廓（ART-D4-FIX）：70 片可重放、3–6 个角都有、各不相同；原点在多边形里面（可扇形三角化）、最远角离原点 1、厚度逐角不同', () => {
 
 	const A = shardShapes( 70 ), B = shardShapes( 70 );
@@ -375,7 +429,7 @@ test( '亮场景系数：暗场（lum 0.13）0、正午（0.57）1、没灯 0；
 
 } );
 
-test( '墨烟受光的编码（写进粒子颜色、着色器按显示值 → 线性解码）：三种解码方式往返一致、单调、夹在 0..INK_LIGHT_RANGE', () => {
+test( '碎屑受光的编码（写进粒子颜色、着色器按显示值 → 线性解码）：三种解码方式往返一致、单调、夹在 0..INK_LIGHT_RANGE', () => {
 
 	for ( const mode of [ 'srgb', 'fast', 'linear' ] ) {
 
@@ -395,7 +449,7 @@ test( '墨烟受光的编码（写进粒子颜色、着色器按显示值 → �
 
 } );
 
-test( '墨烟图集 ink_puff（shield.py 代码生成）：2 × 2 格每格一团、格边透明（mipmap 不串格）、团与团形状不同', async () => {
+test( '图集 ink_puff（shield.py 代码生成；D4 的墨烟已删，图集清单里还留着）：2 × 2 格每格一团、格边透明（mipmap 不串格）、团与团形状不同', async () => {
 
 	for ( const [ file, size ] of [ [ 'ink_puff_2x2_256.png', 256 ], [ 'ink_puff_2x2_128.png', 128 ] ] ) {
 

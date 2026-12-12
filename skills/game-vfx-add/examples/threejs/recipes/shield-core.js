@@ -9,7 +9,7 @@
 //           （crumble 0.18 s、碎片按离受击点的远近晚出生，最多 0.12 s）；rollshade 那圈朝相机的环换成贴地扩散的冲击环；
 //           碎片不再是同一个五边形，每片一个自己的不规则多边形（shardShapes，3–6 个角、常带一个尖角、厚度逐角不同）。
 //   两档格挡 —— XSXB-Slash examples/parry_fable/recipe.json（普通 / 精防）：顿帧 65 / 85 ms、震屏、星芒与闪光圈的包络、火花 70 / 105、
-//           精防另有拖尾丝 12 根、墨烟 10 团 + 暗火花 32、碎屑 26 片（落地弹 0.32）、折射环。数值按本引擎的尺度和画面重新定过（见 PARRY 注释）。
+//           精防另有拖尾丝 12 根、墨烟 10 团（本仓不做，见 PARRY 注释）+ 暗火花 32、碎屑 26 片（落地弹 0.32）、折射环。数值按本引擎的尺度和画面重新定过。
 // 这里只放数和公式；画法在 M03-shield.js（护盾）与 C07-parry.js（格挡命中）。
 
 import { mulberry32 } from '../rng.js';
@@ -29,12 +29,13 @@ const sstep = ( a, b, x ) => {
  *   fit        包住角色的椭球：rx = max(半径 × radius, 身高 × width)、ry = 身高 × height（rollshade）
  *   ripple     波纹：life 寿命、reach 波前最远走到的测地角、rate 先快后慢的速率（波前 = reach × (1 − e^(−rate × 年龄))）、
  *              width 波带宽（测地角，普通 / 精防取 PARRY.grades 的 rippleWidth）。返修：reach 1.65 → 1.05（连挡 6 槽时一道波纹只占盾面一块，
- *              6 道分得开；单击时仍走过可见那半边的一半多）
+ *              6 道分得开；单击时仍走过可见那半边的一半多）。yield / yieldIn：连击让位（rippleYield，ART-D4-FIX3）
  *   overload   破碎前的过载闪烁时长；crumble 球面从最后一击处往外碎完的时长（返修 0.12 → 0.18：碎裂前沿走得看得见）
  *   shards     碎片：count 片数、life / speed / size / aspect / thick / spin 区间、gravity 重力、drag 线性阻尼（1/s）、
  *              bias 最后一次受击那一侧的偏重（那边飞得快、片更大）、lift 往上的初速分量、wave 背面比受击处晚出生的最长时间（跟着碎裂前沿走）
- *   ring       贴地冲击环（碎裂那一下从盾脚往外推）：life 时长、from / to 起止半径（护盾水平半径的倍数）、trail 后面那道宽带的速度比
- *              （前沿快而细、后带慢而宽：一道有厚度、有速度差的冲击前沿）
+ *   ring       贴地冲击环（碎裂那一下从盾脚往外推）：life 时长、from / to 起止半径（护盾水平半径的倍数）、trail 后面那道带的速度比
+ *              （前沿快而细、后带慢一些：一道有速度差的冲击前沿）、attack / fadePow 整体淡出（groundRingFade；ART-D4-FIX3：0.5 → 0.45 s、
+ *              幂 1.2 → 2.2，走到外圈前就淡完，不留暗盘）
  *   motes      碎裂后留在空中的细碎光点：count、life、speed
  */
 export const SHIELD = Object.freeze( {
@@ -44,7 +45,7 @@ export const SHIELD = Object.freeze( {
 	popFrom: 0.85,
 	reveal: 0.35,
 	fit: Object.freeze( { radius: 1.35, width: 0.42, height: 0.62 } ),
-	ripple: Object.freeze( { life: 1.0, reach: 1.05, rate: 3.4 } ),
+	ripple: Object.freeze( { life: 1.0, reach: 1.05, rate: 3.4, yield: 0.5, yieldIn: 0.06 } ),
 	overload: 0.22,
 	crumble: 0.18,
 	shards: Object.freeze( {
@@ -52,7 +53,7 @@ export const SHIELD = Object.freeze( {
 		size: Object.freeze( [ 0.045, 0.15 ] ), aspect: Object.freeze( [ 0.4, 1 ] ), thick: Object.freeze( [ 0.16, 0.34 ] ),
 		spin: Object.freeze( [ 3, 13 ] ), bias: 0.65, lift: 0.9, wave: 0.12
 	} ),
-	ring: Object.freeze( { life: 0.5, from: 0.9, to: 2.4, trail: 0.7 } ),
+	ring: Object.freeze( { life: 0.45, from: 0.9, to: 2.4, trail: 0.7, attack: 0.025, fadePow: 2.2 } ),
 	motes: Object.freeze( { count: 34, life: Object.freeze( [ 0.5, 0.9 ] ), speed: Object.freeze( [ 0.3, 1.1 ] ) } )
 } );
 
@@ -71,7 +72,8 @@ export const SHIELD = Object.freeze( {
  *                             受击凹陷（护盾半径的比例）
  *   arcs                      沿盾面滑开的电弧碎光（两档都有，撑住 0.3–1.0 s 这一段）
  *   strands                   精防：拖尾丝（XSXB ribbon 12 根、宽 0.0076、带长 0.26 s、48° 锥）
- *   ink / inkSparks           精防：墨烟团数（XSXB 10 团、不透明度 0.78；返修 7 团、画在护盾之后，压在亮的盾面上读得出）与暗火花（32）
+ *   inkSparks                 精防：暗火花（XSXB 32）。XSXB 的墨烟（10 团）本仓不做：正常视距读不出（暗团压在亮盾面上只是几个小黑点），
+ *                             却是格挡组 overdraw 的最大来源（ART-D4-FIX 砍掉，ART-D4-FIX3 删掉代码）；精防的暗色层由暗火花、碎屑承担
  *   debris                    精防：碎屑（XSXB 26 片 0.004–0.011 m、1.2–4.8 m/s、落地弹 0.32；尺寸放大到看得见）
  *   haze                      精防：热浪折射环（XSXB 30 px @720p、1.45 m、0.33 s）
  */
@@ -86,7 +88,7 @@ export const PARRY = Object.freeze( {
 			light: Object.freeze( { intensity: 0.55, distance: 1.5, release: 0.12 } ),
 			ripple: 1, rippleWidth: 0.07, dent: 0.035,
 			arcs: 14,
-			strands: 0, ink: 0, inkSparks: 0, debris: 0, haze: false
+			strands: 0, inkSparks: 0, debris: 0, haze: false
 		} ),
 		perfect: Object.freeze( {
 			hitStop: 0.085, shake: 0.24, power: 1.3,
@@ -96,14 +98,13 @@ export const PARRY = Object.freeze( {
 			light: Object.freeze( { intensity: 0.85, distance: 1.8, release: 0.16 } ),
 			ripple: 1.45, rippleWidth: 0.05, dent: 0.05,
 			arcs: 20,
-			strands: 12, ink: 7, inkSparks: 32, debris: 26, haze: true
+			strands: 12, inkSparks: 32, debris: 26, haze: true
 		} )
 	} ),
-	// 哪一档出哪些精防层（设计书 D4 行：热浪只 high；拖尾丝、碎屑 med 及以上）；本档用不到的发射器不建（low 档格挡组只有 3 个发射器，
-	// PC low / 手机 high 上限 4）。ART-D4-FIX：墨烟三档都不出 —— 正常视距读不出来（暗团压在亮盾面上也只是几个小黑点），
-	// 却是格挡组 overdraw 的最大来源；精防的暗色层由暗火花、碎屑承担。代码与 ink_puff 图集留着，要用时把档位加回这里
+	// 哪一档出哪些精防层（设计书 D4 行：热浪只 high；拖尾丝、碎屑 med 及以上；暗火花三档都出）；本档用不到的发射器不建
+	// （low 档格挡组只有火花、电弧碎光、暗火花 3 个发射器，PC low / 手机 high 上限 4）
 	tiers: Object.freeze( {
-		strands: Object.freeze( [ 'high', 'med' ] ), debris: Object.freeze( [ 'high', 'med' ] ), ink: Object.freeze( [] ), haze: Object.freeze( [ 'high' ] )
+		strands: Object.freeze( [ 'high', 'med' ] ), debris: Object.freeze( [ 'high', 'med' ] ), haze: Object.freeze( [ 'high' ] )
 	} )
 } );
 
@@ -114,7 +115,7 @@ export function parryGrade( name ) {
 
 }
 
-/** 精防层在这一档出不出：layer = 'strands' | 'debris' | 'ink' | 'haze'。 */
+/** 精防层在这一档出不出：layer = 'strands' | 'debris' | 'haze'（不在档位表里的层三档都出）。 */
 export function parryLayerOn( layer, tier ) {
 
 	const list = PARRY.tiers[ layer ];
@@ -156,6 +157,21 @@ export function rippleGain( age, S = SHIELD ) {
 
 	if ( age < 0 || age >= S.ripple.life ) return 0;
 	return sstep( 0, 0.02, age ) * Math.pow( 1 - age / S.ripple.life, 2.6 );
+
+}
+
+/**
+ * 连击让位（ART-D4-FIX3）：槽 i 的波纹（波带、暗谷、余辉、精防结晶）亮度乘 yield^n，n = 比它新的那几道（每道按它自己的年龄在
+ * yieldIn 秒里从 0 涨到 1：新的一击落下时老的在这几十毫秒里让开，不是一帧跳暗）。6 道同时在场时最新的两三道亮、老的退成淡纹，
+ * 各道分得开；0.4 s 一下的正常节奏里，上一道这时已经退到三成以下，再压一些。ages = 各槽年龄（空槽是哨兵 SHIELD.empty，不算更新的）。
+ * 和 M03 着色器里的写法一致（这里给单测用）。
+ */
+export function rippleYield( ages, i, S = SHIELD ) {
+
+	const R = S.ripple, a = ages[ i ];
+	let n = 0;
+	for ( let j = 0; j < ages.length; j ++ ) if ( j !== i && ages[ j ] + 1e-4 <= a ) n += sstep( 0, R.yieldIn, ages[ j ] );
+	return Math.pow( R.yield, n );
 
 }
 
@@ -431,6 +447,18 @@ export function groundRingRadius( x, S = SHIELD ) {
 
 }
 
+/**
+ * 贴地冲击环的整体淡出（年龄比例 x = 0..1）：attack 秒升满，之后 (1 − x)^fadePow（ART-D4-FIX3：原来 (1 − x)^1.2、0.5 s，
+ * 走到外圈时还剩一成、留下一块暗盘；现在 0.45 s、幂 2.2，走到外圈前就淡完）。
+ */
+export function groundRingFade( x, S = SHIELD ) {
+
+	const R = S.ring;
+	if ( x <= 0 || x >= 1 ) return 0;
+	return Math.pow( 1 - x, R.fadePow ) * sstep( 0, R.attack / R.life, x );
+
+}
+
 /** 场景有多亮（Director.ambientLight 的 lum，null = 场景里没有灯）→ 0..1：暗场 0（lum 约 0.13）、正午 1（约 0.57）。护盾按它加深色衬底与描边。 */
 export function sceneLit( lum ) {
 
@@ -438,8 +466,8 @@ export function sceneLit( lum ) {
 
 }
 
-// 墨烟 / 碎屑的受光（ART-D4-FIX）：原来是 C07 模块级共享的 uniform，两个格挡实例同时在场时后起的会改掉先起的。现在每个实例按场景光算一个值，
-// 写进自己那几个发射器的起始颜色（粒子颜色带着受光进着色器）：同一个批材质、不同实例各是各的。粒子颜色在着色器里按「显示值 → 线性」解码
+// 碎屑的受光（ART-D4-FIX；名字沿用当初墨烟、碎屑共用时的 ink）：原来是 C07 模块级共享的 uniform，两个格挡实例同时在场时后起的会改掉先起的。现在每个实例按场景光算一个值，
+// 写进自己碎屑发射器的起始颜色（粒子颜色带着受光进着色器）：同一个批材质、不同实例各是各的。粒子颜色在着色器里按「显示值 → 线性」解码
 // （particle-shade.js displayToLinear：sRGB 输出用 sRGB 曲线，fastColorDecode 用三次多项式近似，线性输出不解码），这里按同一条曲线反过来编码。
 export const INK_LIGHT_RANGE = 1.25;
 const srgbEOTF = ( x ) => ( x <= 0.04045 ? x / 12.92 : Math.pow( ( x + 0.055 ) / 1.055, 2.4 ) );

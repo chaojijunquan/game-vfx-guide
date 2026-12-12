@@ -1,7 +1,8 @@
-// D4 返修（ART-D4-FIX）里要真建实例才测得到的两条：
-//   1. C07 墨烟 / 碎屑的受光是每个实例一份（原来是模块级共享 uniform，两个格挡实例同时在场时后起的会改掉先起的）；
-//   2. 格挡组的发射器数按档裁剪到上限内（PC high / med / low 8 / 6 / 4，手机 high 4）：low 档不建拖尾丝、墨烟、碎屑，
-//      运行中切到更高档时补建。
+// D4 返修（ART-D4-FIX / FIX3）里要真建实例才测得到的三条：
+//   1. C07 碎屑的受光是每个实例一份（原来是模块级共享 uniform，两个格挡实例同时在场时后起的会改掉先起的）；
+//   2. 格挡组的发射器数按档裁剪到上限内（PC high / med / low 8 / 6 / 4，手机 high 4）：low 档不建拖尾丝、碎屑，
+//      运行中切到更高档时补建；墨烟的代码已删（ART-D4-FIX3）；
+//   3. 热浪只跟放行了闪光的那几击（ART-D4-FIX3）：1 秒里第 4 击起闪光被 Director 限流掉，热浪也不出。
 // 在 Node 里建真的 VFXDirector + 配方实例：three / three.quarks 走 demo/vendor 里锁定的那一份（和实验室页的 importmap 同一套），
 // 用 module.registerHooks 把裸模块名映射过去；渲染器只给一个空壳（这里不画），贴图走 loadAtlasSet 的可换 fetch 读本地文件。
 //
@@ -74,7 +75,7 @@ const instOf = ( d, h ) => d._all.find( ( i ) => i.handle === h );
 const EMITTER_LIMIT = { high: 8, med: 6, low: 4 };
 const MOBILE_HIGH_EMITTERS = 4;
 
-test( 'C07 墨烟 / 碎屑受光每个实例一份：两个格挡实例同时在场、场景光不同，后起的不改先起的', async () => {
+test( 'C07 碎屑受光每个实例一份：两个格挡实例同时在场、场景光不同，后起的不改先起的', async () => {
 
 	const { d, light } = await makeDirector( 'high', 0.15 );
 	const hit = { point: new THREE.Vector3( - 0.5, 1.1, 0.3 ), dir: new THREE.Vector3( 1, - 0.1, - 0.2 ), grade: 'perfect' };
@@ -83,7 +84,7 @@ test( 'C07 墨烟 / 碎屑受光每个实例一份：两个格挡实例同时在
 	assert.ok( a, '实例 A 出场' );
 	assert.equal( typeof a.inkLight, 'number', '受光值挂在实例上（每个实例一份）' );
 	const la = a.inkLight;
-	assert.equal( a.ink, null, '墨烟三档都不建（ART-D4-FIX）；受光走碎屑发射器' );
+	assert.equal( a.ink, undefined, '墨烟代码已删（ART-D4-FIX3）；受光只写碎屑发射器' );
 	const debA = a.debris.ps.startColor.color.toArray();
 	// 场景变亮（例如过场切到正午），第二个格挡实例出场；A 还在场
 	light.intensity = 3.5;
@@ -103,7 +104,7 @@ test( 'C07 墨烟 / 碎屑受光每个实例一份：两个格挡实例同时在
 
 } );
 
-test( '格挡组发射器按档裁剪到上限内：low 档只建火花、电弧碎光、暗火花（<= 4，留余量）；切到 high 补建拖尾丝、碎屑（墨烟三档都不建）', async () => {
+test( '格挡组发射器按档裁剪到上限内：low 档只建火花、电弧碎光、暗火花（<= 4，留余量）；切到 high 补建拖尾丝、碎屑（墨烟代码已删）', async () => {
 
 	const counts = {};
 	for ( const tier of [ 'high', 'med', 'low' ] ) {
@@ -128,13 +129,33 @@ test( '格挡组发射器按档裁剪到上限内：low 档只建火花、电弧
 	d.preload( 'parry', 1 );
 	const p = d._all.find( ( i ) => i.def.id === 'parry' );
 	assert.equal( p.strands, null );
-	assert.equal( p.ink, null );
+	assert.equal( p.ink, undefined );
 	assert.equal( p.debris, null );
 	d.setTier( 'high' );
 	assert.ok( p.strands && p.debris, '切到 high 后补建' );
-	assert.equal( p.ink, null, '墨烟三档都不建' );
+	assert.equal( p.ink, undefined, '墨烟代码已删' );
 	assert.equal( p.systems.length, 5 );
 	d.setTier( 'low' );
 	assert.equal( p.systems.length, 5 );
+
+} );
+
+test( '热浪只跟放行了闪光的那几击（ART-D4-FIX3）：同一秒里 4 次精防，前 3 次放行闪光、开热浪，第 4 次闪光被限流、热浪不出', async () => {
+
+	const { d } = await makeDirector( 'high' );
+	const hit = { point: new THREE.Vector3( - 0.5, 1.1, 0.3 ), dir: new THREE.Vector3( 1, - 0.1, - 0.2 ), grade: 'perfect' };
+	const got = [];
+	for ( let k = 0; k < 4; k ++ ) {
+
+		const inst = instOf( d, d.spawn( 'parry', hit ) );
+		got.push( [ inst.flash > 0, inst.hazeOn ] );
+
+	}
+
+	assert.deepEqual( got, [ [ true, true ], [ true, true ], [ true, true ], [ false, false ] ] );
+	// med 档本来就不出热浪（放行了闪光也不出）
+	const { d: dm } = await makeDirector( 'med' );
+	const im = instOf( dm, dm.spawn( 'parry', hit ) );
+	assert.ok( im.flash > 0 && im.hazeOn === false );
 
 } );

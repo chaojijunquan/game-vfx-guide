@@ -30,7 +30,7 @@
           "kind": "trail"
         }
       ],
-      "bright_coverage_pct": 1.663,
+      "bright_coverage_pct": 6.315,
       "fullscreen_flash": false,
       "overdraw_layers": 3,
       "overdraw_hot_area": 0.0162
@@ -51,7 +51,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 1.663,
+      "bright_coverage_pct": 6.315,
       "fullscreen_flash": false,
       "overdraw_layers": 3,
       "overdraw_hot_area": 0
@@ -61,8 +61,8 @@
     "peak_concurrent_effects": 4,
     "global_particles": 266,
     "frame_draw_calls": 30,
-    "gpu_frame_ms": 0.128,
-    "bright_coverage_pct": 1.663
+    "gpu_frame_ms": 0.139,
+    "bright_coverage_pct": 6.315
   },
   "accessibility": {
     "reduced_flash": true,
@@ -74,8 +74,8 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 288,
-    "peak_flashes_per_s": 1,
+    "meter_samples": 290,
+    "peak_flashes_per_s": 3,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
       "frame_peak": 30,
@@ -171,8 +171,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.102,
-            "covered_pct": 8.709,
+            "fragments_per_covered": 1.1,
+            "covered_pct": 7.509,
             "step": 206,
             "t_s": 3.4333,
             "surviving_layers": 2,
@@ -191,8 +191,8 @@
             "covered_p95": 3,
             "p95_multi": 4,
             "max": 4,
-            "fragments_per_covered": 1.315,
-            "covered_pct": 9.492,
+            "fragments_per_covered": 1.314,
+            "covered_pct": 9.483,
             "step": 58,
             "t_s": 0.9667,
             "surviving_layers": 2,
@@ -233,8 +233,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.1,
-            "covered_pct": 8.702,
+            "fragments_per_covered": 1.097,
+            "covered_pct": 7.502,
             "step": 206,
             "t_s": 3.4333,
             "surviving_layers": 2,
@@ -253,8 +253,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 6,
-            "fragments_per_covered": 1.115,
-            "covered_pct": 8.416,
+            "fragments_per_covered": 1.116,
+            "covered_pct": 8.309,
             "step": 95,
             "t_s": 1.5833,
             "surviving_layers": 2,
@@ -315,8 +315,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 5,
-            "fragments_per_covered": 1.135,
-            "covered_pct": 8.572,
+            "fragments_per_covered": 1.134,
+            "covered_pct": 8.518,
             "step": 162,
             "t_s": 2.7,
             "surviving_layers": 2,
@@ -424,9 +424,9 @@
           "p95": 2,
           "p95Multi": 3,
           "max": 4,
-          "fragmentsPerCovered": 1.102,
-          "coveredPct": 8.709,
-          "hotPixels": 1026,
+          "fragmentsPerCovered": 1.1,
+          "coveredPct": 7.509,
+          "hotPixels": 862,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
@@ -435,17 +435,17 @@
               "fragments": 6404,
               "coveredPct": 4.683,
               "max": 2,
-              "hotMean": 1.306,
+              "hotMean": 1.364,
               "layersWithout": 1,
               "p95Without": 1
             },
             {
               "name": "shield.ringMesh",
               "kind": "mesh",
-              "fragments": 5312,
-              "coveredPct": 4.099,
+              "fragments": 3575,
+              "coveredPct": 2.758,
               "max": 1,
-              "hotMean": 0.493,
+              "hotMean": 0.376,
               "layersWithout": 2,
               "p95Without": 2
             },
@@ -455,7 +455,7 @@
               "fragments": 649,
               "coveredPct": 0.492,
               "max": 2,
-              "hotMean": 0.271,
+              "hotMean": 0.323,
               "layersWithout": 2,
               "p95Without": 2
             },
@@ -465,7 +465,7 @@
               "fragments": 73,
               "coveredPct": 0.056,
               "max": 1,
-              "hotMean": 0.052,
+              "hotMean": 0.061,
               "layersWithout": 2,
               "p95Without": 2
             }
@@ -484,10 +484,11 @@
           "draw_calls_max": 11,
           "texture_kb": 346,
           "duration_ms": 1050,
-          "bright_coverage_pct": 1.663,
+          "bright_coverage_pct": 6.315,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0162,
-          "overdraw_cam": "close"
+          "overdraw_cam": "close",
+          "bright_cam": "close"
         },
         "D4-shield": {
           "particles": 34,
@@ -496,21 +497,23 @@
           "draw_calls_max": 4,
           "texture_kb": 344,
           "duration_ms": 4367,
-          "bright_coverage_pct": 1.663,
+          "bright_coverage_pct": 6.315,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0,
-          "overdraw_cam": "close"
+          "overdraw_cam": "close",
+          "bright_cam": "close"
         },
         "scene": {
           "global_particles": 266,
           "frame_draw_calls": 30,
-          "bright_coverage_pct": 1.663,
+          "bright_coverage_pct": 6.315,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 4,
           "overdraw_hot_area": 0.0301,
-          "overdraw_cam": "close"
+          "overdraw_cam": "close",
+          "bright_cam": "close"
         },
-        "peak_flashes_per_s": 1
+        "peak_flashes_per_s": 3
       },
       "med": {
         "D4-block": {
@@ -520,10 +523,11 @@
           "draw_calls_max": 11,
           "texture_kb": 346,
           "duration_ms": 1050,
-          "bright_coverage_pct": 1.633,
+          "bright_coverage_pct": 6.22,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0.0023,
-          "overdraw_cam": "close"
+          "overdraw_cam": "close",
+          "bright_cam": "close"
         },
         "D4-shield": {
           "particles": 20,
@@ -532,21 +536,23 @@
           "draw_calls_max": 4,
           "texture_kb": 344,
           "duration_ms": 4367,
-          "bright_coverage_pct": 1.633,
+          "bright_coverage_pct": 6.22,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0046,
-          "overdraw_cam": "close"
+          "overdraw_cam": "close",
+          "bright_cam": "close"
         },
         "scene": {
           "global_particles": 160,
           "frame_draw_calls": 27,
-          "bright_coverage_pct": 1.633,
+          "bright_coverage_pct": 6.22,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0123,
-          "overdraw_cam": "close"
+          "overdraw_cam": "close",
+          "bright_cam": "close"
         },
-        "peak_flashes_per_s": 1
+        "peak_flashes_per_s": 2
       },
       "low": {
         "D4-block": {
@@ -556,10 +562,11 @@
           "draw_calls_max": 9,
           "texture_kb": 4,
           "duration_ms": 1050,
-          "bright_coverage_pct": 1.392,
+          "bright_coverage_pct": 5.564,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0.0008,
-          "overdraw_cam": "mid"
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
         },
         "D4-shield": {
           "particles": 10,
@@ -568,26 +575,28 @@
           "draw_calls_max": 4,
           "texture_kb": 88,
           "duration_ms": 4367,
-          "bright_coverage_pct": 1.392,
+          "bright_coverage_pct": 5.564,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
-          "overdraw_cam": "mid"
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
         },
         "scene": {
           "global_particles": 55,
           "frame_draw_calls": 13,
-          "bright_coverage_pct": 1.392,
+          "bright_coverage_pct": 5.564,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0.0015,
-          "overdraw_cam": "mid"
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
         },
-        "peak_flashes_per_s": 0
+        "peak_flashes_per_s": 2
       }
     },
     "mobile_tier": {
       "tier": "low",
-      "note": "手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪；精防不出拖尾丝、碎屑（这两个发射器 low 档不建，墨烟三档都不出；格挡组 3 个发射器）；火花、暗火花、碎裂光点约三成、贴图取 128 小图；碎片 70 片照出，一次绘制）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "note": "手机用 low 档（没有 bloom 与扰动：护盾只画正面、不出热浪、不画贴地冲击环；精防不出拖尾丝、碎屑（这两个发射器 low 档不建；格挡组 3 个发射器）；火花、暗火花、碎裂光点约三成、贴图取 128 小图；碎片 70 片照出，一次绘制）。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
       "limits": {
         "draw_calls": 15,
         "emitters": 4,
@@ -595,38 +604,38 @@
       },
       "over_limit": {}
     },
-    "exported_by": "python tests/browser/lab_check.py --d4-budget-out，2026-12-10，Playwright 无头（channel=chrome），?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1，每档一轮完整（模拟 4.8 s）；overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers 取两者里大的",
+    "exported_by": "python tests/browser/lab_check.py --d4-budget-out，2026-12-11，Playwright 无头（channel=chrome），?fx=D4&tier=high|med|low&grade=perfect&meter=full&seed=1，每档一轮完整（模拟 4.8 s）；overdraw：?grade=perfect&meter=overdraw&paused=1&once=1&evidence=1 按固定步逐步量；中景（默认机位）与近景（&cam=close）各量一遍，overdraw_layers、高亮屏占比、闪光都取两者里大的",
     "d4": {
       "grade": "perfect",
       "grade_note": "预算按精防档导出（两档里层数最多、最亮：多拖尾丝、暗火花、碎屑、热浪，火花 105）；普通档的三档红线读数在 readings",
       "readings": {
         "high-normal": {
-          "peakBrightPct": 1.66,
+          "peakBrightPct": 1.622,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 98
         },
         "high-perfect": {
-          "peakBrightPct": 1.663,
+          "peakBrightPct": 1.625,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 266
         },
         "med-normal": {
-          "peakBrightPct": 1.636,
+          "peakBrightPct": 1.595,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 57
         },
         "med-perfect": {
-          "peakBrightPct": 1.633,
+          "peakBrightPct": 1.592,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 160
         },
         "low-normal": {
           "peakBrightPct": 1.392,
-          "peakFlashesPerS": 0,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "peakParticles": 29
         },
@@ -637,6 +646,101 @@
           "peakParticles": 55
         }
       },
+      "readings_close": {
+        "high-normal": {
+          "peakBrightPct": 6.31,
+          "peakFlashesPerS": 2,
+          "alarms": 0,
+          "peakParticles": 98
+        },
+        "high-perfect": {
+          "peakBrightPct": 6.315,
+          "peakFlashesPerS": 3,
+          "alarms": 0,
+          "peakParticles": 266
+        },
+        "med-normal": {
+          "peakBrightPct": 6.217,
+          "peakFlashesPerS": 2,
+          "alarms": 0,
+          "peakParticles": 57
+        },
+        "med-perfect": {
+          "peakBrightPct": 6.22,
+          "peakFlashesPerS": 2,
+          "alarms": 0,
+          "peakParticles": 160
+        },
+        "low-normal": {
+          "peakBrightPct": 5.564,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "peakParticles": 29
+        },
+        "low-perfect": {
+          "peakBrightPct": 5.564,
+          "peakFlashesPerS": 2,
+          "alarms": 0,
+          "peakParticles": 55
+        }
+      },
+      "bright_flash_by_cam": {
+        "high": {
+          "D4-block": {
+            "mid": 1.625,
+            "close": 6.315
+          },
+          "D4-shield": {
+            "mid": 1.625,
+            "close": 6.315
+          },
+          "flashes": {
+            "mid": 1,
+            "close": 3
+          },
+          "scene": {
+            "mid": 1.625,
+            "close": 6.315
+          }
+        },
+        "low": {
+          "D4-block": {
+            "mid": 1.392,
+            "close": 5.564
+          },
+          "D4-shield": {
+            "mid": 1.392,
+            "close": 5.564
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 2
+          },
+          "scene": {
+            "mid": 1.392,
+            "close": 5.564
+          }
+        },
+        "med": {
+          "D4-block": {
+            "mid": 1.592,
+            "close": 6.22
+          },
+          "D4-shield": {
+            "mid": 1.592,
+            "close": 6.22
+          },
+          "flashes": {
+            "mid": 1,
+            "close": 2
+          },
+          "scene": {
+            "mid": 1.592,
+            "close": 6.22
+          }
+        }
+      },
+      "bright_flash_note": "高亮屏占比、闪光（每秒峰值）中景（页面默认机位）与近景（&cam=close）各量一遍（ART-D4-FIX3），各组与整体取两者里大的；low 档闪光读数 0 的原因：没有 bloom，且 low 档不画贴地冲击环（ringOn），格挡的星芒、闪光圈和碎裂那一下照常走 requestFlash，但亮度跳变的面积到不了闪光计的门槛（18 × 14 块里同时跳变的块数）",
       "bright_limit_pct": 8.0,
       "bright_note": "设计书 §3.2 D4 行的期望读数：高亮峰值 <= 8%；bright_coverage_pct 是整段（bright: 'all'）峰值",
       "n11_window_s": [
@@ -747,9 +851,9 @@
       },
       "timing_note": "每次格挡一个实例（C07），接触帧出场、1.05 s 回收（N11 模板 1.0–1.1 s）；6 次格挡依次放进护盾受击环形缓冲的 6 个槽；护盾 3.15 s 收场、过载 0.22 s 后碎成 70 片",
       "scene_overdraw_layers": {
-        "med": 3,
         "high": 4,
-        "low": 2
+        "low": 2,
+        "med": 3
       },
       "scene_overdraw_note": "两个特效组（D4-block 格挡、D4-shield 护盾）一起画时整体的层数读数（同一口径，中景与近景取大的）；预算按组判，整体要比本档上限至少低 1 层（ART-D4-FIX：原来 5 / 4 / 3 正好压在上限上）",
       "overdraw_by_cam": {
@@ -826,8 +930,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.108,
-            "covered_pct": 23.717,
+            "fragments_per_covered": 1.105,
+            "covered_pct": 20.529,
             "step": 208,
             "t_s": 3.4667,
             "surviving_layers": 3,
@@ -888,8 +992,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.106,
-            "covered_pct": 23.654,
+            "fragments_per_covered": 1.103,
+            "covered_pct": 20.465,
             "step": 208,
             "t_s": 3.4667,
             "surviving_layers": 3,
@@ -908,8 +1012,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 6,
-            "fragments_per_covered": 1.148,
-            "covered_pct": 35.414,
+            "fragments_per_covered": 1.15,
+            "covered_pct": 34.807,
             "step": 93,
             "t_s": 1.55,
             "surviving_layers": 2,
@@ -1077,9 +1181,9 @@
             "p95": 2,
             "p95Multi": 3,
             "max": 5,
-            "fragmentsPerCovered": 1.108,
-            "coveredPct": 23.717,
-            "hotPixels": 337,
+            "fragmentsPerCovered": 1.105,
+            "coveredPct": 20.529,
+            "hotPixels": 270,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
@@ -1088,7 +1192,7 @@
                 "fragments": 15444,
                 "coveredPct": 11.356,
                 "max": 2,
-                "hotMean": 1.772,
+                "hotMean": 1.826,
                 "layersWithout": 2,
                 "p95Without": 1
               },
@@ -1098,17 +1202,17 @@
                 "fragments": 4149,
                 "coveredPct": 3.187,
                 "max": 2,
-                "hotMean": 0.733,
-                "layersWithout": 3,
+                "hotMean": 0.822,
+                "layersWithout": 2,
                 "p95Without": 2
               },
               {
                 "name": "shield.ringMesh",
                 "kind": "mesh",
-                "fragments": 14096,
-                "coveredPct": 10.877,
+                "fragments": 9431,
+                "coveredPct": 7.277,
                 "max": 1,
-                "hotMean": 0.665,
+                "hotMean": 0.444,
                 "layersWithout": 3,
                 "p95Without": 2
               },
@@ -1118,7 +1222,7 @@
                 "fragments": 381,
                 "coveredPct": 0.294,
                 "max": 1,
-                "hotMean": 0.101,
+                "hotMean": 0.107,
                 "layersWithout": 3,
                 "p95Without": 2
               }
@@ -1207,9 +1311,9 @@
             "p95": 2,
             "p95Multi": 3,
             "max": 5,
-            "fragmentsPerCovered": 1.106,
-            "coveredPct": 23.654,
-            "hotPixels": 327,
+            "fragmentsPerCovered": 1.103,
+            "coveredPct": 20.465,
+            "hotPixels": 265,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
@@ -1218,7 +1322,7 @@
                 "fragments": 15444,
                 "coveredPct": 11.356,
                 "max": 2,
-                "hotMean": 1.801,
+                "hotMean": 1.83,
                 "layersWithout": 2,
                 "p95Without": 1
               },
@@ -1228,17 +1332,17 @@
                 "fragments": 4149,
                 "coveredPct": 3.187,
                 "max": 2,
-                "hotMean": 0.737,
-                "layersWithout": 3,
+                "hotMean": 0.834,
+                "layersWithout": 2,
                 "p95Without": 2
               },
               {
                 "name": "shield.ringMesh",
                 "kind": "mesh",
-                "fragments": 14096,
-                "coveredPct": 10.877,
+                "fragments": 9431,
+                "coveredPct": 7.277,
                 "max": 1,
-                "hotMean": 0.667,
+                "hotMean": 0.449,
                 "layersWithout": 3,
                 "p95Without": 2
               },
@@ -1248,7 +1352,7 @@
                 "fragments": 220,
                 "coveredPct": 0.17,
                 "max": 1,
-                "hotMean": 0.073,
+                "hotMean": 0.091,
                 "layersWithout": 3,
                 "p95Without": 2
               }
