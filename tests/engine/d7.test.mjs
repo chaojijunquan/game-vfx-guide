@@ -95,7 +95,7 @@ test( 'X07：30 fps 步进（同一步内取值不变）；X09 新月宽度两�
 
 } );
 
-test( 'X09：刀光 sweep 0.06 → hold 0.06 → trail 0.24；trail 段尾追头、亮度降档、尾部断开；总长 0.36', () => {
+test( 'X09：刀光 sweep 0.06 → hold 0.06 → trail 0.24；trail 段尾追头、降档进度（cut）往前推、尾部断开；总长 0.36', () => {
 
 	const S = PC.SLASH;
 	assert.equal( S.sweep, 0.06 );
@@ -112,9 +112,11 @@ test( 'X09：刀光 sweep 0.06 → hold 0.06 → trail 0.24；trail 段尾追头
 	assert.equal( h.k, 1 );
 	const a = PC.slashState( 0.15 ), b = PC.slashState( 0.3 );
 	assert.equal( a.phase, 'trail' );
-	assert.ok( b.k < a.k && b.cut > a.cut );
+	// ART-D7-FIX2：trail 段降档由着色器按 cut 从尾往头推（k 保持 1，done 时归 0）
+	assert.ok( a.k > 0 && b.k > 0 && b.cut > a.cut );
 	assert.ok( Math.abs( b.tail - S.from ) > Math.abs( a.tail - S.from ) );
 	assert.equal( PC.slashState( 0.36 ).phase, 'done' );
+	assert.equal( PC.slashState( 0.36 ).k, 0 );
 
 } );
 
@@ -132,13 +134,27 @@ test( 'X08：残影强度 0.5·(1 − age / 0.16)；上限 high / med 7、low 3�
 	const steps = [ 0, 1, 2, 3, 4 ].map( ( j ) => PC.dashStepProgress( j ) );
 	for ( let j = 1; j < steps.length; j ++ ) assert.ok( ( steps[ j ] - steps[ j - 1 ] ) * PC.DASH.distance >= 0.3, `间距 ${j}` );
 	assert.ok( steps[ 4 ] < 1 && steps[ 0 ] > 0 );
+	// X04（ART-D7-FIX2）：强度 → Bayer 点亮占比，最新一个 50%（正午 42%），按强度降；旧残影点亮的像素是新残影的子集（嵌套阈值）
+	assert.ok( near( PC.ghostCover( 0.5, 0 ), 0.5 ) && near( PC.ghostCover( 0.5, 1 ), PC.GHOST.coverNoon ) );
+	assert.ok( near( PC.ghostCover( 0.25, 0 ), 0.25 ) && PC.ghostCover( 0, 0 ) === 0 );
+	const lit = ( c ) => new Set( [ ...Array( 16 ).keys() ].filter( ( i ) => PC.bayerAt( i % 4, i >> 2 ) <= c ) );
+	const newer = lit( PC.ghostCover( 0.45 ) ), older = lit( PC.ghostCover( 0.2 ) );
+	for ( const i of older ) assert.ok( newer.has( i ), `嵌套 ${i}` );
+	assert.equal( lit( 0.5 ).size, 8 ); // 最新一个：棋盘格
+	// 暗场最新一个残影的躯干：第 1 档（相对亮度约 0.15），× 50% 点亮 → 一块 4×4 美术像素里平均亮度变化 < 0.1（闪光测量器的跳变门槛）
+	const L1 = PC.relLum( X08.GHOST_RAMP[ 1 ] );
+	assert.ok( L1 > 0.1 && L1 * PC.GHOST.cover < 0.09, `L1 ${L1}` );
+	// 残影姿势：12 fps 格里取蹬地 / 腾空 / 落地（不是 5 个一样的剪影）
+	const poses = [ 0, 1, 2, 3, 4 ].map( ( j ) => PC.POSES[ PC.ghostPoseAt( PC.DASH.windup + j / 30 + 1e-4 ) ] );
+	assert.ok( new Set( poses ).size === 3, poses.join( ',' ) );
+	assert.equal( poses[ 0 ], 'dash' );
 
 } );
 
-test( '冲刺节拍（30 fps 网格）：蹲身 0.2 → 冲刺 5 步本体不画 → 第 6 步落位抬刀 → sweep 落两步（两个不同的挥出姿态）→ 挥满即命中；顿帧本体挥刀定格；回到原位在 N10 窗', () => {
+test( '冲刺节拍（30 fps 网格）：蹲身 0.2 → 冲刺 5 步本体不画 → 第 6 步落位抬刀 → sweep 落两步（48% 配抬刀、97% 配挥刀）→ 挥满即命中；顿帧本体挥刀定格；回到原位在 N10 窗', () => {
 
 	const T = PC.dashTimes();
-	assert.ok( near( T.dash, 0.2 ) && near( T.stop, 11 / 30 ) && near( T.hit, 13 / 30 ) );
+	assert.ok( near( T.dash, 0.2 ) && near( T.stop, 11 / 30 ) && near( T.hit, 14 / 30 ), `hit ${T.hit}` );
 	assert.ok( T.hit - T.slash >= PC.SLASH.sweep - 1e-9 && T.hit - T.slash < PC.SLASH.sweep + 1 / 30 );
 	assert.ok( T.home >= N.N10[ 0 ] && T.home <= N.N10[ 1 ], `home ${T.home}` );
 	assert.ok( T.home + PC.DASH.hit.hitStop < PC.DASH.cycle, '顿帧算进墙钟也在下一发之前回到原位' );
@@ -157,6 +173,7 @@ test( '冲刺节拍（30 fps 网格）：蹲身 0.2 → 冲刺 5 步本体不画
 	assert.equal( pose( 0.3 ), 'dash' );
 	assert.equal( pose( 11 / 30 + 0.001 ), 'swing' );
 	assert.equal( pose( 12 / 30 + 0.001 ), 'swing' );
+	assert.equal( pose( 13 / 30 + 0.001 ), 'slash' ); // ART-D7-FIX2：刀光 97% 那一步本体已是挥刀姿势
 	assert.equal( pose( T.hit + 0.001 ), 'slash' );
 	assert.equal( pose( 1.0 ), 'back' );
 	// sweep：落位那一步、下一步各一个不同的挥出姿态，命中那一步挥满
@@ -167,11 +184,16 @@ test( '冲刺节拍（30 fps 网格）：蹲身 0.2 → 冲刺 5 步本体不画
 
 	};
 
-	const a = frac( 11 / 30 + 0.001 ), b2 = frac( 12 / 30 + 0.001 ), c = frac( T.hit + 0.001 );
+	assert.equal( frac( 11 / 30 + 0.001 ).phase, 'idle' ); // 落位那一步只亮相抬刀，刀光下一步才出
+	const a = frac( 12 / 30 + 0.001 ), b2 = frac( 13 / 30 + 0.001 ), c = frac( T.hit + 0.001 );
 	// 第一帧压在弧长的 40–55%（ART-D7-FIX 任务书），第二帧接近挥满，两帧至少差 30% 弧长（半弧 → 满弧分得开）
 	assert.ok( a.phase === 'sweep' && a.f >= 0.4 && a.f <= 0.55, `挥出 1 ${a.f}` );
 	assert.ok( b2.phase === 'sweep' && b2.f > 0.85 && b2.f < 1 && b2.f - a.f >= 0.3, `挥出 2 ${b2.f}` );
 	assert.ok( c.phase === 'hold' && near( c.f, 1 ) );
+	// 刀光头的角度和本体那一步的刀对得上（差 < 12°）：48% ↔ 抬刀，97% ↔ 挥刀
+	const headDeg = ( f ) => ( PC.SLASH.from - f * ( PC.SLASH.from - PC.SLASH.to ) ) * 180 / Math.PI;
+	assert.ok( Math.abs( headDeg( a.f ) - X08.POSE_TABLE[ PC.POSE.swing ].sword * 180 / Math.PI ) < 12, `抬刀 ${headDeg( a.f )}` );
+	assert.ok( Math.abs( headDeg( b2.f ) - X08.POSE_TABLE[ PC.POSE.slash ].sword * 180 / Math.PI ) < 12, `挥刀 ${headDeg( b2.f )}` );
 	// 连放（不蹲身）：间隔夹到 [0.25, 4]
 	assert.equal( PC.dashGap( '0.1' ), 0.25 );
 	assert.equal( PC.dashGap( '9' ), 4 );
@@ -199,7 +221,7 @@ test( '木桩受击：命中前 0、命中那一刻往冲刺方向一顶、来�
 
 } );
 
-test( '取景：两端点在画面里左右对称、四周留 margin；装不下时沿视线后退；只动位置不动朝向', async () => {
+test( '取景：动作范围左右、上下都对称、四周刚好留 margin；装不下时后退、装得下时前推（中景留得多）；只动位置不动朝向', async () => {
 
 	const { frameAction, D7_FRAME } = await imp( 'demo/engine/demos/d7.js' );
 	const cam = new THREE.PerspectiveCamera( 40, 16 / 9, 0.1, 100 );
@@ -215,11 +237,15 @@ test( '取景：两端点在画面里左右对称、四周留 margin；装不下
 	const ndc = pts.map( ( p ) => p.clone().project( cam ) );
 	assert.ok( near( ndc[ 0 ].x, - ndc[ 1 ].x, 1e-3 ), `对称 ${ndc[ 0 ].x} ${ndc[ 1 ].x}` );
 	for ( const v of ndc ) assert.ok( Math.abs( v.x ) <= 1 - D7_FRAME.margin + 1e-3 && Math.abs( v.y ) <= 1 - D7_FRAME.margin + 1e-3 );
-	assert.ok( Math.max( ...ndc.map( ( v ) => Math.abs( v.x ) ) ) > 1 - D7_FRAME.margin - 0.01, '后退到刚好装下' );
-	// 本来就装得下：只横移、不后退
+	assert.ok( Math.max( ...ndc.map( ( v ) => Math.max( Math.abs( v.x ), Math.abs( v.y ) ) ) ) > 1 - D7_FRAME.margin - 0.01, '后退到刚好装下' );
+	assert.ok( near( Math.max( ...ndc.map( ( v ) => v.y ) ), - Math.min( ...ndc.map( ( v ) => v.y ) ), 1e-3 ), '上下对称' );
+	// 本来就装得下（离得远）：往前推到刚好装下；中景留 marginMid
 	cam.position.set( 0, 1, 12 );
-	const r2 = frameAction( cam.position, cam.quaternion, cam.fov, cam.aspect, pts );
-	assert.equal( r2.dolly, 0 );
+	const r2 = frameAction( cam.position, cam.quaternion, cam.fov, cam.aspect, pts, D7_FRAME.marginMid );
+	assert.ok( r2.dolly < 0, `前推 ${r2.dolly}` );
+	cam.updateMatrixWorld();
+	const ndc2 = pts.map( ( p ) => p.clone().project( cam ) );
+	assert.ok( near( Math.max( ...ndc2.map( ( v ) => Math.max( Math.abs( v.x ), Math.abs( v.y ) ) ) ), 1 - D7_FRAME.marginMid, 2e-3 ) );
 
 } );
 
@@ -428,7 +454,7 @@ test( 'd7.budget.json：高亮 <= 8%、闪光 <= 1 次/秒（常规、连放、�
 	}
 
 	const fx = Object.fromEntries( b.effects.map( ( e ) => [ e.id, e ] ) );
-	assert.deepEqual( fx[ 'D7-dash' ].flash_times_ms, [ 433 ] );
+	assert.deepEqual( fx[ 'D7-dash' ].flash_times_ms, [ 467 ] );
 	assert.equal( fx[ 'D7-dash' ].emitters, 0 );
 	assert.equal( fx[ 'D7-dash' ].post_passes, 0 );
 	for ( const cam of [ 'mid', 'close' ] ) {

@@ -111,7 +111,8 @@ export const SLASH = Object.freeze( {
 	to: - 35 * Math.PI / 180,
 	center: Object.freeze( [ 0.3, 1.08 ] ), // 弧心相对角色脚下：沿冲刺方向前移、离地高（最低点 1.08 − 0.86·sin 35° = 0.59 m，不碰地面）
 	glint: Object.freeze( { from: 0.036, life: 0.22, size: 3 } ), // 刀尖高光：0.6 × sweep 起亮、持续 0.22 s，半径 3 美术像素（G1 §1.1）
-	// 挥出进度 outQuad 1 − (1 − x)^2（ART-D7-FIX：原 outCubic 在 30 fps 下只落一步 83%）：挥刀早落位半步，sweep 落两步，读成 48% → 97% → 挥满
+	// 挥出进度 outQuad 1 − (1 − x)^2（ART-D7-FIX：原 outCubic 在 30 fps 下只落一步 83%）：挥刀比落位晚半步开始（ART-D7-FIX2），sweep 落两步，
+	// 读成 48% → 97% → 挥满；两步的刀头角度（56° / −30°）正好对上本体抬刀（54°）/ 挥刀（−32°）两个 12 fps 姿势
 	gain: 1.0
 } );
 
@@ -130,7 +131,7 @@ const outQuad = ( x ) => 1 - ( 1 - clamp01( x ) ) * ( 1 - clamp01( x ) );
 /**
  * 刀光在 t（秒，从挥刀起，已按 30 fps 步进）的状态：head / tail = 头、尾的角度（弧度），k = 亮度系数（按年龄降档），
  * cut = 尾部抖动淡出的阈值抬升（0..1，trail 段笔画断开用），phase = 'sweep' | 'hold' | 'trail' | 'done'。
- * sweep：头从 from 挥到 to（快进慢出），尾停在 from；hold：整弧满亮；trail：尾追向头（先慢后快），亮度一档档降，笔画从尾部断开消失。
+ * sweep：头从 from 挥到 to（快进慢出），尾停在 from；hold：整弧满亮；trail：尾追向头（先慢后快），亮度从尾往头一档档降（cut = trail 进度），笔画从尾部断开消失。
  */
 export function slashState( t, S = SLASH ) {
 
@@ -140,7 +141,8 @@ export function slashState( t, S = SLASH ) {
 	if ( t < S.sweep + S.hold ) return { head: S.to, tail: S.from, k: 1, cut: 0, phase: 'hold' };
 	const x = ( t - S.sweep - S.hold ) / S.trail;
 	if ( x >= 1 ) return { head: S.to, tail: S.to, k: 0, cut: 1, phase: 'done' };
-	return { head: S.to, tail: S.from + span * inQuad( x ) * 0.85, k: 1 - x, cut: x, phase: 'trail' };
+	// trail：k 保持 1（降档由着色器按 cut 从尾往头推，见 X08 crescentMaterial），k 只在 done 时归 0
+	return { head: S.to, tail: S.from + span * inQuad( x ) * 0.85, k: 1, cut: x, phase: 'trail' };
 
 }
 
@@ -154,8 +156,31 @@ export const GHOST = Object.freeze( {
 	max: 7, // 最多 7 个（冲刺 5 步 × 寿命 0.16 s：high / med 同屏 5 个）
 	maxLow: 3, // low 档 3 个（设计书 §3.2 D7 行）：同屏可活 5 个，上限真的截掉最旧的 2 个
 	life: 0.16, // 寿命
-	peak: 0.5 // 强度 0.5 × (1 − age / life)
+	peak: 0.5, // 强度 0.5 × (1 − age / life)
+	// X04 抖动透明（ART-D7-FIX2）：强度 → 点亮的 Bayer 像素占比（嵌套阈值：旧残影点亮的像素是新残影的子集，叠在一起不加亮）。
+	// 最新一个 50% 棋盘格（正午 42%：亮场里本体起跑 / 落位本身就占了不少闪光余量），逐步降到 8% 以下：读成一条由密到疏的拖尾，不是一排实心复制人。
+	cover: 0.5, coverNoon: 0.42
 } );
+
+/** X04：残影强度 k（0..0.5）→ Bayer 点亮占比（暗场 lit 0 .. 正午 lit 1）。 */
+export function ghostCover( k, lit = 0, G = GHOST ) {
+
+	if ( ! ( k > 0 ) ) return 0;
+	return ( G.cover + ( G.coverNoon - G.cover ) * clamp01( lit ) ) * Math.min( 1, k / G.peak );
+
+}
+
+/**
+ * 残影的姿势（12 fps，和本体同一条姿势时钟）：冲刺那几步按记下的时刻落在哪个 1/12 s 格里取蹬地 / 腾空 / 落地三个冲刺姿势
+ * （POSE.dash / dashB / dashC），一串残影读成一个跑步循环，不是 5 个一模一样的剪影排成栅栏（ART-D7-FIX2）。
+ */
+export function ghostPoseAt( t, windup = DASH.windup ) {
+
+	const T = dashTimes( windup );
+	const k = Math.floor( frameTime( t, PIXEL_STYLE.poseFps ) * PIXEL_STYLE.poseFps + 1e-6 ) - Math.floor( frameTime( T.dash, PIXEL_STYLE.poseFps ) * PIXEL_STYLE.poseFps + 1e-6 );
+	return [ POSE.dash, POSE.dashB, POSE.dashC ][ Math.min( 2, Math.max( 0, k ) ) ];
+
+}
 
 /** X08 残影强度：0.5·(1 − age / life)，age < 0 或 >= life 为 0。 */
 export function ghostIntensity( age, G = GHOST ) {
@@ -176,9 +201,9 @@ export function ghostCap( tier, G = GHOST ) {
 
 /**
  * windup 起手蹲身（姿势 12 fps）→ dash 冲刺 5 步（30 fps，本体不画，每步留一个残影 = 这一步的主体）→ 第 6 步落位（本体出现，抬刀姿势）→
- * 挥刀比落位早半步开始（sweep 在 30 fps 下落两步）→ 挥满那一步命中（hit，顿帧 0.17 s：本体定在挥刀姿势、木桩受击摇晃）→ hold → trail → 收招 →
- * 退步回原位。连放（gap）时不蹲身（windup 0）。
- * N10 位移 1.4–2.3 s（施放 → 回到原位 1.73 s，本体时钟）；N5 刀光 sweep / hold / trail 0.06 / 0.06 / 0.24；N1 命中 0.3–0.9 s（火花最长 0.4 s）。
+ * 挥刀比落位晚半步开始（sweep 在 30 fps 下落两步：48% 配抬刀姿势、97% 配挥刀姿势）→ 挥满那一步命中（hit，顿帧 0.17 s：本体定在挥刀姿势、
+ * 木桩受击摇晃）→ hold → trail → 收招 → 退步回原位。连放（gap）时不蹲身（windup 0）。
+ * N10 位移 1.4–2.3 s（施放 → 回到原位 1.77 s，本体时钟）；N5 刀光 sweep / hold / trail 0.06 / 0.06 / 0.24；N1 命中 0.3–0.9 s（火花最长 0.4 s）。
  */
 export const DASH = Object.freeze( {
 	windup: 0.2, // 蹲身 6 步（30 fps）：近景、中景都整段在画面里（d7.js 按动作范围取景）
@@ -188,8 +213,11 @@ export const DASH = Object.freeze( {
 	ease: 1.25, // 冲刺位置 1 − (1 − x)^1.25（略减速）：落点间距 0.45 → 0.33 m，残影不叠成一摞（low 档最新 3 个不三层叠）
 	follow: 0.3, // 收招：命中后 0.3 s（本体时钟）开始退步
 	back: 1.0, // 退步回原位（慢走回去：亮场近景里深色身体快速平移本身就是一次亮度跳变）
-	cycle: 2.0, // 每轮 2.0 s（顿帧 0.17 s 不走本体时钟：回到原位在墙钟 1.9 s）
-	hit: Object.freeze( { power: 1.2, shake: 0.7, hitStop: 0.17 } ), // G1 §3.1 N10 dash-strike：顿帧 0.17 s、3 px 震屏 0.26 s（只发事件）
+	cycle: 2.0, // 每轮 2.0 s（顿帧 0.17 s 不走本体时钟：回到原位在墙钟 1.94 s）
+	// G1 §3.1 N10 dash-strike：顿帧 0.17 s、3 px 震屏 0.26 s（只发事件）。震屏建议值 0.4（ART-D7-FIX2，原 0.7）：像素管线里相机按整格跳，
+	// 实验室的震屏（trauma²）0.7 在近景是约 ±3 个美术像素（平移 + 0.8° 滚转），正午近景整屏边缘跟着来回跳，测量器里 10° 窗口同时翻转的块到 70（门槛 63）；
+	// 0.4 时约 ±1 个美术像素（一条高对比边挪 1 美术像素，块里的亮度变化 < 0.1），0.27 s 衰减完
+	hit: Object.freeze( { power: 1.2, shake: 0.4, hitStop: 0.17 } ),
 	sparks: Object.freeze( { high: 15, med: 12, low: 9 } ), // N1：9–15 颗 1–2 px 火花（vfx-matrix S1 N1）
 	sparkLife: 0.4,
 	starLife: 2 / 30, // 局部白主帧：2 帧（30 fps）
@@ -203,7 +231,10 @@ const EPS = 1e-9;
 export function dashTimes( windup = DASH.windup ) {
 
 	const d0 = windup, d1 = windup + DASH.dash;
-	const slash = d1 - STEP / 2; // 挥刀早落位半步：sweep 0.06 s 在 30 fps 下落两步（挥出、挥大半），第三步挥满
+	// 挥刀比落位晚半步：落位那一步本体抬刀亮相，sweep 0.06 s 在 30 fps 下落两步（挥出 48%、挥大半 97%），第三步挥满。
+	// 两步正好跨过 12 fps 姿势格 0.4167：48% 那一步本体还是抬刀（刀头 56°、刀 54°），97% 那一步已换成挥刀（刀头 −30°、刀 −32°）——刀光和刀同步
+	// （ART-D7-FIX2；原来早落位半步，97% 那一步本体还举着刀）
+	const slash = d1 + STEP / 2;
 	const hit = Math.ceil( ( slash + SLASH.sweep ) * PIXEL_STYLE.fps - 1e-6 ) / PIXEL_STYLE.fps;
 	const backFrom = hit + DASH.follow;
 	return Object.freeze( {
@@ -254,7 +285,7 @@ export function heroVisible( t, windup = DASH.windup, fps = PIXEL_STYLE.fps ) {
 
 }
 
-export const POSES = Object.freeze( [ 'idle', 'windup', 'dash', 'swing', 'slash', 'follow', 'back' ] );
+export const POSES = Object.freeze( [ 'idle', 'windup', 'dash', 'swing', 'slash', 'follow', 'back', 'dashB', 'dashC' ] );
 export const POSE = Object.freeze( Object.fromEntries( POSES.map( ( p, i ) => [ p, i ] ) ) );
 
 /**

@@ -10,15 +10,15 @@
       "draw_calls_max": 11,
       "post_passes": 0,
       "texture_kb": 0,
-      "duration_ms": 1017,
+      "duration_ms": 1050,
       "flash_times_ms": [
-        433
+        467
       ],
       "start_ms": 0,
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 1.356,
+      "bright_coverage_pct": 1.704,
       "fullscreen_flash": false,
       "overdraw_layers": 3,
       "overdraw_hot_area": 0
@@ -28,8 +28,8 @@
     "peak_concurrent_effects": 1,
     "global_particles": 0,
     "frame_draw_calls": 14,
-    "gpu_frame_ms": 0.026,
-    "bright_coverage_pct": 1.356
+    "gpu_frame_ms": 0.024,
+    "bright_coverage_pct": 1.704
   },
   "accessibility": {
     "reduced_flash": true,
@@ -42,7 +42,7 @@
     "bg": "dark",
     "meter": "full",
     "meter_samples": 253,
-    "peak_flashes_per_s": 1,
+    "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
       "frame_peak": 14,
@@ -69,7 +69,7 @@
         270
       ],
       "every_steps": 1,
-      "until_step": 61,
+      "until_step": 63,
       "tiers": {
         "high": {
           "D7-dash": {
@@ -80,13 +80,13 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.32,
-            "covered_pct": 7.679,
-            "step": 20,
-            "t_s": 0.3333,
-            "surviving_layers": 3,
+            "fragments_per_covered": 1.282,
+            "covered_pct": 8.901,
+            "step": 16,
+            "t_s": 0.2667,
+            "surviving_layers": 2,
             "surviving_p95": 2,
-            "surviving_max": 4,
+            "surviving_max": 3,
             "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 5,
@@ -100,13 +100,13 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.32,
-            "covered_pct": 7.679,
-            "step": 20,
-            "t_s": 0.3333,
-            "surviving_layers": 3,
+            "fragments_per_covered": 1.282,
+            "covered_pct": 8.901,
+            "step": 16,
+            "t_s": 0.2667,
+            "surviving_layers": 2,
             "surviving_p95": 2,
-            "surviving_max": 4,
+            "surviving_max": 3,
             "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 5,
@@ -122,10 +122,10 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.329,
-            "covered_pct": 6.747,
-            "step": 20,
-            "t_s": 0.3333,
+            "fragments_per_covered": 1.271,
+            "covered_pct": 9.145,
+            "step": 18,
+            "t_s": 0.3,
             "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
@@ -142,10 +142,10 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.329,
-            "covered_pct": 6.747,
-            "step": 20,
-            "t_s": 0.3333,
+            "fragments_per_covered": 1.271,
+            "covered_pct": 9.145,
+            "step": 18,
+            "t_s": 0.3,
             "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
@@ -164,11 +164,11 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.085,
-            "covered_pct": 1.493,
+            "fragments_per_covered": 1.06,
+            "covered_pct": 2.516,
             "step": 12,
             "t_s": 0.2,
-            "surviving_layers": 2,
+            "surviving_layers": 1,
             "surviving_p95": 2,
             "surviving_max": 3,
             "peak_max": 3,
@@ -184,11 +184,11 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.085,
-            "covered_pct": 1.493,
+            "fragments_per_covered": 1.06,
+            "covered_pct": 2.516,
             "step": 12,
             "t_s": 0.2,
-            "surviving_layers": 2,
+            "surviving_layers": 1,
             "surviving_p95": 2,
             "surviving_max": 3,
             "peak_max": 3,
@@ -203,74 +203,54 @@
       "discard_materials": 0,
       "breakdown": {
         "D7-dash": {
-          "step": 20,
-          "t": 0.3333,
+          "step": 16,
+          "t": 0.2667,
           "layers": 3,
           "p95": 2,
           "p95Multi": 3,
           "max": 4,
-          "fragmentsPerCovered": 1.32,
-          "coveredPct": 7.679,
-          "hotPixels": 216,
+          "fragmentsPerCovered": 1.282,
+          "coveredPct": 8.901,
+          "hotPixels": 291,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
-              "name": "dash.mesh3",
+              "name": "dash.mesh0",
               "kind": "mesh",
-              "fragments": 2319,
-              "coveredPct": 1.567,
+              "fragments": 3875,
+              "coveredPct": 2.663,
               "max": 3,
-              "hotMean": 0.931,
-              "layersWithout": 2,
-              "p95Without": 2
-            },
-            {
-              "name": "dash.mesh4",
-              "kind": "mesh",
-              "fragments": 2340,
-              "coveredPct": 1.583,
-              "max": 3,
-              "hotMean": 0.843,
+              "hotMean": 1.137,
               "layersWithout": 2,
               "p95Without": 2
             },
             {
               "name": "dash.mesh2",
               "kind": "mesh",
-              "fragments": 2291,
-              "coveredPct": 1.549,
+              "fragments": 3694,
+              "coveredPct": 2.569,
               "max": 3,
-              "hotMean": 0.546,
+              "hotMean": 1.1,
               "layersWithout": 2,
               "p95Without": 2
             },
             {
               "name": "dash.mesh1",
               "kind": "mesh",
-              "fragments": 2290,
-              "coveredPct": 1.549,
+              "fragments": 3735,
+              "coveredPct": 2.566,
               "max": 3,
-              "hotMean": 0.421,
-              "layersWithout": 3,
-              "p95Without": 2
-            },
-            {
-              "name": "dash.mesh0",
-              "kind": "mesh",
-              "fragments": 2380,
-              "coveredPct": 1.609,
-              "max": 3,
-              "hotMean": 0.296,
+              "hotMean": 0.735,
               "layersWithout": 3,
               "p95Without": 2
             },
             {
               "name": "dash.mesh9",
               "kind": "mesh",
-              "fragments": 1521,
-              "coveredPct": 1.174,
+              "fragments": 3481,
+              "coveredPct": 2.686,
               "max": 1,
-              "hotMean": 0,
+              "hotMean": 0.034,
               "layersWithout": 3,
               "p95Without": 2
             }
@@ -288,24 +268,24 @@
           "draw_calls": 6,
           "draw_calls_max": 11,
           "texture_kb": 0,
-          "duration_ms": 1017,
-          "bright_coverage_pct": 1.356,
+          "duration_ms": 1050,
+          "bright_coverage_pct": 1.704,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0,
-          "overdraw_cam": "mid",
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
         "scene": {
           "global_particles": 0,
           "frame_draw_calls": 14,
-          "bright_coverage_pct": 1.356,
+          "bright_coverage_pct": 1.704,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0,
-          "overdraw_cam": "mid",
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 1
+        "peak_flashes_per_s": 0
       },
       "med": {
         "D7-dash": {
@@ -314,34 +294,34 @@
           "draw_calls": 5,
           "draw_calls_max": 11,
           "texture_kb": 0,
-          "duration_ms": 1017,
-          "bright_coverage_pct": 1.31,
+          "duration_ms": 1050,
+          "bright_coverage_pct": 1.609,
           "overdraw_layers": 3,
-          "overdraw_hot_area": 0,
-          "overdraw_cam": "mid",
+          "overdraw_hot_area": 0.0008,
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
         "scene": {
           "global_particles": 0,
-          "frame_draw_calls": 13,
-          "bright_coverage_pct": 1.31,
+          "frame_draw_calls": 12,
+          "bright_coverage_pct": 1.609,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 3,
-          "overdraw_hot_area": 0,
-          "overdraw_cam": "mid",
+          "overdraw_hot_area": 0.0008,
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 1
+        "peak_flashes_per_s": 0
       },
       "low": {
         "D7-dash": {
           "particles": 0,
           "emitters": 0,
-          "draw_calls": 4,
+          "draw_calls": 3,
           "draw_calls_max": 11,
           "texture_kb": 0,
-          "duration_ms": 1017,
-          "bright_coverage_pct": 1.28,
+          "duration_ms": 1050,
+          "bright_coverage_pct": 1.473,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -349,8 +329,8 @@
         },
         "scene": {
           "global_particles": 0,
-          "frame_draw_calls": 12,
-          "bright_coverage_pct": 1.28,
+          "frame_draw_calls": 10,
+          "bright_coverage_pct": 1.473,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
@@ -375,34 +355,34 @@
       "readings": {
         "mid": {
           "high": {
-            "peakBrightPct": 0.675,
-            "peakFlashesPerS": 1,
+            "peakBrightPct": 1.242,
+            "peakFlashesPerS": 0,
             "alarms": 0
           },
           "med": {
-            "peakBrightPct": 0.635,
-            "peakFlashesPerS": 1,
+            "peakBrightPct": 1.185,
+            "peakFlashesPerS": 0,
             "alarms": 0
           },
           "low": {
-            "peakBrightPct": 0.621,
-            "peakFlashesPerS": 1,
+            "peakBrightPct": 1.107,
+            "peakFlashesPerS": 0,
             "alarms": 0
           }
         },
         "close": {
           "high": {
-            "peakBrightPct": 1.356,
-            "peakFlashesPerS": 1,
+            "peakBrightPct": 1.704,
+            "peakFlashesPerS": 0,
             "alarms": 0
           },
           "med": {
-            "peakBrightPct": 1.31,
-            "peakFlashesPerS": 1,
+            "peakBrightPct": 1.609,
+            "peakFlashesPerS": 0,
             "alarms": 0
           },
           "low": {
-            "peakBrightPct": 1.28,
+            "peakBrightPct": 1.473,
             "peakFlashesPerS": 1,
             "alarms": 0
           }
@@ -410,225 +390,295 @@
       },
       "flash_cases": {
         "s1-normal-close": {
-          "peakBrightPct": 1.37,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.704,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-mid": {
-          "peakBrightPct": 0.675,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.308,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-noon-close": {
-          "peakBrightPct": 2.119,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.892,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-noon-mid": {
-          "peakBrightPct": 0.903,
+          "peakBrightPct": 1.858,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-close": {
-          "peakBrightPct": 2.037,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.496,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-mid": {
-          "peakBrightPct": 0.822,
+          "peakBrightPct": 1.701,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-noon-close": {
-          "peakBrightPct": 2.569,
+          "peakBrightPct": 4.563,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-noon-mid": {
-          "peakBrightPct": 0.865,
+          "peakBrightPct": 2.984,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-close": {
-          "peakBrightPct": 1.362,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.07,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-mid": {
-          "peakBrightPct": 0.651,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.465,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-noon-close": {
-          "peakBrightPct": 2.102,
+          "peakBrightPct": 3.144,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-noon-mid": {
-          "peakBrightPct": 0.865,
+          "peakBrightPct": 2.086,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s5-normal-close": {
-          "peakBrightPct": 1.397,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.82,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-mid": {
-          "peakBrightPct": 0.675,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.394,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-noon-close": {
-          "peakBrightPct": 2.121,
+          "peakBrightPct": 2.889,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-noon-mid": {
-          "peakBrightPct": 0.887,
+          "peakBrightPct": 1.845,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-close": {
-          "peakBrightPct": 2.091,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.55,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-mid": {
-          "peakBrightPct": 0.849,
+          "peakBrightPct": 1.704,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-noon-close": {
-          "peakBrightPct": 2.504,
+          "peakBrightPct": 4.546,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-noon-mid": {
-          "peakBrightPct": 0.879,
+          "peakBrightPct": 2.916,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-close": {
-          "peakBrightPct": 1.373,
-          "peakFlashesPerS": 1,
-          "alarms": 0,
-          "seed": 5,
-          "simT": 8.22
-        },
-        "s5-gap0.4-mid": {
-          "peakBrightPct": 0.646,
+          "peakBrightPct": 2.048,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
+        "s5-gap0.4-mid": {
+          "peakBrightPct": 1.514,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
         "s5-gap0.4-noon-close": {
-          "peakBrightPct": 2.121,
+          "peakBrightPct": 3.144,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-noon-mid": {
-          "peakBrightPct": 0.879,
+          "peakBrightPct": 2.105,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
-        "s3-off-normal-close": {
-          "peakBrightPct": 1.289,
+        "s13-normal-close": {
+          "peakBrightPct": 1.953,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 13,
+          "simT": 8.22
+        },
+        "s13-normal-close-rep2": {
+          "peakBrightPct": 1.953,
           "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 13,
+          "simT": 8.22
+        },
+        "s13-normal-close-gl": {
+          "peakBrightPct": 1.953,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 13,
+          "simT": 8.22
+        },
+        "s30-normal-close": {
+          "peakBrightPct": 1.845,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 30,
+          "simT": 8.22
+        },
+        "s30-normal-close-rep2": {
+          "peakBrightPct": 1.845,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 30,
+          "simT": 8.22
+        },
+        "s7-normal-close": {
+          "peakBrightPct": 1.845,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 7,
+          "simT": 8.22
+        },
+        "s9-normal-close": {
+          "peakBrightPct": 1.823,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 9,
+          "simT": 8.22
+        },
+        "s2-normal-close-gl": {
+          "peakBrightPct": 1.82,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 2,
+          "simT": 8.22
+        },
+        "s13-normal-close-noon": {
+          "peakBrightPct": 2.886,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 13,
+          "simT": 8.22
+        },
+        "s13-normal-close-off": {
+          "peakBrightPct": 1.904,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 13,
+          "simT": 8.22
+        },
+        "s3-off-normal-close": {
+          "peakBrightPct": 1.739,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-normal-mid": {
-          "peakBrightPct": 0.681,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.275,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-normal-noon-close": {
-          "peakBrightPct": 2.243,
+          "peakBrightPct": 2.072,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-normal-noon-mid": {
-          "peakBrightPct": 0.949,
+          "peakBrightPct": 1.375,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-close": {
-          "peakBrightPct": 2.517,
+          "peakBrightPct": 2.119,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-mid": {
-          "peakBrightPct": 0.846,
+          "peakBrightPct": 1.451,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-noon-close": {
-          "peakBrightPct": 2.577,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.078,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-low-gap0.25-noon-close": {
-          "peakBrightPct": 1.942,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.291,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
@@ -637,50 +687,137 @@
       "bright_by_cam": {
         "high": {
           "D7-dash": {
-            "mid": 0.675,
-            "close": 1.356
+            "mid": 1.242,
+            "close": 1.704
           },
           "flashes": {
-            "mid": 1,
-            "close": 1
+            "mid": 0,
+            "close": 0
           },
           "scene": {
-            "mid": 0.675,
-            "close": 1.356
+            "mid": 1.242,
+            "close": 1.704
           }
         },
         "med": {
           "D7-dash": {
-            "mid": 0.635,
-            "close": 1.31
+            "mid": 1.185,
+            "close": 1.609
           },
           "flashes": {
-            "mid": 1,
-            "close": 1
+            "mid": 0,
+            "close": 0
           },
           "scene": {
-            "mid": 0.635,
-            "close": 1.31
+            "mid": 1.185,
+            "close": 1.609
           }
         },
         "low": {
           "D7-dash": {
-            "mid": 0.621,
-            "close": 1.28
+            "mid": 1.107,
+            "close": 1.473
           },
           "flashes": {
-            "mid": 1,
+            "mid": 0,
             "close": 1
           },
           "scene": {
-            "mid": 0.621,
-            "close": 1.28
+            "mid": 1.107,
+            "close": 1.473
           }
         }
       },
       "bright_limit_pct": 8.0,
       "flash_limit_normal_per_s": 1,
-      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.15 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [433]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，另加像素 off 与 low 档，每组模拟 8.2 s",
+      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.5 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [467]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，近景暗场常规节奏另加种子 13 / 30 / 7 / 9 / 2、WebGL2、同一 URL 重跑，另加像素 off 与 low 档，每组模拟 8.2 s。flash_margin：闪光计数器里 10° 窗口同时翻转的块数峰值（按阶段），门槛 need",
+      "flash_margin": {
+        "dark-close": {
+          "need": 63,
+          "dash_limit": 47.2,
+          "dash": {
+            "rise": 36,
+            "fall": 28
+          },
+          "slash_hit": {
+            "rise": 105,
+            "fall": 42
+          },
+          "follow": {
+            "rise": 13,
+            "fall": 45
+          },
+          "flash": 0
+        },
+        "dark-mid": {
+          "need": 63,
+          "dash_limit": 47.2,
+          "dash": {
+            "rise": 26,
+            "fall": 17
+          },
+          "slash_hit": {
+            "rise": 83,
+            "fall": 34
+          },
+          "follow": {
+            "rise": 12,
+            "fall": 34
+          },
+          "flash": 0
+        },
+        "off-close": {
+          "need": 63,
+          "dash_limit": 47.2,
+          "dash": {
+            "rise": 19,
+            "fall": 14
+          },
+          "slash_hit": {
+            "rise": 111,
+            "fall": 45
+          },
+          "follow": {
+            "rise": 15,
+            "fall": 49
+          },
+          "flash": 0
+        },
+        "noon-close": {
+          "need": 63,
+          "dash_limit": 63.0,
+          "dash": {
+            "rise": 56,
+            "fall": 49
+          },
+          "slash_hit": {
+            "rise": 61,
+            "fall": 50
+          },
+          "follow": {
+            "rise": 45,
+            "fall": 53
+          },
+          "flash": 0
+        },
+        "noon-mid": {
+          "need": 63,
+          "dash_limit": 63.0,
+          "dash": {
+            "rise": 49,
+            "fall": 31
+          },
+          "slash_hit": {
+            "rise": 52,
+            "fall": 33
+          },
+          "follow": {
+            "rise": 30,
+            "fall": 36
+          },
+          "flash": 0
+        }
+      },
       "n_windows_s": {
         "N10": [
           1.4,
@@ -699,12 +836,12 @@
       "timing": {
         "high": {
           "sweep_s": 0.06666666666666665,
-          "hold_s": 0.06666666666666665,
-          "slash_life_s": 0.3500000000000006,
-          "hit_t": 0.4333333333333333,
-          "sweep_end": 0.4333333333333333,
-          "sparks_s": 0.38333333333333425,
-          "home_s": 1.6667,
+          "hold_s": 0.06666666666666671,
+          "slash_life_s": 0.3500000000000007,
+          "hit_t": 0.4666666666666666,
+          "sweep_end": 0.4666666666666666,
+          "sparks_s": 0.38333333333333436,
+          "home_s": 1.7,
           "ghost_max": 5,
           "ghost_cap": 7,
           "records": 5,
@@ -736,12 +873,12 @@
         },
         "med": {
           "sweep_s": 0.06666666666666665,
-          "hold_s": 0.06666666666666665,
-          "slash_life_s": 0.3500000000000006,
-          "hit_t": 0.4333333333333333,
-          "sweep_end": 0.4333333333333333,
-          "sparks_s": 0.38333333333333425,
-          "home_s": 1.6667,
+          "hold_s": 0.06666666666666671,
+          "slash_life_s": 0.3500000000000007,
+          "hit_t": 0.4666666666666666,
+          "sweep_end": 0.4666666666666666,
+          "sparks_s": 0.38333333333333436,
+          "home_s": 1.7,
           "ghost_max": 5,
           "ghost_cap": 7,
           "records": 5,
@@ -773,12 +910,12 @@
         },
         "low": {
           "sweep_s": 0.06666666666666665,
-          "hold_s": 0.06666666666666665,
-          "slash_life_s": 0.3500000000000006,
-          "hit_t": 0.4333333333333333,
-          "sweep_end": 0.4333333333333333,
-          "sparks_s": 0.38333333333333425,
-          "home_s": 1.6667,
+          "hold_s": 0.06666666666666671,
+          "slash_life_s": 0.3500000000000007,
+          "hit_t": 0.4666666666666666,
+          "sweep_end": 0.4666666666666666,
+          "sparks_s": 0.38333333333333436,
+          "home_s": 1.7,
           "ghost_max": 3,
           "ghost_cap": 3,
           "records": 5,
@@ -787,7 +924,7 @@
           "star_steps": 4,
           "vh_min_gap_steps": 2,
           "pose_min_gap_s": 0.08329999999999999,
-          "draw_max": 4,
+          "draw_max": 3,
           "systems": [
             0
           ],
@@ -812,11 +949,11 @@
       "timing_note": "实例时钟（sparks 层，顿帧 0.17 s 期间停）：sweep = 刀光出现到头挥到底、hold = 到尾开始追、slash_life = 刀光出现到收完；home_s = 角色施放 → 回到原位（N10）；sparks_s = 火花在场时长（N1）；star_steps = 白主帧画了几步（60 Hz 步，2 帧 × 30 fps）",
       "pixel_stability": {
         "snap-mid": {
-          "maxSwim": 0.04261,
-          "meanSwim": 0.00763,
-          "swimFrames": 10,
+          "maxSwim": 0.03054,
+          "meanSwim": 0.00651,
+          "swimFrames": 14,
           "area": 1408,
-          "moved": 10,
+          "moved": 14,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -825,11 +962,11 @@
           "error": null
         },
         "snap-close": {
-          "maxSwim": 0.02486,
-          "meanSwim": 0.0046,
-          "swimFrames": 18,
+          "maxSwim": 0.02202,
+          "meanSwim": 0.00435,
+          "swimFrames": 19,
           "area": 1408,
-          "moved": 19,
+          "moved": 20,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -838,11 +975,11 @@
           "error": null
         },
         "nosnap-mid": {
-          "maxSwim": 0.07244,
-          "meanSwim": 0.02184,
-          "swimFrames": 25,
+          "maxSwim": 0.06321,
+          "meanSwim": 0.01875,
+          "swimFrames": 24,
           "area": 1408,
-          "moved": 5,
+          "moved": 13,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -851,11 +988,11 @@
           "error": null
         },
         "nosnap-close": {
-          "maxSwim": 0.0348,
-          "meanSwim": 0.01336,
-          "swimFrames": 25,
+          "maxSwim": 0.03196,
+          "meanSwim": 0.00997,
+          "swimFrames": 20,
           "area": 1408,
-          "moved": 15,
+          "moved": 16,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -865,8 +1002,8 @@
         }
       },
       "pixel_stability_ratio": {
-        "mid": 0.349,
-        "close": 0.344
+        "mid": 0.347,
+        "close": 0.436
       },
       "pixel_note": "X01 pixelationPass pixelSize 4：960 × 540 → 240 × 135（场景像素 1/16）；pixelationPass 计 0 个后处理 pass（替代场景 pass，设计书 §5.1）；不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带 ROI 的 RGB 游动比（干净窗口 2.0–2.8 s，RGB 差 > 12 算一个，最优整数平移对齐后；对齐开 / 关），pixel_stability_ratio = 开 / 关，门槛 <= 0.5",
       "scene_overdraw_layers": {
@@ -915,15 +1052,15 @@
             "layers_multi": 3,
             "covered_p95": 2,
             "p95_multi": 3,
-            "max": 4,
-            "fragments_per_covered": 1.309,
-            "covered_pct": 19.98,
-            "step": 20,
-            "t_s": 0.3333,
+            "max": 5,
+            "fragments_per_covered": 1.285,
+            "covered_pct": 17.684,
+            "step": 18,
+            "t_s": 0.3,
             "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
-            "peak_max": 4,
+            "peak_max": 5,
             "saturated": false,
             "hot_area_limit": 5,
             "hot_area_pct": 0
@@ -935,15 +1072,15 @@
             "layers_multi": 3,
             "covered_p95": 2,
             "p95_multi": 3,
-            "max": 4,
-            "fragments_per_covered": 1.309,
-            "covered_pct": 19.98,
-            "step": 20,
-            "t_s": 0.3333,
+            "max": 5,
+            "fragments_per_covered": 1.285,
+            "covered_pct": 17.684,
+            "step": 18,
+            "t_s": 0.3,
             "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
-            "peak_max": 4,
+            "peak_max": 5,
             "saturated": false,
             "hot_area_limit": 5,
             "hot_area_pct": 0
@@ -957,18 +1094,18 @@
             "layers_multi": 3,
             "covered_p95": 2,
             "p95_multi": 3,
-            "max": 4,
-            "fragments_per_covered": 1.31,
-            "covered_pct": 17.634,
-            "step": 20,
-            "t_s": 0.3333,
+            "max": 5,
+            "fragments_per_covered": 1.256,
+            "covered_pct": 14.628,
+            "step": 18,
+            "t_s": 0.3,
             "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
-            "peak_max": 4,
+            "peak_max": 5,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0
+            "hot_area_pct": 0.0008
           },
           "scene": {
             "layers": 3,
@@ -977,18 +1114,18 @@
             "layers_multi": 3,
             "covered_p95": 2,
             "p95_multi": 3,
-            "max": 4,
-            "fragments_per_covered": 1.31,
-            "covered_pct": 17.634,
-            "step": 20,
-            "t_s": 0.3333,
+            "max": 5,
+            "fragments_per_covered": 1.256,
+            "covered_pct": 14.628,
+            "step": 18,
+            "t_s": 0.3,
             "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
-            "peak_max": 4,
+            "peak_max": 5,
             "saturated": false,
             "hot_area_limit": 4,
-            "hot_area_pct": 0
+            "hot_area_pct": 0.0008
           }
         },
         "low": {
@@ -997,15 +1134,15 @@
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 2,
+            "covered_p95": 1,
             "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.068,
-            "covered_pct": 4.12,
+            "fragments_per_covered": 1.054,
+            "covered_pct": 4.173,
             "step": 12,
             "t_s": 0.2,
-            "surviving_layers": 2,
-            "surviving_p95": 2,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
             "surviving_max": 3,
             "peak_max": 3,
             "saturated": false,
@@ -1017,15 +1154,15 @@
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
-            "covered_p95": 2,
+            "covered_p95": 1,
             "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.068,
-            "covered_pct": 4.12,
+            "fragments_per_covered": 1.054,
+            "covered_pct": 4.173,
             "step": 12,
             "t_s": 0.2,
-            "surviving_layers": 2,
-            "surviving_p95": 2,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
             "surviving_max": 3,
             "peak_max": 3,
             "saturated": false,

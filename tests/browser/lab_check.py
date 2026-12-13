@@ -2089,7 +2089,7 @@ D7_CYCLE_SIM_S = 4.2  # 两轮（每轮 2.0 s）多一点：常规节奏下 1 �
 D7_LONG_SIM_S = 8.2  # 光敏门槛每组 >= 8 s（任务书：多种子 × 多间隔 × 近景 / 中景 / 正午）
 D7_BRIGHT_LIMIT_PCT = 8.0  # 高亮峰值门槛（与 D6 同档；设计书 §3.2 D7 行没写数，按 HUD 变黄线）
 D7_FLASH_NORMAL = 1  # 设计书 §3.2 D7 行：闪光 <= 1 次 / 秒（ART-D7-FIX：常规、连放、正午、像素 on / off 一律 <= 1）
-D7_HIT_MS = 433  # 命中时刻（从施放起，ms）：挥满那一步 13 / 30 s（pixel-core.js dashTimes）
+D7_HIT_MS = 467  # 命中时刻（从施放起，ms）：挥满那一步 14 / 30 s（pixel-core.js dashTimes；ART-D7-FIX2 挥刀晚落位半步）
 D7_GHOST_SHOW = {"high": 5, "med": 5, "low": 3}  # 同屏残影数（冲刺 5 步 × 寿命 0.16 s：high / med 5 个；low 上限 3 截掉最旧的）
 D7_WINDOWS = {"N10": (1.4, 2.3), "N1": (0.3, 0.9)}  # vfx-matrix S1：N10 位移 1.4–2.3 s（施放 → 回到原位）、N1 命中 0.3–0.9 s（火花）
 D7_SLASH = {"sweep": 0.06, "hold": 0.06, "trail": 0.24}  # X09（G1 §1.1）
@@ -2103,21 +2103,29 @@ D7_FLASH_CASES = tuple(
     for seed in (1, 5)
     for rt, rq in (("normal", ""), ("gap0.25", "&gap=0.25"), ("gap0.4", "&gap=0.4"))
     for view, vq in (("close", "&cam=close"), ("mid", ""), ("noon-close", "&bg=noon&cam=close"), ("noon-mid", "&bg=noon"))
+) + tuple(
+    # ART-D7-FIX2：复审读到 2 的组合（近景、暗场、常规节奏、high）多种子、多后端、同一 URL 重跑（&rep= 实验室不认，只为区分标签）
+    (f"s{seed}-normal-close{tag}", f"&cam=close{q}", seed)
+    for seed, tag, q in ((13, "", ""), (13, "-rep2", "&rep=2"), (13, "-gl", "&forceWebGL=1"), (30, "", ""), (30, "-rep2", "&rep=2"), (7, "", ""), (9, "", ""),
+                         (2, "-gl", "&forceWebGL=1"), (13, "-noon", "&bg=noon"), (13, "-off", "&pixel=0"))
 ) + (("s3-off-normal-close", "&pixel=0&cam=close", 3), ("s3-off-normal-mid", "&pixel=0", 3),
      ("s3-off-normal-noon-close", "&pixel=0&bg=noon&cam=close", 3), ("s3-off-normal-noon-mid", "&pixel=0&bg=noon", 3),
      ("s3-off-gap0.25-close", "&pixel=0&gap=0.25&cam=close", 3), ("s3-off-gap0.25-mid", "&pixel=0&gap=0.25", 3),
      ("s3-off-gap0.25-noon-close", "&pixel=0&gap=0.25&bg=noon&cam=close", 3), ("s3-low-gap0.25-noon-close", "&gap=0.25&bg=noon&cam=close&tier=low", 3))
-D7_GOLDEN_TIMES = (0.3, 0.37, 0.4, 0.45, 0.66, 0.8)
-# 全段金标（WebGPU，?fx=D7&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：冲刺第 4 步（残影 4 个、本体不画）/ 落位 + 挥出第 1 步 / 挥出第 2 步 /
-# 命中顿帧（本体挥刀定格、白主帧、木桩受击）/ 顿帧后 trail 起 / trail 尾段断开。
+D7_GOLDEN_TIMES = (0.3, 0.37, 0.4, 0.44, 0.48, 0.66, 0.8)
+# 全段金标（WebGPU，?fx=D7&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：冲刺第 4 步（残影 4 个、本体不画）/ 落位抬刀 / 挥出 48%（抬刀姿势）/
+# 挥出 97%（挥刀姿势）/ 命中顿帧（本体挥刀定格、白主帧、放射火花、木桩受击）/ 顿帧后 trail / trail 尾段断开。
 # 画面有意改动时重录并在这里写明原因。ART-D7-FIX 重录：命中定格本体、取景、残影每步一个、挥出 outQuad、头放大加眼带、正午暗描边、暖色放射火花、只有 high 画扬尘。
+# ART-D7-FIX2 重录：挥刀晚落位半步（刀光与姿势同步，命中 14 / 30 s）、残影改 Bayer 抖动 + 三个冲刺姿势 + 脖子缝、长放射火花、抖动扬尘、
+# 刀光 trail 从尾往头降档、正午刀光换青色阶、中景前推取景、震屏建议 0.4。
 D7_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.3": ("56d0dbf5", 0.057),
-    "0.37": ("763c529f", 0.2441),
-    "0.4": ("c906f978", 0.3418),
-    "0.45": ("a29a7725", 0.6212),
-    "0.66": ("95e0357b", 0.434),
-    "0.8": ("66a640e1", 0.1221),
+    "0.3": ("d2d246ac", 0.708),
+    "0.37": ("fe9fe9c9", 0.3147),
+    "0.4": ("a31342f9", 0.51),
+    "0.44": ("e8bb0147", 0.6944),
+    "0.48": ("c842bd71", 1.2695),
+    "0.66": ("31402e14", 1.0959),
+    "0.8": ("52cd8b84", 0.5941),
 }
 D7_PARITY_TIMES = (0.37, 0.62)
 # 像素格稳定性（相机平移，?pan=1）：焦点（木桩上 1 m）一带 ROI（宽 2·rx、高 2·ry 低分辨率像素，含木桩和它前后的地面）逐像素比 RGB，
@@ -2126,6 +2134,35 @@ D7_PARITY_TIMES = (0.37, 0.62)
 # 没有在场的特效实例、角色不动，只有静物和平移。ART-D7-FIX 改量法：原来只量木桩一带暖色的二值轮廓、窗口还包进了下一发特效。
 # 门槛：对齐开的平均游动比 <= 对齐关 × 0.5（中景、近景都要）。焦平面外的地面有视差，透视相机去不掉，所以对齐开也不是 0。
 D7_PAN = {"t0": 2.0, "frames": 48, "every": 1, "rx": 16, "ry": 22, "diff": 12, "ratio": 0.5}
+# 闪光余量（ART-D7-FIX2）：只数「几次」量不出离门槛多远（复审：同一组合 6 次里 4 次读 2）。这里直接读闪光计数器里每个 10° 窗口
+# 「最近 50 ms 同向翻转的块数」的峰值（rise / fall），和它判一次跳变的门槛 need（64×36 块网格下 63）比，按招式阶段分开记：
+# 冲刺（0.18–0.39 s）、挥刀命中（0.39–0.75 s）、收招（0.75–2 s）。门槛：暗场（近景、中景、像素 off）冲刺段 <= need × 0.75 ——
+# 冲刺残影不构成跳变；正午近景、中景冲刺段 < need（正午里本体起跑 / 落位本身就占大头，见 p2-notes §16.2）。命中段允许过门槛（这一招唯一的那次闪光）。
+D7_MARGIN_CASES = (("dark-close", "&cam=close", 13), ("dark-mid", "", 13), ("off-close", "&cam=close&pixel=0", 13),
+                   ("noon-close", "&cam=close&bg=noon", 13), ("noon-mid", "&bg=noon", 13))
+D7_MARGIN_DASH_DARK = 0.75
+D7_MARGIN_PHASES = {"dash": (0.18, 0.39), "slash_hit": (0.39, 0.75), "follow": (0.75, 2.0)}
+
+# 闪光余量：包一层闪光计数器的 feed，逐采样记 rise / fall（块数）与采样时刻对应的模拟时间；量完还原
+JS_D7_MARGIN = """async (o) => {
+  const fm = __lab.meter.flash, m = __lab.meter, d = __lab.director;
+  const feed0 = fm.feed, upd0 = m.update, simAt = new Map(), log = [], den = fm.win.ww * fm.win.wh;
+  m.update = function (nowS, opt) { simAt.set(nowS, d.time); return upd0.call(this, nowS, opt); };
+  fm.feed = function (t, y) { const r = feed0.call(this, t, y); const s = simAt.get(t);
+    if (s !== undefined) log.push([s, Math.round(r.rise * den), Math.round(r.fall * den)]); return r; };
+  try {
+    __lab.replay();
+    await new Promise((res, rej) => { const t0 = performance.now(); const f = () => {
+      if (d.time >= o.simT) res(); else if (performance.now() - t0 > 120000) rej(new Error('模拟时间 120 s 内没走到 ' + o.simT)); else requestAnimationFrame(f); };
+      requestAnimationFrame(f); });
+  } finally { fm.feed = feed0; m.update = upd0; }
+  const phases = {};
+  for (const [k, [a, b]] of Object.entries(o.phases)) {
+    const xs = log.filter((x) => x[0] >= o.skip && (x[0] % o.cycle) >= a && (x[0] % o.cycle) < b);
+    phases[k] = { rise: Math.max(0, ...xs.map((x) => x[1])), fall: Math.max(0, ...xs.map((x) => x[2])), samples: xs.length };
+  }
+  return { need: fm.win.need, window: [fm.win.ww, fm.win.wh], phases, samples: log.length, seed: d.seed, flash: __lab.meterPeaks().flashes1s };
+}"""
 
 # 结构与节奏：从 0 逐步走完一轮（once），记 hit 事件、残影 / 火花 / 白主帧 / 刀光各段时刻（实例时钟）、30 fps / 12 fps 步进、角色回到原位的时刻、层清单
 JS_D7_RUN = """async (o) => {
@@ -2324,7 +2361,7 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     if not primary:
         results.append(check("16-d7", None, method, reason="没有可用后端"))
         return
-    parts = set((args.d7_parts or "load,tiers,flash,run,rapid,toggle,pan,det,parity").split(","))
+    parts = set((args.d7_parts or "load,tiers,flash,margin,run,rapid,toggle,pan,det,parity").split(","))
     on = lambda name: name in parts or (name == "run" and bool(args.d7_budget_out))  # noqa: E731
     for be in (have if on("load") else []):
         def load(be=be):
@@ -2378,6 +2415,22 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             results.append(check(f"16-d7-flash-{tag}", ok, method, bright_limit_pct=D7_BRIGHT_LIMIT_PCT, flash_limit=limit, seed=got_seed, console=list(lab.console), **r))
         guarded(f"16-d7-flash-{tag}", extra)
     out["d7_flash_cases"] = readings_extra
+
+    # 闪光余量（见 D7_MARGIN_CASES）：每组模拟 4.2 s（两轮），去掉开头 0.1 s（replay 前在途的读回）
+    margins: dict = {}
+    for tag, q, seed in (D7_MARGIN_CASES if on("margin") else ()):
+        def margin(tag=tag, q=q, seed=seed):
+            lab.open(f"fx=D7&tier=high&meter=full&seed={seed}{q}{fq(primary)}")
+            r = page.evaluate(JS_D7_MARGIN, {"simT": D7_CYCLE_SIM_S, "cycle": 2.0, "skip": 0.1, "phases": {k: list(v) for k, v in D7_MARGIN_PHASES.items()}})
+            need, dash = r["need"], r["phases"]["dash"]
+            lim = need * (1.0 if tag.startswith("noon") else D7_MARGIN_DASH_DARK)
+            peak = max(dash["rise"], dash["fall"])
+            ok = dash["samples"] > 10 and (peak < lim if tag.startswith("noon") else peak <= lim) and r["flash"] <= D7_FLASH_NORMAL and not lab.console
+            margins[tag] = {"need": need, "dash_limit": round(lim, 1), **{k: {"rise": v["rise"], "fall": v["fall"]} for k, v in r["phases"].items()}, "flash": r["flash"]}
+            results.append(check(f"16-d7-margin-{tag}", ok, method, need=need, dash_limit=round(lim, 1), phases=r["phases"], flash=r["flash"], seed=r["seed"],
+                                 console=list(lab.console)))
+        guarded(f"16-d7-margin-{tag}", margin)
+    out["d7_margins"] = margins
 
     runs: dict = {}
     for tier in (("high", "med", "low") if on("run") else ()):
@@ -2502,8 +2555,10 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "bright_limit_pct": D7_BRIGHT_LIMIT_PCT,
             "flash_limit_normal_per_s": D7_FLASH_NORMAL,
             "flash_note": ("整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；"
-                           "被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.15 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [433]。"
-                           "flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，另加像素 off 与 low 档，每组模拟 8.2 s"),
+                           "被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.5 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [467]。"
+                           "flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，近景暗场常规节奏另加种子 13 / 30 / 7 / 9 / 2、WebGL2、"
+                           "同一 URL 重跑，另加像素 off 与 low 档，每组模拟 8.2 s。flash_margin：闪光计数器里 10° 窗口同时翻转的块数峰值（按阶段），门槛 need"),
+            "flash_margin": out.get("d7_margins"),
             "n_windows_s": {k: list(v) for k, v in D7_WINDOWS.items()},
             "slash_s": D7_SLASH,
             "timing": {t: _d7_run_ok(v, t, primary)[1] for t, v in runs.items()},
@@ -3070,7 +3125,7 @@ def main() -> int:
     ap.add_argument("--only-d6", action="store_true", help="只跑第 15 项 D6 检查（美术迭代、录金标、导出 D6 预算用）")
     ap.add_argument("--d7-budget-out", help="把 D7 high 档实测预算 JSON 写到这个路径（demo/engine/demos/d7.budget.json；附三档读数、中景 / 近景高亮与 overdraw、光敏各组、节奏、像素格稳定性）")
     ap.add_argument("--skip-d7", action="store_true", help="跳过第 16 项 D7 检查")
-    ap.add_argument("--d7-parts", help="只跑 D7 的这几部分（逗号分隔：load,tiers,flash,run,rapid,toggle,pan,det,parity；美术迭代用；缺省全跑）")
+    ap.add_argument("--d7-parts", help="只跑 D7 的这几部分（逗号分隔：load,tiers,flash,margin,run,rapid,toggle,pan,det,parity；美术迭代用；缺省全跑）")
     ap.add_argument("--only-d7", action="store_true", help="只跑第 16 项 D7 检查（美术迭代、录金标、导出 D7 预算用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
     ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")

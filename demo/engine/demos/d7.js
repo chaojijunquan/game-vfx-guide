@@ -4,14 +4,14 @@
 //       X06 1 px 轮廓：S1-c 不描边，用像素管线的深度边压暗代替（G1 §3.1）· X07 30 fps 步进、姿势 12 fps（pixel-core.js）·
 //       X08 冲刺残影 + X09 新月刀光 + N1 像素命中（X08-dash-slash.js）。没有贴图（全是代码画的），没有 quarks 批、没有 Line2（冒烟 S13）。
 // 节拍（设计书 §3.2 D7 行；pixel-core.js DASH / SLASH，30 fps 网格）：0 起手蹲身（0.2 s，姿势 12 fps）→ 0.2 冲刺 5 步（位置 30 fps 步进、略减速；
-//   本体不画，每步留一个残影 = 这一步的主体，最多 7 个、寿命 0.16 s：同屏 5 个）→ 0.367 落位（本体出现，抬刀）、挥刀 sweep 落两步（38% → 87%）→
-//   0.433 挥满即命中（hit 事件 role 'dash'，顿帧 0.17 s / 震屏 0.7 只发事件；本体定在挥刀姿势、木桩受击晃两下；整招一次申请 3 份闪光）→
-//   hold 0.06 → trail 0.24 → 收招，本体时钟 0.73–1.73 慢步回原位。每轮 2.0 s。
+//   本体不画，每步留一个残影 = 这一步的主体，最多 7 个、寿命 0.16 s：同屏 5 个；残影按 12 fps 取蹬地 / 腾空 / 落地三个姿势，Bayer 抖动由密到疏）→
+//   0.367 落位（本体出现，抬刀）→ 挥刀 sweep 落两步（48% 配抬刀姿势 → 97% 配挥刀姿势）→ 0.467 挥满即命中（hit 事件 role 'dash'，顿帧 0.17 s /
+//   震屏 0.4 只发事件；本体定在挥刀姿势、木桩受击晃两下；整招一次申请 3 份闪光）→ hold 0.06 → trail 0.24（从尾往头降档）→ 收招，本体时钟 0.77–1.77 慢步回原位。每轮 2.0 s。
 // 角色是普通网格（不进特效引擎），姿势几何和残影同一张姿势表（X08-dash-slash.js buildPoseGeometries）；它的时钟在顿帧时停（和特效的 sparks 时钟一起）。
 // 开关：像素 on / off —— 键盘 X 或 ?pixel=0（off = 同一套特效画在全分辨率上，不开 bloom，作对照）；像素格对齐 ?snap=0 关（对照用）；
 //       ?pan=1 相机左右慢慢平移（看像素格稳不稳）；连放 ?gap=秒（0.25–4，量快节奏闪光用；连放时不蹲身）。
-// 机位：页面默认 mid（中景）；?cam=close 近景。两种机位都按这一招的动作范围（起手刀尖 → 木桩外的火花）横移取景、近景不够宽时往后退一点（frameAction），
-//   起手整段在画面里；机位朝向不变（像素格对齐的焦平面深度按木桩算）。
+// 机位：页面默认 mid（中景）；?cam=close 近景。两种机位都按这一招的动作范围（起手刀尖 → 木桩外的火花）左右、上下对称地居中，再沿视线前推 / 后退到
+//   四周刚好留边（近景 10%、中景 28%；frameAction），起手整段在画面里；机位朝向不变（像素格对齐的焦平面深度按木桩算）。
 import { Mesh, MeshStandardNodeMaterial, Matrix4, Vector3, Quaternion } from 'three/webgpu';
 import { buildPipeline } from '../../../code/threejs/post.js';
 import { buildPixelPipeline } from '../../../code/threejs/recipes/X01-pixel-pipeline.js';
@@ -42,30 +42,33 @@ export function panOffset( t, P = D7_PAN ) {
 
 }
 
-/** 取景：动作范围（起手姿势、落位抬刀 / 挥刀姿势、刀光外沿、木桩外 past 米的火花）四周各留 margin（占半视角的比例）；近景 / 中景都适用。 */
-export const D7_FRAME = Object.freeze( { margin: 0.1, past: 0.6 } );
+/**
+ * 取景：动作范围（起手姿势、落位抬刀 / 挥刀姿势、刀光外沿、木桩外 past 米的火花）四周各留 margin（占半视角的比例）。
+ * 近景留 0.1；中景留 0.28（ART-D7-FIX2：原来中景只横移不前推，招式只占画面中间一条、上方 40% 是空的天空，特效显得小）。
+ */
+export const D7_FRAME = Object.freeze( { margin: 0.1, marginMid: 0.28, past: 0.6, near: 0.6 } );
 
 /**
- * 按动作范围取景（只动相机位置，不动朝向）：points（世界坐标）在相机空间里按投影（x / 深度）左右对称地居中（沿相机右轴横移 shift），
- * 横向或竖向（加 margin）超出视野时沿视线往后退 dolly 到刚好装下。改的是 pos（就地），返回 { shift, dolly }（米）。
+ * 按动作范围取景（只动相机位置，不动朝向）：points（世界坐标）在相机空间里按投影左右、上下都对称地居中（沿相机右轴横移 shift、
+ * 沿相机上轴升降 lift），再沿视线前后推 dolly（正 = 后退，负 = 前推）到四周刚好留 margin。最近不推到离任何一点 FRAME.near 米以内。
+ * 改的是 pos（就地），返回 { shift, lift, dolly }（米）。
  */
 export function frameAction( pos, quat, fov, aspect, points, margin = D7_FRAME.margin ) {
 
 	const inv = quat.clone().invert();
 	const P = points.map( ( p ) => p.clone().sub( pos ).applyQuaternion( inv ) );
 	const tanV = Math.tan( fov * Math.PI / 360 ), tanH = tanV * aspect, k = 1 - margin;
-	const xs = P.map( ( p ) => p.x );
-	// 给定后退量 dolly：横移量取左右两端投影对称的那一点（u_i 对 shift 线性，二分）
-	const centre = ( dolly ) => {
+	// 给定前后推 dolly：某一轴上的居中量取两端投影对称的那一点（投影对居中量单调，二分）
+	const centreAxis = ( axis, dolly ) => {
 
-		let a = Math.min( ...xs ), b = Math.max( ...xs );
+		let a = Math.min( ...P.map( ( p ) => p[ axis ] ) ), b = Math.max( ...P.map( ( p ) => p[ axis ] ) );
 		for ( let i = 0; i < 60; i ++ ) {
 
 			const m = ( a + b ) / 2;
 			let lo = Infinity, hi = - Infinity;
 			for ( const p of P ) {
 
-				const u = ( p.x - m ) / ( - p.z + dolly );
+				const u = ( p[ axis ] - m ) / ( - p.z + dolly );
 				lo = Math.min( lo, u );
 				hi = Math.max( hi, u );
 
@@ -75,37 +78,42 @@ export function frameAction( pos, quat, fov, aspect, points, margin = D7_FRAME.m
 
 		}
 
-		const shift = ( a + b ) / 2;
-		let h = 0, v = 0;
-		for ( const p of P ) {
-
-			h = Math.max( h, Math.abs( p.x - shift ) / ( - p.z + dolly ) );
-			v = Math.max( v, Math.abs( p.y ) / ( - p.z + dolly ) );
-
-		}
-
-		return { shift, fits: h <= tanH * k && v <= tanV * k };
+		return ( a + b ) / 2;
 
 	};
 
-	let lo = 0, hi = 0;
-	if ( ! centre( 0 ).fits ) {
+	const fit = ( dolly ) => {
 
-		hi = 1;
-		while ( ! centre( hi ).fits && hi < 64 ) hi *= 2;
-		for ( let i = 0; i < 50; i ++ ) {
+		const sx = centreAxis( 'x', dolly ), sy = centreAxis( 'y', dolly );
+		let f = 0;
+		for ( const p of P ) {
 
-			const m = ( lo + hi ) / 2;
-			if ( centre( m ).fits ) hi = m; else lo = m;
+			const d = - p.z + dolly;
+			f = Math.max( f, Math.abs( p.x - sx ) / d / tanH, Math.abs( p.y - sy ) / d / tanV );
 
 		}
+
+		return { sx, sy, f };
+
+	};
+
+	// fit 随 dolly 单调减：二分到 f = k；下限是离最近一点 near 米
+	let lo = D7_FRAME.near - Math.min( ...P.map( ( p ) => - p.z ) ), hi = 1;
+	while ( fit( hi ).f > k && hi < 64 ) hi *= 2;
+	if ( fit( lo ).f <= k ) hi = lo;
+	else for ( let i = 0; i < 60; i ++ ) {
+
+		const m = ( lo + hi ) / 2;
+		if ( fit( m ).f > k ) lo = m; else hi = m;
 
 	}
 
 	const dolly = hi;
-	const { shift } = centre( dolly );
-	pos.add( new Vector3( 1, 0, 0 ).applyQuaternion( quat ).multiplyScalar( shift ) ).add( new Vector3( 0, 0, 1 ).applyQuaternion( quat ).multiplyScalar( dolly ) );
-	return { shift, dolly };
+	const { sx, sy } = fit( dolly );
+	pos.add( new Vector3( 1, 0, 0 ).applyQuaternion( quat ).multiplyScalar( sx ) )
+		.add( new Vector3( 0, 1, 0 ).applyQuaternion( quat ).multiplyScalar( sy ) )
+		.add( new Vector3( 0, 0, 1 ).applyQuaternion( quat ).multiplyScalar( dolly ) );
+	return { shift: sx, lift: sy, dolly };
 
 }
 
@@ -178,7 +186,7 @@ export const D7 = {
 
 			for ( const y of [ 0.4, 1.0, 1.6 ] ) pts.push( target.clone().addScaledVector( dir, D7_FRAME.past ).setY( floorY + y ) );
 			const cam = stage.camera;
-			framing = frameAction( stage.cameraBase.position, stage.cameraBase.quaternion, cam.fov, cam.aspect, pts );
+			framing = frameAction( stage.cameraBase.position, stage.cameraBase.quaternion, cam.fov, cam.aspect, pts, preset === 'mid' ? D7_FRAME.marginMid : D7_FRAME.margin );
 			cam.position.copy( stage.cameraBase.position );
 			cam.updateMatrixWorld( true );
 
@@ -330,7 +338,7 @@ export const D7 = {
 					pixel: st.pixel, snap: st.snap, pan: st.pan, gap, period, windup, casts, times: Object.assign( {}, T ),
 					casts_log: log.map( ( x ) => Object.assign( {}, x ) ), flashes: flashLog.map( ( x ) => Object.assign( {}, x ) ),
 					hero: { t: heroT < 1e8 ? +heroT.toFixed( 4 ) : null, pose: poseGeoms.indexOf( hero.geometry ), visible: hero.visible, pos: hero.position.toArray().map( ( x ) => +x.toFixed( 4 ) ) },
-					stakeKick: +lastKick.toFixed( 4 ), framing: framing ? { preset, shift: +framing.shift.toFixed( 3 ), dolly: +framing.dolly.toFixed( 3 ) } : null, focusDistance,
+					stakeKick: +lastKick.toFixed( 4 ), framing: framing ? { preset, shift: +framing.shift.toFixed( 3 ), lift: +framing.lift.toFixed( 3 ), dolly: +framing.dolly.toFixed( 3 ) } : null, focusDistance,
 					path: { start: start.toArray(), end: end.toArray(), hit: hitPoint.toArray(), dir: dir.toArray() },
 					pipe: lastPipe ? Object.assign( { options: lastPipe.options }, lastPipe.snap ? { snap: lastPipe.snap } : {} ) : null,
 					dash: pick,
