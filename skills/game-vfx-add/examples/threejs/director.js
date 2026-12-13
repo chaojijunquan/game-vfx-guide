@@ -24,7 +24,7 @@
 //   - 建对象（冷建实例、quarks 批扩容、批材质重建）一律在 withNativeRandom 里：three 的 generateUUID 会调 Math.random，
 //     不隔开就会让「池不够要冷建」的首轮和「池已备好」的重放吃掉不同个数的随机数（审查 P0-3）。
 //   - 打击感边界：Director 只发 hit 事件 {point, power, index, role, dir, shake, hitStop, t}（结构借自 rollshade，自写，
-//     不依赖它），shake / hitStop 是建议值；顿帧与震屏的时序、执行归 game-hit-feel 技能。减动模式下 shake × 0.25。
+//     不依赖它），shake / hitStop 是建议值；顿帧与震屏的时序、执行归 game-hit-feel-add。减动模式下 shake × 0.25。
 //   - 顿帧期间的特效时钟分层（§0.2）：core 层按真实时间、sparks 层冻结、ambient 层 × 0.05。调用方用 setHitStop(true/false) 告知。
 //   - 对象池：回收时发射器留在场景里，visible = false + pause()（冒烟 S8：移出场景一帧就会自毁）。
 //   - three.quarks 没有粒子上限（maxParticle 是死参数）：由 PoolKernel 按 tier 乘子与 maxParticles 封顶。

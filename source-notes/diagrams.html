@@ -163,15 +163,15 @@ const FIGS = {
     S.forEach(([s, done], i) => {
       const y = 16 + i * 34, w = 520 - i * 22;
       b += `<rect x="20" y="${y}" width="${w}" height="28" rx="4" style="fill:${done ? ok : mut};opacity:${done ? 0.28 : 0.15}"/>`;
-      b += T(30, y + 19, `${i + 1}. ${s}`, { size: 13 }) + T(30 + w - 8, y + 19, done ? '已实现' : '未实现', { size: 12, anchor: 'end', fill: done ? ok : mut });
+      b += T(30, y + 19, `${i + 1}. ${s}`, { size: 13 }) + T(20 + w - 10, y + 19, done ? '已实现' : '未实现', { size: 12, anchor: 'end', fill: done ? ok : mut });
     });
     b += T(20, 364, '↑ 省得多、画面损失小的在前', { size: 12, cls: 'mut' });
     const bars = [['high', 1], ['med', 0.6], ['low', 0.3]];
-    b += box(600, 16, 380, 330) + T(616, 44, '发射乘子（TIER_MULT）', { size: 15, weight: 700 });
-    bars.forEach(([n, v], i) => { const y = 66 + i * 52; b += T(616, y + 22, n, { size: 14, weight: 700 }) + `<rect x="670" y="${y + 4}" width="${v * 260}" height="26" rx="4" style="fill:${css('--acc')};opacity:0.8"/>` + T(676 + v * 260, y + 23, `${Math.round(v * 100)}%`, { size: 13 }); });
-    b += lines(616, 222, ['审计上限另算（vfx_budget_check.py）：', '粒子、draw call、贴图、发射器取', 'med ≈ high × 0.75、low ≈ high × 0.5；', 'overdraw、pass、并发、帧耗时单列。', '上限 ≠ 乘子：留余量给 burst 波动。', '主体不按档削：刀光主弧、预警圈、', '命中核心三档都要读得出。'], { size: 12, cls: 'mut', lh: 18 });
-    return fig('降档阶梯与三档发射乘子', '超标先砍省得多的；切档只改 uniform、乘子、可见性，不重编译', svg(1000, 376, b),
-      '阶梯与实现状态：skills/game-vfx-budget/references/degrade-ladder.md；乘子：code/threejs/director-core.js TIER_MULT。');
+    b += box(600, 16, 380, 384) + T(616, 44, '发射乘子（TIER_MULT）', { size: 15, weight: 700 });
+    bars.forEach(([n, v], i) => { const y = 62 + i * 44; b += T(616, y + 22, n, { size: 14, weight: 700 }) + `<rect x="670" y="${y + 4}" width="${v * 260}" height="26" rx="4" style="fill:${css('--acc')};opacity:0.8"/>` + T(676 + v * 260, y + 23, `${Math.round(v * 100)}%`, { size: 13 }); });
+    b += lines(616, 216, ['审计上限另算（vfx_budget_check.py），', '按 high / med / low：', '单特效粒子：移动 200 / 150 / 100，', '　PC 1000 / 750 / 500；', '全局粒子：移动 800 / 600 / 300，', '　PC 4000 / 3000 / 1500（单特效 × 并发）；', 'draw call、贴图、发射器 med ≈ high × 0.75、', 'low ≈ high × 0.5；overdraw、pass、并发、', '帧耗时单列。上限 ≠ 乘子：留余量给 burst。', '主体不按档削：刀光主弧、预警圈、', '命中核心三档都要读得出。'], { size: 12, cls: 'mut', lh: 17 });
+    return fig('降档阶梯与三档发射乘子', '超标先砍省得多的；切档只改 uniform、乘子、可见性，不重编译', svg(1000, 410, b),
+      '阶梯与实现状态：skills/game-vfx-budget/references/degrade-ladder.md；乘子：code/threejs/director-core.js TIER_MULT；审计上限：skills/game-vfx-budget/scripts/vfx_budget_check.py DEFAULT_LIMITS。');
   },
   // ---- fig07 红线怎么量 ----
   fig07() {
