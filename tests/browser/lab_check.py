@@ -27,10 +27,10 @@ lab_check.py —— 特效实验室（demo/vfx-lab.html）浏览器验收，Play
               low 档不出魂烟也没有 bloom、层清单、暗角 0.4；确定性与全段金标（5 个时刻）；两种后端对照
   13 d4      D4「护盾受击」：两种后端加载；三档 × 普通 / 精防的红线（高亮 <= 8%、闪光、全屏警报；中景、近景、连挡近景、正午近景、正午连挡近景各量一遍）；
               各种格挡节奏 × 背景的近景闪光 <= 3（?vgap= 0.15–0.4 s 每 0.05 s 一档加 0.27 s，暗场与正午，种子 1 / 2 / 3；正午连挡另要高亮 <= 8%）；6 次格挡用 6 个不同的槽、
-              hit 事件顿帧建议值 65 / 85 ms、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
+              hit 事件顿帧建议值 65 / 85 ms（?vgap= 0.22 / 0.24 / 0.25 s 另查顿帧压进间隔：放行的每一击都有，ART-D4-P2）、每次格挡 1.0–1.1 s 回收（N11）、火花 70 / 105（× 档位乘子）、精防层按档开关（热浪只 high，
               拖尾丝、碎屑 med 及以上，暗火花三档）、顿帧期间没有冻着的火花、碎 70 片、命中点在椭球面上、同时在场 <= 4、层清单；N / P 键；
               正午中景的受击波纹读得出（d4_ripple_probe.py 的量法，参照受击前的干净帧：正午不低于暗场、拖尾短；暗场不变弱、不变脏；
-              正午精防不低于暗场精防的 0.9 倍；ART-D4-FIX6 起格挡的闪光面片、热浪藏起来量，带闪光的读数只记不判）；
+              正午精防不低于暗场精防的 0.9 倍；ART-D4-FIX6 起格挡的闪光面片、热浪藏起来量，带闪光的读数只记不判，只有正午精防带闪光另有不回退的下限）；
               确定性与全段金标（普通 5 个时刻 + 精防 2 个时刻）；两种后端对照；--d4-budget-out 时 overdraw 中景、近景各量一遍
   14 d5      D5「落地冲击波」：两种后端加载；三档红线（闪光 0、全屏警报 0、高亮 <= 10%）；一次 hit（role slam、顿帧 70 ms）、落地前 0.24 s 出场、
               落地后 3.36 s 回收（N3 / N13）、环 0.42 s（N1）、发射器数（high / med 3、low 1）、low 不出扬尘与尘冠、碎石块数、
@@ -1061,6 +1061,14 @@ D4_RHYTHM_BRIGHT = frozenset({"volley-noon"})  # 这几种节奏另判高亮 <= 
 # 正午中景精防的受击读数不低于暗场精防的 0.9 倍（变化像素、亮度增量两项，d4_ripple_probe.py 同一量法；ART-D4-FIX5）。
 # 改前：正午 2545 / +95、暗场 2704 / +109（增量 0.87 倍）。ART-D4-FIX6 起藏掉格挡闪光面片、热浪再量（见 D4_RIPPLE_DARK 上面的注释）
 D4_RIPPLE_PERFECT_RATIO = 0.9
+# 正午中景精防带闪光的读数（原量法，不藏格挡闪光面片）不回退的锁（ART-D4-P2）：上面那条比值门槛按藏掉闪光的读数判，带闪光的读数原来只记不判，
+# ART-D4-FIX6 这一轮从 2631 / +100 掉到 2182 / +94 没有门槛卡住。下限 = 当前读数（7b6eedd，rev6 lab_check）× 0.9：变化像素 >= 1963.8、增量 >= 84.6
+D4_RIPPLE_NOON_PERFECT_FLASH = {"changed": 2182, "inc": 94.0}
+D4_RIPPLE_NOON_PERFECT_FLASH_KEEP = 0.9
+# 顿帧压进间隔（ART-D4-P2）：?vgap= 按间隔排 6 下，逐步走完一轮记每一击 hit 事件的顿帧建议值和放行与否。放行的一击顿帧 = min(hitStop, 离上一个放行的一击的间隔 − stopRest)，
+# 第一击满额；间隔 > stopRest 的放行几击都不能是 0（改前 0.22 s 精防 85 / 0 / 85 ms、0.24 s 85 / 85 / 0 ms，一击有一击没有）。
+# 0.25 s 精防（ART-D4-FIX6 已关：85 / 85 / 85）、0.22 s 普通（65 ms 够得着）照旧满额。(标签, 格挡档, 间隔)
+D4_HITSTOP_GAPS = (("perfect-0.22", "perfect", 0.22), ("perfect-0.24", "perfect", 0.24), ("perfect-0.25", "perfect", 0.25), ("normal-0.22", "normal", 0.22))
 # 全段金标（WebGPU，?fx=D4&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：普通档首击星芒 / 首击波纹与火花 / 第二击接触 / 第五击后 / 碎裂；
 # 精防档（&grade=perfect）首击波纹与火花 / 第二击接触。画面有意改动时重录并在这里写明原因。
 # 2026-12-10 ART-D4 首录（碎裂光源挪到盾面外、碎屑寿命 0.7 s 之后）。
@@ -1145,6 +1153,37 @@ JS_D4_RUN = """async (o) => {
     lintParry: lint('parry'), lintShield: lint('shield'), tier: d.tier, backend: __lab.backend, bloom: !!__lab.pipeOptions().bloom,
     distortion: !!__lab.pipeOptions().distortion, active: d.kernel.activeCount, casts: __vfx.casts() };
 }"""
+
+
+# 逐步走完一轮（once），记每一击 hit 事件（接触时刻、顿帧建议值）、示范自报的放行系数；另读 C07 的 stopRest 与各档 hitStop
+JS_D4_HITSTOPS = """async (o) => {
+  const d = __lab.director;
+  const C07 = await import(new URL('../code/threejs/recipes/C07-parry.js', location.href).href);
+  __lab.seek(0);
+  const ev = [];
+  d.on('hit', (e) => { if (e.source === 'parry') ev.push({ t: +e.t.toFixed(5), hitStop: +e.hitStop.toFixed(5), role: e.role }); });
+  let started = false;
+  for (let s = 1; s <= o.steps; s++) {
+    await __vfx.step(1);
+    if (d.kernel.activeCount > 0) started = true;
+    if (started && d.kernel.activeCount === 0) break;
+  }
+  const hits = __vfx.demo().hits.filter((h) => h.cycle === 1).map((h) => ({ t: +h.t.toFixed(5), flash: +(+h.flash).toFixed(3) }));
+  return { ev, hits, stopRest: C07.PARRY_LOOK.stopRest, hitStop: { normal: C07.PARRY.grades.normal.hitStop, perfect: C07.PARRY.grades.perfect.hitStop } };
+}"""
+
+
+def _d4_hitstop_expect(ev: list[dict], hits: list[dict], hit_stop: float, rest: float) -> list[float]:
+    """每一击的期望顿帧（ART-D4-P2）：没放行 0；第一个放行的满额；其余 min(hitStop, 离上一个放行的一击的间隔 − stopRest)，<= 0 给 0。"""
+    want, last = [], None
+    for e, h in zip(ev, hits):
+        if h["flash"] <= 0:
+            want.append(0.0)
+            continue
+        x = hit_stop if last is None else min(hit_stop, e["t"] - last - rest)
+        last = e["t"]
+        want.append(x if x > 1e-9 else 0.0)
+    return want
 
 
 def _d4_run_ok(r: dict, tier: str, grade: str, hitfeel: bool = True) -> tuple[bool, dict]:
@@ -1329,6 +1368,28 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                                      **({"bright_limit_pct": D4_BRIGHT_LIMIT_PCT} if bright else {}), **r))
             guarded(f"13-d4-rhythm-{tag}-s{seed}", rhythm)
 
+    # 顿帧压进间隔（ART-D4-P2，见 D4_HITSTOP_GAPS）：放行的每一击顿帧 = 期望值（_d4_hitstop_expect），间隔 > stopRest 的不能是 0
+    for tag, grade, gap in D4_HITSTOP_GAPS:
+        def hitstops(tag=tag, grade=grade, gap=gap):
+            lab.open(f"fx=D4&tier=high&grade={grade}&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off&vgap={gap}{fq(primary)}")
+            r = page.evaluate(JS_D4_HITSTOPS, {"steps": 330})
+            H, rest = r["hitStop"][grade], r["stopRest"]
+            ev, hits = r["ev"], r["hits"]
+            want = _d4_hitstop_expect(ev, hits, H, rest)
+            got = [e["hitStop"] for e in ev]
+            gaps = [round(b["t"] - a["t"], 4) for a, b in zip(ev, ev[1:])]
+            granted = [h["flash"] > 0 for h in hits]
+            nonzero = all(g > 0 for g, ok_ in zip(got, granted) if ok_)
+            ok = (len(ev) == 6 and len(hits) == 6 and all(abs(a["t"] - b["t"]) < 1e-4 for a, b in zip(ev, hits))
+                  and all(abs(g - w) < 1e-4 for g, w in zip(got, want)) and nonzero and sum(granted) >= 3
+                  and all(abs(x - gap) <= 1 / 60 + 1e-6 for x in gaps) and not lab.console)
+            if gap >= 0.25 or grade == "normal":  # 间隔够 hitStop + stopRest：放行的每一击满额
+                ok = ok and all(abs(g - H) < 1e-4 for g, ok_ in zip(got, granted) if ok_)
+            out.setdefault("d4_hitstops", {})[tag] = {"hitStopsMs": [round(g * 1000, 1) for g in got], "granted": granted, "gaps": gaps}
+            results.append(check(f"13-d4-hitstop-{tag}", ok, method, hitStopsMs=[round(g * 1000, 1) for g in got], wantMs=[round(w * 1000, 1) for w in want],
+                                 granted=granted, gaps=gaps, stopRest=rest, hitStop=H, console=list(lab.console)))
+        guarded(f"13-d4-hitstop-{tag}", hitstops)
+
     # 结构与节奏（见 _d4_run_ok）：high 两档、med / low 精防，另跑一次 hitfeel=off（游戏不执行顿帧：火花接触后下一步就发）
     runs: dict = {}
     for tag, tier, grade, extra in (("high-normal", "high", "normal", ""), ("high-perfect", "high", "perfect", ""), ("med-perfect", "med", "perfect", ""),
@@ -1361,14 +1422,20 @@ def run_d4(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         np_, dp = got["noon-perfect"], got["dark-perfect"]
         tail = n["tail"]
         k = D4_RIPPLE_PERFECT_RATIO
-        ok = (n["changed"] >= dk["changed"] and n["inc"] >= dk["inc"]
+        # 带闪光的正午精防不回退（ART-D4-P2，见 D4_RIPPLE_NOON_PERFECT_FLASH）
+        wf = out["d4_ripple_with_flash"]["noon-perfect"]
+        keep = {m: round(D4_RIPPLE_NOON_PERFECT_FLASH[m] * D4_RIPPLE_NOON_PERFECT_FLASH_KEEP, 2) for m in ("changed", "inc")}
+        flash_keep_ok = wf["changed"] >= keep["changed"] and wf["inc"] >= keep["inc"]
+        ok = (flash_keep_ok and n["changed"] >= dk["changed"] and n["inc"] >= dk["inc"]
               and np_["changed"] >= k * dp["changed"] and np_["inc"] >= k * dp["inc"]
               and tail["changed"] <= D4_RIPPLE_TAIL["changed"] * n["changed"] and tail["inc"] <= D4_RIPPLE_TAIL["inc"] * n["inc"]
               and dk["changed"] >= D4_RIPPLE_DARK["changed"] and dk["inc"] >= D4_RIPPLE_DARK["inc"] and dk["darker"] <= D4_RIPPLE_DARK["darker"]
               and all(g["flashHidden"] for g in got.values()) and not lab.console)
         results.append(check("13-d4-noon-ripple", ok, method, got=got, withFlash=out["d4_ripple_with_flash"],
                              rule="格挡闪光面片、热浪藏起来量（ART-D4-FIX6）：noon >= dark（changed、inc）；noon tail <= hit × tail_ratio；"
-                                  "noon-perfect >= dark-perfect × perfect_ratio（changed、inc）；withFlash 只记不判",
+                                  "noon-perfect >= dark-perfect × perfect_ratio（changed、inc）；withFlash 只记不判，"
+                                  "只有 withFlash 的 noon-perfect 另有不回退的下限 noon_perfect_flash_floor（ART-D4-P2）",
+                             noon_perfect_flash_floor=keep, noon_perfect_flash=dict(changed=wf["changed"], inc=wf["inc"]),
                              tail_ratio=D4_RIPPLE_TAIL, perfect_ratio=D4_RIPPLE_PERFECT_RATIO, dark_floor=D4_RIPPLE_DARK, console=list(lab.console)))
     guarded("13-d4-noon-ripple", ripple)
 

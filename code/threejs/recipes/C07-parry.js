@@ -98,6 +98,9 @@ const lin = ( hex, k = 1 ) => {
  *            ART-D4-FIX6：0.2 → 0.15 s。原来 0.25 s 一下时顿帧结束后只空 0.165 s，落在 0.2 s 以内，放行的几击顿帧一击有一击没有（实测 85 / 0 / 85 ms）；
  *            现在隔 ≥ hitStop + 0.15 s（精防 0.235 s、普通 0.215 s）的每一击都给；连挡 0.1 s 一下时第 3 击离第 1 击的顿帧结束只有 0.115 s，
  *            仍不给（只有第 1 击冻）；0.15 / 0.2 s 一下隔一击给一次（顿帧之间至少空 0.15 s）
+ *            ART-D4-P2：间隔（离上一个放行的一击）不到 hitStop + stopRest 时顿帧压进间隔 = min(hitStop, 间隔 − stopRest)，不再给 0
+ *            （0.22 s 一下原来 85 / 0 / 85 ms，现在 85 / 70 / 70 ms；0.24 s 一下 85 / 83 / 83 ms）：照这个节奏，顿帧结束到下一击仍空 stopRest 秒。
+ *            间隔 ≤ stopRest 给 0（连挡 0.1 s、0.15 s 一下只冻第一击，后面放行的几击火花照旧晚 hitStop 秒发）；0.2 s 一下 85 / 50 / 50 ms
  */
 export const PARRY_LOOK = Object.freeze( {
 	flash: { tilt: 0.38, aa: 0.03, cross: 0.55, ringW: 0.06, glow: [ 0.07, 0.6 ], toCam: 0.12, wobble: 0.1, haze: 0.42, rays: 0.55, hold: 0.017, puffAfter: 3, holdLow: false },
@@ -219,7 +222,7 @@ const SPARK_RAMP = Object.freeze( [ [ 0, ARC.core ], [ 0.25, HI ], [ 0.6, ARC.ma
 const HAZES = new WeakMap();
 
 /**
- * 每个 Director 上一次给了顿帧建议值的那一击：{ start, end }（模拟时间；ART-D4-FIX5 顿帧不续上）。Director reset（重放、seek）时清掉
+ * 每个 Director 上一个放行了闪光的那一击：{ hit 接触时刻, end 它的顿帧结束时刻 }（模拟时间；ART-D4-FIX5 顿帧不续上，ART-D4-P2 改按放行的两击间隔压顿帧）。Director reset（重放、seek）时清掉
  * （和它的闪光限流器一起归零：seek 回来重放同一段，第一击照样有顿帧，确定性不受影响）；时间倒回也作废。
  */
 const STOPS = new WeakMap();
@@ -396,10 +399,14 @@ export class ParryInstance extends VFXInstance {
 		//   - 放行的那几击顿帧也不一击接一击续上（PARRY_LOOK.stopRest）：0.1 s 一下、每下 85 ms 的顿帧连成 0.3 s 的冻结，
 		//     火花时钟冻到最后，前几击的火花攒到一起喷，近景多数一次闪光。
 		// 两种情况都照发 hit 事件（游戏照样知道挨了一下）
+		//   - ART-D4-P2：离上一个放行的一击不到 hitStop + stopRest 秒时，顿帧压进间隔（min(hitStop, 间隔 − stopRest)），不再直接给 0 ——
+		//     原来按「上一次顿帧结束后 stopRest 秒以内」判，0.22 s 一下读 85 / 0 / 85 ms、0.24 s 一下 85 / 85 / 0 ms（一击有一击没有）；
+		//     现在按放行的两击之间的间隔判，同一节奏放行的每一击顿帧一样长；间隔 ≤ stopRest（连挡 0.1 s、0.15 s 一下）照旧给 0
 		const go = this.flash > 0, now = d.time, prev = lastStop( d );
-		const rested = ! prev || now + 1e-9 < prev.start || now >= prev.end + L.stopRest - 1e-9;
-		const stop = go && rested ? G.hitStop : 0;
-		if ( stop > 0 ) STOPS.set( d, { start: now, end: now + stop } );
+		const fresh = ! prev || now + 1e-9 < prev.hit; // 第一击，或时间倒回（重放）
+		const room = fresh ? G.hitStop : Math.min( G.hitStop, now - prev.hit - L.stopRest );
+		const stop = go && room > 1e-9 ? room : 0;
+		if ( go ) STOPS.set( d, { hit: now, end: now + stop } );
 		// 放行了、但顿帧没续上的那一击：火花这几样按 sparks 时钟晚 hitStop 秒发（像自己顿了一下：星芒先亮、火花随后喷，和常规节奏一个样，
 		// 不和星芒叠在同一刻；也不冻别的格挡的火花）
 		this.burstAfter = go && stop === 0 ? G.hitStop : 0;

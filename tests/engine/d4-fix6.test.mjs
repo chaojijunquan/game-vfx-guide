@@ -254,7 +254,7 @@ test( '亮场景减量（ART-D4-FIX6）：星芒、闪光圈、拖尾丝、热�
 
 } );
 
-test( '顿帧不续上的间隔（ART-D4-FIX6，stopRest 0.15 s）：0.25 s 一下放行的每一击都给；连挡 0.1 s 只给第一击；0.2 s 隔一击给', async () => {
+test( '顿帧不续上的间隔（ART-D4-FIX6，stopRest 0.15 s）：0.25 s 一下放行的每一击都给；连挡 0.1 s 只给第一击；0.2 s 压到 50 ms（ART-D4-P2）', async () => {
 
 	assert.equal( L.stopRest, 0.15 );
 	const H = +G.hitStop.toFixed( 4 );
@@ -278,8 +278,8 @@ test( '顿帧不续上的间隔（ART-D4-FIX6，stopRest 0.15 s）：0.25 s 一�
 	assert.deepEqual( await run( 15 ), [ H, H, H, 0, 0, H ] );
 	// 0.1 s 一下（连挡）：第 2、3 击离第 1 击的顿帧结束不到 0.15 s，不给
 	assert.deepEqual( await run( 6 ), [ H, 0, 0, 0, 0, 0 ] );
-	// 0.2 s 一下：隔一击给一次
-	assert.deepEqual( ( await run( 12 ) ).slice( 0, 3 ), [ H, 0, H ] );
+	// 0.2 s 一下：原来隔一击给一次（H / 0 / H）；ART-D4-P2 起顿帧压进间隔，放行的每一击都给 min(hitStop, 0.2 − stopRest) = 50 ms（d4-p2.test.mjs）
+	assert.deepEqual( ( await run( 12 ) ).slice( 0, 3 ), [ H, +( 0.2 - L.stopRest ).toFixed( 4 ), +( 0.2 - L.stopRest ).toFixed( 4 ) ] );
 	// 0.4 s 一下（常规节奏）：每击都给
 	assert.deepEqual( await run( 24 ), [ H, H, H, H, H, H ] );
 
