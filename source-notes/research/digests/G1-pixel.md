@@ -498,7 +498,7 @@ TSL 移植：`SpriteNodeMaterial` / `MeshBasicNodeMaterial`，`premultipliedAlph
 - pixelfx gallery：速度 0.25 / 0.5 / 1×、镜像、随机种子、调色板下拉（PAL），可复制调用代码。
 - Godot：底部面板加 Inspector 动态字段、时间轴，「保存预设」写 `.tres`。
 - Unity：`Window > PixelFX Gallery`，按分类筛选、搜索、拖拽进场景；Inspector 预览摘要（尺寸、帧数、fps、时长、循环、命中数）。
-- codex：最完整，分三组：通用（尺寸、亮度、粒子密度）· 打击感（顿帧、震屏、闪光、节奏对比，可整体关闭做对照）· 像素（抖色、描边、像素密度）；外加路径辅助线和逐特效 localStorage。建议首版 three.js 演示页照这三组做 lil-gui 面板，并提供「打击感 OFF 对照」开关（与 `game-hit-feel` 的 OFF vs ON 验收一致）。
+- codex：最完整，分三组：通用（尺寸、亮度、粒子密度）· 打击感（顿帧、震屏、闪光、节奏对比，可整体关闭做对照）· 像素（抖色、描边、像素密度）；外加路径辅助线和逐特效 localStorage。建议首版 three.js 演示页照这三组做 lil-gui 面板，并提供「打击感 OFF 对照」开关（与 `game-hit-feel-guide` 的 OFF vs ON 验收一致）。
 
 ---
 

@@ -33,7 +33,7 @@ const sstep = ( a, b, x ) => {
  *   hitFlash   命中处的小十字闪（first / link；final 用 Smash 代替）：life 秒、size 米
  *   sparks     命中火花（high 档基数 count，按 role 的 sparks 倍率发）：沿刀的走向甩出去的细针
  *   light      命中瞬时光：intensity × 闪光放行 × 力量 × 尺度²
- *   roles      三种角色的手感建议值（hit 事件里带出去，顿帧和震屏由 game-hit-feel 一侧决定用不用）：
+ *   roles      三种角色的手感建议值（hit 事件里带出去，顿帧和震屏由 game-hit-feel-add 一侧决定用不用）：
  *              hitStop 秒；shake × 力量；gain 亮度倍率；life 三层寿命的倍率；sparks 火花倍率；smash 出不出 Smash；chroma 色差脉冲强度（0 = 不发）
  *   寿命       body 0.24 s 照 N5 模板的 trail 0.24 s（vfx-matrix §2：拖尾寿命 0.18–0.4 s）；三刀 × 0.9 / 1.0 / 1.05 = 0.216 / 0.24 / 0.252 s。
  *              第 10 版是 0.36 s × 1.2 = 0.432 s，终结击命中后还挂半秒（审查 P1）

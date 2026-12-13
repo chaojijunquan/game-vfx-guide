@@ -700,7 +700,7 @@ export class DashSlashInstance extends VFXInstance {
 		CU.rim.value = CRESCENT_RIM * lit * ( granted ? 1 : 0.5 );
 		this.crescent.visible = st.k > 0 && st.phase !== 'done' && st.phase !== 'idle';
 
-		// 命中：挥完那一刻发 hit 事件（顿帧 / 震屏只是建议值，执行归 game-hit-feel）
+		// 命中：挥完那一刻发 hit 事件（顿帧 / 震屏只是建议值，执行归 game-hit-feel-add）
 		if ( ! this.hitSent && ts >= T.hit - 1e-9 ) {
 
 			this.hitSent = true;

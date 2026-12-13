@@ -12,7 +12,7 @@
 
 1. **“命中事件”是特效和玩法之间唯一的契约。** rollshade 的每个招式都会发出 `hit` 事件，事件里带 `point/power/index/role/dir/shake/hitStop`；伤害、音效、击退都挂在事件上，不挂计时器。它还导出每招的命中时间表 `MOVES[recipe].timeline`，供数值平衡用。`game-vfx-add` 应把“特效发事件、玩法订阅事件”定为硬规则（`tsuyatt__rollshade/src/runtime/ctx.ts:541-575`、`src/runtime/moves.ts`）。
 2. **时间结构在各仓高度一致：预兆 → 释放 → 飞行/持续 → 冲击 → 余韵 → 消散。** 写成显式相位机的有 ultra-elements（`charge → release → travel → impact → linger → done`，`src/spells/cast.js:4-9`）、spell-vfx-pack（每个法术一张节拍表，画面和声音读同一张表，`src/stage.js:46-55`）、VFXPlayground（按 0.15 s 一格的分镜帧 f00–f29 标关键时刻）。近战蓄力 0.08–0.4 s、挥砍 0.05–0.24 s；法术蓄力 0.18–1.8 s；冲击段 0.12–0.55 s；余韵 1–11 s。
-3. **顿帧数值收敛在 40–140 ms，而且是“慢放”不是“冻结”。** rollshade 普通首击 40 ms，按力量升到最多 120 ms，终结击最多 140 ms，单招非终结顿帧总预算 200 ms，顿帧期间时间缩到 ×0.04；ultra 为 30–80 ms、时间缩到 ×0.05；XSXB 格挡普通 65 ms、精防 85 ms，特效按真实时间跑、不被顿帧冻住。这是给 `game-hit-feel` 的直接对照。
+3. **顿帧数值收敛在 40–140 ms，而且是“慢放”不是“冻结”。** rollshade 普通首击 40 ms，按力量升到最多 120 ms，终结击最多 140 ms，单招非终结顿帧总预算 200 ms，顿帧期间时间缩到 ×0.04；ultra 为 30–80 ms、时间缩到 ×0.05；XSXB 格挡普通 65 ms、精防 85 ms，特效按真实时间跑、不被顿帧冻住。这是给 `game-hit-feel-guide` 的直接对照。
 4. **震屏全部用 trauma² 模型，区别在“按频率分源”。** rollshade 与 VFXPlayground 都是单源 trauma（衰减 1.6/s）。ultra-elements 按频率分 4 个源：大地 6–9 Hz、冰 12–24 Hz、雷 22–30 Hz，雷声按“距离 ÷ 343 m/s”延迟到达（上限 0.2 s）。FOV 冲击 0.6–5°，20% 时间起、80% 时间回落。
 5. **分层的共识：白热核心 → 本色 → 暗边色 → 烟。** 闪电三层（粗 0.34 / 中 0.13 / 细 0.038，透明度 0.18 / 0.55 / 1.0）、刀光三层（body 0.8 m 0.4 s alpha 混合 → inner 0.5 m 0.26 s 叠加 → gold 0.22 m 0.18 s 叠加 HDR 2.6），规律都是“越靠内越细、越亮、越短命”。rollshade 的 `impact()` 给出通用冲击叠层清单：光源、星芒、光晕、球、相机向圆环、扭曲波、地面环、贴花、尘、70×力量 颗粒。
 6. **元素色彩语义各仓高度一致，可以直接合成一张权威色表**（§2.7）。rollshade 每个元素给 4 色（core/main/accent/smoke），还给每个元素配了法阵几何：火三角、冰六角、雷八芒、暗五芒、毒七芒。另有 `plain` 物理元素（无光晕、无球、只有金属火花和尘），专给“无魔法”的游戏用。
@@ -805,7 +805,7 @@ dustFade: uniform(0.35),
 | R12 | **冲击壳**：r = r0 + (r1 − r0)·x^0.4；自发光 (1−x)³；扭曲在 5% 起势后按 (1−x)^1.5 衰减；以“米”为单位的视在位移 | ultra Shockwaves | ⚠️ 重写 | 屏幕扭曲做成后处理节点 |
 | R13 | **SDF 法阵**：按弧长揭示（先圆环、再符文、再星形笔画、最后核心）；细线至少 0.6 px，不足部分折成亮度；元素到几何的映射见 §2.7 | ultra Sigils + rollshade CIRCLES | ⚠️ 重写（rollshade 版是 TSL，可直接用） | TSL 的 `fwidth` 有对应节点 |
 | R14 | **节拍表驱动**：一张表同时驱动画面和声音，特效是 t 的纯函数 | spell-vfx-pack | ✅ | 节拍表和 `MOVES.timeline` 合并成“特效时间契约” |
-| R15 | 震屏和顿帧：**只引用、不定义**（归 `game-hit-feel`）。特效侧只输出 `hit.shake`、`hit.hitStop` 的建议值，以及 trauma 频率标签（土 6–9 Hz、冰 12–24 Hz、雷 22–30 Hz） | rollshade、ultra | — | 见 §0 第 3、4 条 |
+| R15 | 震屏和顿帧：**只引用、不定义**（归 `game-hit-feel-add`）。特效侧只输出 `hit.shake`、`hit.hitStop` 的建议值，以及 trauma 频率标签（土 6–9 Hz、冰 12–24 Hz、雷 22–30 Hz） | rollshade、ultra | — | 见 §0 第 3、4 条 |
 
 **移植总则**：TSL 仓（rollshade、spell-pack、VFXPlayground、force-field）可以直接借结构；GLSL 仓（ultra、arsenal、Lightning）只借数值和算法；XSXB 照 SPEC 实现；无协议仓（flow-shield、00vchannel 仓库本身）只借概念。`ShaderMaterial`、`onBeforeCompile`、`EffectComposer` 在 WebGPURenderer 下（包括 WebGL2 回退）一律不能跑，必须改写成节点材质和 `RenderPipeline`（rollshade README “Coming from WebGLRenderer” 有完整对照，可作为技能附录的参考）。
 
@@ -897,7 +897,7 @@ dustFade: uniform(0.35),
 ## 5 疑点与待核
 
 1. **rollshade 与 r187**：peer 依赖钉死 three 0.186.x，作者只验证过 0.186.0 和 0.186.1。我们首版是 r187，需要实测 TSL API 是否兼容（作者说“three 经常改 TSL 和 WebGPU API”）。在验证之前，技能里应写“锁 0.186 或自行验证”。
-2. **顿帧期间特效冻不冻**：rollshade 和 ultra 在顿帧时把**特效模拟**也减速到 ×0.04 或 ×0.05；XSXB 明确“特效按真实时间跑，不被顿帧冻住”，只冻武器。两种做法都有，需要和 `game-hit-feel` 统一口径（建议：命中点的核心和星芒照常播放，环境颗粒减速）。
+2. **顿帧期间特效冻不冻**：rollshade 和 ultra 在顿帧时把**特效模拟**也减速到 ×0.04 或 ×0.05；XSXB 明确“特效按真实时间跑，不被顿帧冻住”，只冻武器。两种做法都有，需要和 `game-hit-feel-guide` 统一口径（建议：命中点的核心和星芒照常播放，环境颗粒减速）。
 3. **VFXPlayground 的 flash 调用疑似 bug**：`BansheeAbility.js:896` 和 `SporeAbility.js:1426` 用 `(数字, 数字, '#hex')` 调用 `ScreenFlash.trigger(color, strength, decay)`，参数顺序不符；可能导致 NaN 或无效闪光。未运行，无法确认是否有包装层（codegraph 只查到 `App.js:166 new ScreenFlash()`）。
 4. **arsenal 测试未验证**：README 宣称“398 条时间线、零法阵、吟唱因果全部通过”，我们没有运行 `npm test`（按安全要求）。时间字段只用正则抽到 50 个样本，其余手写预设格式不同，没有抽到。
 5. **arsenal PixelFX 命名来源**：232 个批量预设的 codeId（impacts/hit-spark、spawn/poof……）与 pixelfx 系列仓（patch-gg__pixelfx 等，MIT）的目录名高度一致，疑似按其目录做了 3D 重制。两边都是 MIT，协议上无碍，但“398”的原创度要打折扣。需要 G1/像素组交叉核对。
