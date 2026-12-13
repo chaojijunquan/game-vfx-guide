@@ -4,9 +4,11 @@
 // 光池出自 rollshade loopLights（MIT，G2 R9）—— 场景里所有循环共用固定 4 盏点光（LoopLightPool），光源数永远不变（变了所有材质要重编译）。
 // 自己写成 TSL，没有照搬代码。参数与纯函数在 world-core.js（TORCH、torchFlicker、loopPhase、LoopLightSlots）。
 // 一个实例 = 一排火把（torchDef 的 spawn 参数 positions：几支火把的火把头；同屏只算 1 个特效，光池照样每支借一盏）。每支火把：
-//   flame    一张公告板：绕 y 轴转向相机、锚点在底边（火把头），一个着色器里画 3 条火苗（主苗 + 两侧小苗；low 档 × 0.3 → 只画主苗）
+//   flame    一张公告板：绕 y 轴转向相机、锚点在底边（火把头），一个着色器里画 3 条火苗（主苗 + 两侧小苗；low 档 × 0.3 → 只画主苗）；
+//            每条火苗底部鼓、往上一路收到苗尖（半宽 = y^0.35 (1 − y)^tip × bulge：水滴形，不是平顶的长条）
 //            + 火苗上方一缕淡烟。卡通火：四档色（暗红勾边 / 橙 / 黄 / 近白芯），档与档之间按 fwidth 抗锯齿（一个像素宽的过渡，没有台阶）；
-//            白芯只占火苗面积的两成上下（底部一小团），色阶层次读得出。暗红勾边在正午也把火从亮背景上分出来。
+//            白芯只占火苗面积的两成上下（底部一小团），色阶层次读得出。火苗本体不透（背景不透进来，地平线上下颜色一致）。
+//            暗红勾边在正午换成暖一点的深红、不透明，把火从亮背景上分出来（半透明暗红压在蓝天上会混成发紫的一圈）。
 //            淡烟：低频分形噪声（贴图 R 通道）做软边、往上收窄的柔和舌形，越高越淡（不用裂纹通道、不用硬切）。
 //            maskNode 丢掉看不见的片元（overdraw 只数画出来的像素）。
 //   sparks   星点光晕：几颗小火星从火苗里往上飘、左右摆、越高越小越淡（实例化 Sprite，一次绘制；位置全在着色器里按相位算）；low 档关
@@ -45,15 +47,15 @@ const over = ( acc, c, k ) => ( { rgb: c.mul( k ).add( acc.rgb.mul( float( 1 ).s
 
 /**
  * 画法参数（看图定，暂定）：
- *   colors  四档：line 暗红勾边、outer 外焰、main 中焰、yellow 黄、core 芯（sRGB）；hdr 各档亮度倍率（芯 1.3 进一点 bloom，外焰 < 1）
+ *   colors  四档：line 暗红勾边（lineNoon 正午的勾边）、outer 外焰、main 中焰、yellow 黄、core 芯（sRGB）；hdr 各档亮度倍率（芯 1.3 进一点 bloom，外焰 < 1）
  *   steps   三个分界（火苗场 f 的值：> 0 外焰、> s0 中焰、> s1 黄、> s2 芯；芯只占火苗面积两成上下）；lineW 勾边宽（场的单位）
- *   tongues 三条火苗的 [x 偏移, 宽, 高, 相位]（火苗面片的比例）；edgeNoise 噪声啃边的强度
+ *   tongues 三条火苗的 [x 偏移, 宽, 高, 相位]（火苗面片的比例）；edgeNoise 噪声啃边的强度；tip / bulge 半宽曲线 y^0.35 (1 − y)^tip × bulge（苗尖收多快、底部多鼓）
  *   smoke   淡烟：从苗尖下方 y0（火苗高的比例）起往上，宽（面片 uv）、透明度、颜色（暗场 / 正午）
  */
 export const TORCH_LOOK = Object.freeze( {
-	colors: { line: 0x4a1206, outer: 0xd23a12, main: 0xff7a1a, yellow: 0xffc23a, core: 0xfff1c0 },
+	colors: { line: 0x4a1206, lineNoon: 0x8c2a0a, outer: 0xd23a12, main: 0xff7a1a, yellow: 0xffc23a, core: 0xfff1c0 },
 	hdr: { outer: 0.82, main: 0.9, yellow: 1.0, core: 1.3 },
-	steps: [ 0.08, 0.23, 0.48 ], lineW: 0.05, edgeNoise: 0.75,
+	steps: [ 0.08, 0.23, 0.49 ], lineW: 0.05, edgeNoise: 0.75, tip: 0.8, bulge: 1.9,
 	tongues: [ [ 0, 1, 1, 0 ], [ - 0.2, 0.62, 0.62, 0.37 ], [ 0.21, 0.58, 0.55, 0.71 ] ],
 	smoke: { y0: 0.78, width: 0.15, alpha: 0.26, color: 0x3b302b, noon: 0x6f6660 },
 	quad: { w: 0.5, h: 1.05 } // 面片（米）：底边 = 火把头；上面 0.4 留给淡烟
@@ -79,13 +81,18 @@ function flameMaterial( U, noise ) {
 		const sway = sin( ph.add( p0 ).mul( TAU * TORCH.sway ) ).mul( 0.1 ).add( sin( ph.mul( TAU * 2 ).add( p0 * 4.1 ) ).mul( 0.05 ) ).mul( pow( yy.max( 0 ), 1.4 ) );
 		const xx = q.x.sub( 0.5 + ox * W ).div( W * 0.5 * sw ).sub( sway.mul( 2 ) ); // −1..1
 		const prof = pow( yy.max( 0 ).min( 1 ), 0.45 ).mul( pow( float( 1 ).sub( yy ).max( 0 ), 0.85 ) ).mul( 1.45 );
+		// 半宽（xx 的单位）：底部鼓、往上一路收到苗尖（水滴形）；场 f 在中线 = prof，往两边按 |xx| / 半宽 线性降到 0
+		// （原来的 prof − |xx|(0.9 prof + 0.1) 让半宽在大半个高度上都停在 0.8–0.9，只在最后几成才收 —— 读成平顶的圆角长条）
+		const yc = yy.max( 0 ).min( 1 );
+		const hw = pow( yc, 0.35 ).mul( pow( float( 1 ).sub( yc ), TL.tip ) ).mul( TL.bulge ).max( 0.03 );
 		// 噪声按米取（面片 0.5 × 1.05 m，两个方向同一个尺度：不拉成竖条），往上滚的圈数是整数（循环无接缝）
 		const mx = q.x.mul( TL.quad.w ), my = q.y.mul( TL.quad.h );
 		const n1 = texture( noise, vec2( mx.mul( 1.6 ).add( U.seed ).add( p0 ), my.mul( 0.9 ).sub( ph.mul( sc0 ) ) ) ).level( 0 ).r;
 		const n2 = texture( noise, vec2( mx.mul( 3.1 ).sub( U.seed ).add( p0 * 2 ), my.mul( 1.7 ).sub( ph.mul( sc1 ) ).add( 0.5 ) ) ).level( 0 ).r;
 		const n = n1.mul( 0.65 ).add( n2.mul( 0.35 ) );
 		// 噪声只啃边（乘在 prof 上，苗尖以上 prof = 0 → 不会冒出悬空的碎条）
-		const body = prof.sub( abs( xx ).mul( prof.max( 0.05 ).mul( 0.9 ).add( 0.1 ) ) );
+		// 往外夹到 −0.3（比勾边外沿还远）：苗尖 / 底边半宽趋于 0 时 |xx| / 半宽 会陡增，不夹的话 fwidth 在那一行爆掉、画出横线
+		const body = prof.max( 0.05 ).mul( float( 1 ).sub( abs( xx ).div( hw ) ) ).max( - 0.3 );
 		// 苗尖以上连续地压到负值（不用 step 硬切：场 f 一跳变，fwidth 会在那一行画出一条横线）
 		return body.add( n.sub( 0.5 ).mul( prof.mul( 0.9 ).add( 0.02 ) ).mul( yy.mul( 0.8 ).add( 0.3 ) ).mul( TL.edgeNoise ) ).sub( yy.mul( 0.05 ) )
 			.sub( yy.sub( 1 ).max( 0 ).mul( 2 ) );
@@ -111,11 +118,13 @@ function flameMaterial( U, noise ) {
 	let acc = { rgb: vec3( 0, 0, 0 ), a: float( 0 ) };
 	acc = over( acc, mix( color( TL.smoke.color ), color( TL.smoke.noon ), U.lit ), smokeK.mul( TL.smoke.alpha ) );
 	// 勾边（暗红）→ 外焰 → 中焰 → 黄 → 芯
-	const line = edge( - TL.lineW ).mul( float( 1 ).sub( inF ) ).mul( smoothstep( 0.0, 0.03, q.y ) );
-	acc = over( acc, color( C.line ), line.mul( mix( float( 0.6 ), float( 0.9 ), U.lit ) ) );
+	// 勾边铺满 f > −lineW（火苗本体再叠在上面盖住）：不乘 (1 − inF)，否则两者的抗锯齿过渡处合起来不满 1，正午露出一圈浅色细缝
+	const line = edge( - TL.lineW ).mul( smoothstep( 0.0, 0.03, q.y ) );
+	// 正午：勾边换成暖一点的深红、不透明（半透明的暗红压在蓝天上会混成发紫发脏的一圈）
+	acc = over( acc, mix( color( C.line ), color( C.lineNoon ), U.lit ), line.mul( mix( float( 0.6 ), float( 1 ), U.lit ) ) );
 	const band = mix( mix( mix( color( C.outer ).mul( HD.outer ), color( C.main ).mul( HD.main ), edge( S[ 0 ] ) ), color( C.yellow ).mul( HD.yellow ), edge( S[ 1 ] ) ),
 		color( C.core ).mul( HD.core ), edge( S[ 2 ] ) );
-	acc = over( acc, band, inF.mul( 0.94 ) );
+	acc = over( acc, band, inF ); // 火苗里不透（原来 × 0.94：背景透进来 6%，地平线上下的火苗颜色不一样）
 	m.colorNode = acc.rgb;
 	m.opacityNode = acc.a.min( 1 );
 	m.maskNode = acc.a.greaterThan( 0.004 );

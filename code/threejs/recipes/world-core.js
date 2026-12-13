@@ -4,12 +4,13 @@
 //   M10 状态外壳：rollshade src/runtime/statuses.ts freeze（MIT，G2 §1.1 / R8）—— progress 0.9 s，冰面前沿 front = amount × 1.25 − 0.12（按角色高度归一），
 //       前沿加 ±0.09 的噪声起伏；前沿一带出霜粒、冻住后偶尔一点星闪
 //   C11 场景循环：rollshade loopLights（MIT，G2 R9）—— 所有循环共用固定 4 盏点光，光源数永远不变（变了所有材质要重编译）
-//   M08 / M14 火苗：three.js webgpu_tsl_vfx_flames（MIT，G4 R8 / R14）—— 公告板只绕 y 轴朝向、锚点在底边，噪声往上滚、step 硬边分档；
+//   M08 / M14 火苗：three.js webgpu_tsl_vfx_flames（MIT，G4 R8 / R14）—— 公告板只绕 y 轴朝向、锚点在底边，噪声往上滚、分档上色（原例是 step 硬边；这里每个色阶边改成 smoothstep(e ± fwidth) 抗锯齿，卡通硬边但没有台阶）；
 //       星点光晕 0.05 / d − 0.1（drei Sparkles，MIT）
 //   M11 爆星：tslfx impact（MIT，G4 R10）—— 半径 t^0.5 往外冲 + 星片从中心飞出（这里不画白环：近景读成徽章，改成往外散的星芒）
 //   M06 反向外壳描边：drei Outlines（MIT，G4 R6）的 screenspace 写法 —— 外壳顶点在裁剪空间沿法线投影方向挪「像素宽 × 2 / 屏幕尺寸 × w」，任何距离都是同样的像素宽
 //   M17 菲涅尔轮廓光：pow(1 − |n · v|, p)，p = 3，选中时 <= 1 Hz 呼吸（G4 R3）
-// 循环无接缝：火把、呼吸、星点都只用「周期的整数倍」的频率（TORCH.period、HOVER.breathHz × D8_CYCLE 是整数），t 与 t + 周期的画面逐像素相同。
+// 循环无接缝：火把、呼吸、星点都只用「周期的整数倍」的频率（TORCH.period、HOVER.breathHz × D8_CYCLE 是整数），t 与 t + 周期的画面逐像素相同；
+//   悬停按节拍开关（autoHover 带步内容差），各轮在同一步开始淡入 / 淡出。
 const clamp01 = ( x ) => Math.min( 1, Math.max( 0, x ) );
 const TAU = Math.PI * 2;
 export const smooth01 = ( x ) => {
@@ -178,7 +179,10 @@ export function sparkleFalloff( d ) {
  * guide 引导线（像素宽、暗衬宽、虚线长 / 空、流速：每秒走多少米）；sparkles 宝石周围的星点（low 档关）
  */
 export const PICKUP = Object.freeze( {
-	burst: { life: 0.6, size: 1.4, rays: { count: 8, life: 0.28, radius: 0.8, len: 0.32, width: 0.026 }, star: { life: 0.12, size: 0.16 }, stars: 7, travel: 0.62, sparkles: 14 },
+	burst: { life: 0.6, size: 1.4, rays: { count: 8, life: 0.28, radius: 0.8, len: 0.32, width: 0.026 }, star: { life: 0.12, size: 0.16 }, stars: 7, travel: 0.62, sparkles: 14,
+		// 星片色调（按序号取）：[身, 勾边, 白芯比例, 内外比]（sRGB）。金 / 琥珀 / 淡柠檬 / 奶白 / 橙金交替，勾边是同色相的深一档（不压成暗褐 → 不像贴纸描边）
+		tints: [ [ 0xffd84a, 0xd0780e, 0.5, 0.48 ], [ 0xfff3b8, 0xd89a2a, 0.62, 0.42 ], [ 0xffb340, 0xc8560c, 0.32, 0.5 ], [ 0xfff07a, 0xc89a10, 0.45, 0.45 ],
+			[ 0xffc85c, 0xcc6a12, 0.4, 0.52 ], [ 0xfffbe0, 0xd8a440, 0.7, 0.44 ], [ 0xffa82e, 0xc04e0a, 0.28, 0.47 ] ] },
 	gem: { height: 0.55, bob: 0.06, bobPeriod: 1.25, spin: TAU / 2.5 },
 	pop: { life: 0.3 },
 	guide: { px: 3, underPx: 7, dash: 0.16, gap: 0.12, speed: 0.7, lift: 0.04, fadeIn: 0.25, fadeOut: 0.2 },
@@ -193,11 +197,11 @@ export function burstRay( t, P = PICKUP ) {
 
 }
 
-/** 星片 i 的出生参数（rng：() => 0..1）：方向角（大致均分、各自偏开）、速度倍率（快慢差一倍多：不排成一圈）、大小、自转、往上抛多少。 */
+/** 星片 i 的出生参数（rng：() => 0..1）：方向角（大致均分、各自偏开）、速度倍率（快慢差一倍多：不排成一圈）、大小（大小差三倍：不像一排同款贴纸）、自转、往上抛多少。 */
 export function burstStarSeed( i, rng, n = PICKUP.burst.stars ) {
 
 	const base = ( i + 0.5 ) / n * TAU;
-	return { ang: base + ( rng() - 0.5 ) * 0.8, speed: 0.5 + rng() * 0.75, size: 0.6 + rng() * 0.55, spin: ( rng() - 0.5 ) * 7, lift: 0.15 + rng() * 0.4 };
+	return { ang: base + ( rng() - 0.5 ) * 0.8, speed: 0.5 + rng() * 0.75, size: 0.45 + rng() * 0.9, spin: ( rng() - 0.5 ) * 7, lift: 0.15 + rng() * 0.4 };
 
 }
 
@@ -262,10 +266,14 @@ export function hoverStep( level, on, dt, H = HOVER ) {
 
 }
 
-/** 自动演示里本轮此刻悬停没有：hoverOn <= t < hoverOff。 */
+/**
+ * 自动演示里本轮此刻悬停没有：hoverOn <= t < hoverOff。比较带 1e-6 s 容差（远小于一步 1/60 s）：时钟按步浮点累加，
+ * 节拍正好落在步上时（0.55 s = 第 33 步）各轮的 t 会在节拍两侧差 1e-15 级，不加容差第二轮的淡入会晚一步，t 与 t + 5 s 就不再逐像素相同。
+ */
 export function autoHover( t, B = D8_BEATS ) {
 
-	return t >= B.hoverOn && t < B.hoverOff;
+	const e = 1e-6;
+	return t + e >= B.hoverOn && t + e < B.hoverOff;
 
 }
 

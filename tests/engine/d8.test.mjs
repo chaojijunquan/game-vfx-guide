@@ -144,6 +144,23 @@ test( '高亮：呼吸 <= 1 Hz 且一轮里是整数次（循环首尾相同）�
 	assert.ok( n >= 8 && n <= 10, `淡入 ${n} 步` );
 	assert.equal( W.hoverStep( 0.05, false, 1 / 60 ), 0 );
 	assert.ok( ! W.autoHover( 0.5 ) && W.autoHover( 1 ) && ! W.autoHover( 4.6 ) );
+	// 复审 P2：时钟按 1/60 浮点累加，节拍正好落在步上（0.55 = 33 步、4.45 = 267 步）；每一轮的开 / 关必须落在同一步（否则第二轮淡入晚一帧，t 与 t + 5 s 不同）
+	{
+
+		let t = 0;
+		const seq = [];
+		for ( let s = 1; s <= 1200; s ++ ) {
+
+			t += 1 / 60;
+			seq.push( W.autoHover( t - Math.floor( t / W.D8_CYCLE + 1e-9 ) * W.D8_CYCLE ) );
+
+		}
+
+		for ( let s = 0; s < 300; s ++ ) for ( const k of [ 1, 2, 3 ] ) assert.equal( seq[ s ], seq[ s + 300 * k ], `悬停开关第 ${s + 1} 步 vs 第 ${k + 1} 轮` );
+		assert.ok( seq[ 32 ] && ! seq[ 31 ] && ! seq[ 266 ] && seq[ 265 ], '0.55 s（第 33 步）开、4.45 s（第 267 步）关' );
+
+	}
+
 	assert.equal( H.rimPower, 3 );
 	assert.ok( near( W.rimFresnel( 0 ), 1 ) && near( W.rimFresnel( 1 ), 0 ) && near( W.rimFresnel( 0.5 ), 0.125 ) );
 	assert.ok( H.rim[ 1 ] < 1, '轮廓光峰值 < 1（不刺眼）' );
@@ -182,6 +199,11 @@ test( '拾取：爆星星芒从中心附近往外冲、只增不减；星片快�
 	assert.equal( W.PICKUP.burst.ring, undefined, '不画白环（近景读成徽章）' );
 	const lo = W.burstStarSeed( 0, () => 0 ), hi = W.burstStarSeed( 0, () => 0.999 );
 	assert.ok( hi.speed / lo.speed >= 2, `星片快慢差 ${hi.speed / lo.speed}` );
+	// 复审 P2：7 颗星同色、同大小读成贴纸 —— 大小差 >= 2.5 倍、色调至少 4 种（每颗星按序号取）、星的勾边不是暗褐
+	assert.ok( hi.size / lo.size >= 2.5, `星片大小差 ${hi.size / lo.size}` );
+	const tints = W.PICKUP.burst.tints;
+	assert.ok( Array.isArray( tints ) && tints.length >= W.PICKUP.burst.stars && new Set( tints.map( ( x ) => x[ 0 ] ) ).size >= 4, '星片色调 >= 4 种' );
+	for ( const [ , rim ] of tints ) assert.ok( ( ( rim >> 16 ) & 255 ) >= 0xa0, `星片勾边不压成暗褐 ${rim.toString( 16 )}` );
 	const seed = W.burstStarSeed( 0, () => 0.5 );
 	assert.ok( W.burstStarPose( seed, 0.5 ).r > W.burstStarPose( seed, 0.1 ).r );
 	assert.ok( W.burstStarPose( seed, 1 ).s <= 1e-9 );

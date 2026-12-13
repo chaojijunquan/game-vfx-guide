@@ -10,7 +10,8 @@
 //   引导线 showGuide(...)：从英雄脚下到宝石的一条贴地弧线（一条 Line2 画两层）：暗衬（7 px、半透明）+ 亮的流动虚线（中间 3 px，往宝石那头流）；两头按线长淡出。
 //          Line2 在屏幕空间画（任何距离都是同样的像素宽）；照本轮节拍淡入、拾取那一刻 0.2 s 收掉（guideAlpha）
 //   爆星   pick(...)：一张公告板里画 8 道往外散开的星芒（细长的尖梭形，近白芯 + 金身 + 暗金勾边：正午也读得出）+ 中心四角星（0.12 s）
-//          + 7 颗五角星往外抛、落（快慢差一倍多，不排成一圈）+ 14 颗星点往外散。
+//          + 7 颗五角星往外抛、落（快慢差一倍多，不排成一圈；大小差三倍、每颗各取一种色调：金 / 琥珀 / 淡柠檬 / 奶白，勾边是同色相深一档的细线，不像一排贴纸）
+//          + 14 颗星点往外散。
 //          不画白环：环 + 环里的星在近景读成「圆环徽章」（界面图标）；贴地弹跳环也去掉了（正午中景读成地上的一个金圈）。每次拾取的随机量由 key 定（同一个 key → 同一个爆星：整轮循环逐像素相同）
 // 光敏：每次 pick 申请一次闪光（Director.requestFlash；1 秒第 4 次起放行 0）：星芒的白芯、四角星、星点的亮度乘放行系数，被拒的那一下只剩小一号的金色星片。
 // GPU 资源：每个实例自己的几何、材质、uniform（dispose 释放）；没有模块级共享 uniform。
@@ -31,7 +32,7 @@ import { PICKUP, D8_BEATS, burstRay, burstStarSeed, burstStarPose, gemHover, out
 export { PICKUP, burstRay, burstStarSeed, burstStarPose, gemHover, outBack, guideAlpha };
 
 const LIGHT = PALETTE.light;
-const GOLD_LINE = 0x7a3f08; // 星片、星芒勾边（暗金）
+const GOLD_LINE = 0x7a3f08; // 星芒勾边（暗金）；星片的勾边按 PICKUP.burst.tints 各自取
 const TAU = Math.PI * 2;
 const ZERO_DT = Object.freeze( { h: 0, core: 0, sparks: 0, ambient: 0 } );
 
@@ -80,19 +81,23 @@ function burstMaterial( U ) {
 	const m = premult( new SpriteNodeMaterial( { transparent: true, depthWrite: false } ) );
 	const p = uv().sub( 0.5 ).mul( 2 );
 	const AA = 0.012;
-	// 星片：五角星 + 暗金勾边 + 白芯
-	let body = float( 0 ), fill = float( 0 ), hot = float( 0 );
-	for ( const s of U.stars ) {
+	// 星片：五角星，每颗按序号取自己的色调（身 / 同色相深一档的细勾边 / 白芯大小 / 星角胖瘦，见 PICKUP.burst.tints），后画的盖在前面的上面
+	let starA = float( 0 ), starC = vec3( 0, 0, 0 );
+	U.stars.forEach( ( s, i ) => {
 
+		const [ bodyHex, rimHex, hotK, rf ] = B.tints[ i % B.tints.length ];
 		const q = rot2( p.sub( s.xy ), s.z );
 		const Rs = s.w.mul( 0.12 ).add( 1e-4 );
-		const d = sdStar5( q, Rs, 0.48 );
+		const d = sdStar5( q, Rs, rf );
 		const on = step( 1e-3, s.w );
-		body = max( body, float( 1 ).sub( smoothstep( 0, AA, d ) ).mul( on ) );
-		fill = max( fill, float( 1 ).sub( smoothstep( 0, AA, d.add( Rs.mul( 0.16 ) ) ) ).mul( on ) );
-		hot = max( hot, float( 1 ).sub( smoothstep( 0, AA, d.add( Rs.mul( 0.5 ) ) ) ).mul( on ) );
+		const body = float( 1 ).sub( smoothstep( 0, AA, d ) ).mul( on );
+		const fill = float( 1 ).sub( smoothstep( 0, AA, d.add( Rs.mul( 0.1 ) ) ) );
+		const hot = float( 1 ).sub( smoothstep( 0, AA, d.add( Rs.mul( hotK ) ) ) );
+		const c = mix( mix( color( rimHex ), color( bodyHex ), fill ), color( 0xfffbea ), hot );
+		starC = mix( starC, c, body );
+		starA = max( starA, body );
 
-	}
+	} );
 
 	// 星芒：R.count 道细长的尖梭，头部按 t^0.5 往外冲、尾巴跟着拉长再收短，越到后面越细；一长一短交错（每次拾取按 seed 再错一点）
 	const r = length( p );
@@ -119,11 +124,12 @@ function burstMaterial( U ) {
 	const size = float( 1 ).sub( U.star ).pow( 1.4 ).mul( B.star.size ).mul( U.flash.mul( 0.6 ).add( 0.4 ) );
 	const ps = rot2( p, 0.25 );
 	const star = starShape( ps, size, float( AA * 2 ) ).mul( smoothstep( 0.01, 0.03, size ) ).mul( step( U.star, 0.999 ) );
-	// 星片与星芒共用三档色：勾边暗金 → 金 → 白芯（白芯的亮度乘放行系数）
-	const outline = max( body.sub( fill ).max( 0 ), rayRim.sub( ray ).max( 0 ) );
-	const gold = mix( mix( color( LIGHT.main ), color( GOLD_LINE ), outline ), color( 0xfffbea ), max( hot, rayCore.mul( U.flash.mul( 0.7 ).add( 0.3 ) ) ) );
+	// 星芒三档色：勾边暗金 → 金 → 白芯（白芯的亮度乘放行系数）；星片各自的色调盖在星芒上面
+	const outline = rayRim.sub( ray ).max( 0 );
+	const rayCol = mix( mix( color( LIGHT.main ), color( GOLD_LINE ), outline ), color( 0xfffbea ), rayCore.mul( U.flash.mul( 0.7 ).add( 0.3 ) ) );
+	const gold = mix( rayCol, starC, starA );
 	const white = star.mul( 0.85 );
-	const a = max( max( body, rayRim ), white );
+	const a = max( max( starA, rayRim ), white );
 	m.colorNode = mix( gold, color( 0xfffdf2 ), white.min( 1 ) ).mul( a ).mul( mix( float( 1 ), float( 0.9 ), U.lit ) );
 	m.opacityNode = a.mul( 0.95 );
 	m.maskNode = a.greaterThan( 0.004 );

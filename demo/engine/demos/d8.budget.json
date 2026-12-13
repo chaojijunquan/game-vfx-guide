@@ -18,7 +18,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 5.189,
+      "bright_coverage_pct": 4.744,
       "fullscreen_flash": false,
       "overdraw_layers": 4,
       "overdraw_hot_area": 0.0015
@@ -36,9 +36,9 @@
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 5.189,
+      "bright_coverage_pct": 4.744,
       "fullscreen_flash": false,
-      "overdraw_layers": 2,
+      "overdraw_layers": 1,
       "overdraw_hot_area": 0
     },
     {
@@ -56,7 +56,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 6,
       "layer_lint": [],
-      "bright_coverage_pct": 5.189,
+      "bright_coverage_pct": 4.744,
       "fullscreen_flash": false,
       "overdraw_layers": 2,
       "overdraw_hot_area": 0
@@ -74,7 +74,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 1,
       "layer_lint": [],
-      "bright_coverage_pct": 5.189,
+      "bright_coverage_pct": 4.744,
       "fullscreen_flash": false,
       "overdraw_layers": 1,
       "overdraw_hot_area": 0
@@ -84,8 +84,8 @@
     "peak_concurrent_effects": 4,
     "global_particles": 79,
     "frame_draw_calls": 42,
-    "gpu_frame_ms": 0.343,
-    "bright_coverage_pct": 5.189
+    "gpu_frame_ms": 0.268,
+    "bright_coverage_pct": 4.744
   },
   "accessibility": {
     "reduced_flash": true,
@@ -97,7 +97,7 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 494,
+    "meter_samples": 493,
     "peak_flashes_per_s": 0,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
@@ -139,7 +139,7 @@
       "D8-pickup": [],
       "D8-hover": [
         {
-          "key": "8007fc8a-1871-420d-80ae-52463a2a2544",
+          "key": "a1728767-37d7-4f41-a74c-a58922a1a3ab",
           "kb": 1,
           "defs": [
             "hover"
@@ -190,8 +190,8 @@
             "covered_p95": 1,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.02,
-            "covered_pct": 1.884,
+            "fragments_per_covered": 1.022,
+            "covered_pct": 1.617,
             "step": 70,
             "t_s": 1.1667,
             "surviving_layers": 1,
@@ -250,8 +250,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.256,
-            "covered_pct": 8.099,
+            "fragments_per_covered": 1.264,
+            "covered_pct": 7.839,
             "step": 44,
             "t_s": 0.7333,
             "surviving_layers": 3,
@@ -292,8 +292,8 @@
             "covered_p95": 1,
             "p95_multi": 3,
             "max": 4,
-            "fragments_per_covered": 1.02,
-            "covered_pct": 1.884,
+            "fragments_per_covered": 1.022,
+            "covered_pct": 1.617,
             "step": 70,
             "t_s": 1.1667,
             "surviving_layers": 1,
@@ -352,8 +352,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.254,
-            "covered_pct": 8.086,
+            "fragments_per_covered": 1.262,
+            "covered_pct": 7.826,
             "step": 44,
             "t_s": 0.7333,
             "surviving_layers": 3,
@@ -395,7 +395,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 1.789,
+            "covered_pct": 1.533,
             "step": 0,
             "t_s": 0,
             "surviving_layers": 1,
@@ -454,8 +454,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.154,
-            "covered_pct": 5.022,
+            "fragments_per_covered": 1.163,
+            "covered_pct": 4.762,
             "step": 22,
             "t_s": 0.3667,
             "surviving_layers": 1,
@@ -523,48 +523,48 @@
           "p95": 1,
           "p95Multi": 3,
           "max": 4,
-          "fragmentsPerCovered": 1.02,
-          "coveredPct": 1.884,
-          "hotPixels": 2442,
+          "fragmentsPerCovered": 1.022,
+          "coveredPct": 1.617,
+          "hotPixels": 2095,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
+              "name": "torch.flame2",
+              "kind": "mesh",
+              "fragments": 563,
+              "coveredPct": 0.434,
+              "max": 1,
+              "hotMean": 0.269,
+              "layersWithout": 1,
+              "p95Without": 1
+            },
+            {
               "name": "torch.flame3",
               "kind": "mesh",
-              "fragments": 655,
-              "coveredPct": 0.505,
+              "fragments": 545,
+              "coveredPct": 0.421,
               "max": 1,
-              "hotMean": 0.268,
+              "hotMean": 0.26,
               "layersWithout": 1,
               "p95Without": 1
             },
             {
               "name": "torch.flame0",
               "kind": "mesh",
-              "fragments": 626,
-              "coveredPct": 0.483,
+              "fragments": 521,
+              "coveredPct": 0.402,
               "max": 1,
-              "hotMean": 0.256,
-              "layersWithout": 1,
-              "p95Without": 1
-            },
-            {
-              "name": "torch.flame2",
-              "kind": "mesh",
-              "fragments": 625,
-              "coveredPct": 0.482,
-              "max": 1,
-              "hotMean": 0.256,
+              "hotMean": 0.249,
               "layersWithout": 1,
               "p95Without": 1
             },
             {
               "name": "torch.flame1",
               "kind": "mesh",
-              "fragments": 531,
-              "coveredPct": 0.41,
+              "fragments": 458,
+              "coveredPct": 0.353,
               "max": 1,
-              "hotMean": 0.217,
+              "hotMean": 0.219,
               "layersWithout": 1,
               "p95Without": 1
             },
@@ -574,7 +574,7 @@
               "fragments": 19,
               "coveredPct": 0.013,
               "max": 2,
-              "hotMean": 0.008,
+              "hotMean": 0.009,
               "layersWithout": 1,
               "p95Without": 1
             },
@@ -584,7 +584,7 @@
               "fragments": 16,
               "coveredPct": 0.01,
               "max": 3,
-              "hotMean": 0.007,
+              "hotMean": 0.008,
               "layersWithout": 1,
               "p95Without": 1
             },
@@ -691,7 +691,7 @@
           "draw_calls_max": 4,
           "texture_kb": 348,
           "duration_ms": 3800,
-          "bright_coverage_pct": 5.189,
+          "bright_coverage_pct": 4.744,
           "overdraw_layers": 4,
           "overdraw_hot_area": 0.0015,
           "overdraw_cam": "close",
@@ -704,10 +704,10 @@
           "draw_calls_max": 8,
           "texture_kb": 342,
           "duration_ms": null,
-          "bright_coverage_pct": 5.189,
-          "overdraw_layers": 2,
+          "bright_coverage_pct": 4.744,
+          "overdraw_layers": 1,
           "overdraw_hot_area": 0,
-          "overdraw_cam": "close",
+          "overdraw_cam": "mid",
           "bright_cam": "close"
         },
         "D8-pickup": {
@@ -717,7 +717,7 @@
           "draw_calls_max": 5,
           "texture_kb": 0,
           "duration_ms": null,
-          "bright_coverage_pct": 5.189,
+          "bright_coverage_pct": 4.744,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -730,7 +730,7 @@
           "draw_calls_max": 2,
           "texture_kb": 1,
           "duration_ms": null,
-          "bright_coverage_pct": 5.189,
+          "bright_coverage_pct": 4.744,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "close",
@@ -739,7 +739,7 @@
         "scene": {
           "global_particles": 79,
           "frame_draw_calls": 42,
-          "bright_coverage_pct": 5.189,
+          "bright_coverage_pct": 4.744,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 4,
           "overdraw_hot_area": 0.0015,
@@ -756,7 +756,7 @@
           "draw_calls_max": 4,
           "texture_kb": 348,
           "duration_ms": 3800,
-          "bright_coverage_pct": 4.796,
+          "bright_coverage_pct": 4.739,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0008,
           "overdraw_cam": "mid",
@@ -769,10 +769,10 @@
           "draw_calls_max": 8,
           "texture_kb": 342,
           "duration_ms": null,
-          "bright_coverage_pct": 4.796,
-          "overdraw_layers": 2,
+          "bright_coverage_pct": 4.739,
+          "overdraw_layers": 1,
           "overdraw_hot_area": 0,
-          "overdraw_cam": "close",
+          "overdraw_cam": "mid",
           "bright_cam": "close"
         },
         "D8-pickup": {
@@ -782,7 +782,7 @@
           "draw_calls_max": 5,
           "texture_kb": 0,
           "duration_ms": null,
-          "bright_coverage_pct": 4.796,
+          "bright_coverage_pct": 4.739,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -795,7 +795,7 @@
           "draw_calls_max": 2,
           "texture_kb": 1,
           "duration_ms": null,
-          "bright_coverage_pct": 4.796,
+          "bright_coverage_pct": 4.739,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "close",
@@ -804,7 +804,7 @@
         "scene": {
           "global_particles": 47,
           "frame_draw_calls": 42,
-          "bright_coverage_pct": 4.796,
+          "bright_coverage_pct": 4.739,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0008,
@@ -821,7 +821,7 @@
           "draw_calls_max": 4,
           "texture_kb": 92,
           "duration_ms": 3800,
-          "bright_coverage_pct": 3.63,
+          "bright_coverage_pct": 3.502,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -834,7 +834,7 @@
           "draw_calls_max": 8,
           "texture_kb": 86,
           "duration_ms": null,
-          "bright_coverage_pct": 3.63,
+          "bright_coverage_pct": 3.502,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -847,7 +847,7 @@
           "draw_calls_max": 5,
           "texture_kb": 0,
           "duration_ms": null,
-          "bright_coverage_pct": 3.63,
+          "bright_coverage_pct": 3.502,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -860,7 +860,7 @@
           "draw_calls_max": 2,
           "texture_kb": 1,
           "duration_ms": null,
-          "bright_coverage_pct": 3.63,
+          "bright_coverage_pct": 3.502,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "close",
@@ -869,7 +869,7 @@
         "scene": {
           "global_particles": 24,
           "frame_draw_calls": 24,
-          "bright_coverage_pct": 3.63,
+          "bright_coverage_pct": 3.502,
           "peak_concurrent_effects": 4,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
@@ -894,19 +894,19 @@
       "readings": {
         "mid": {
           "high": {
-            "peakBrightPct": 1.611,
+            "peakBrightPct": 1.484,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 79
           },
           "med": {
-            "peakBrightPct": 1.565,
+            "peakBrightPct": 1.443,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 47
           },
           "low": {
-            "peakBrightPct": 1.234,
+            "peakBrightPct": 1.15,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 24
@@ -914,19 +914,19 @@
         },
         "close": {
           "high": {
-            "peakBrightPct": 5.189,
+            "peakBrightPct": 4.744,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 79
           },
           "med": {
-            "peakBrightPct": 4.796,
+            "peakBrightPct": 4.739,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 47
           },
           "low": {
-            "peakBrightPct": 3.63,
+            "peakBrightPct": 3.502,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 24
@@ -936,55 +936,55 @@
       "flash_cases": {
         "noon-mid": {
           "seed": 3,
-          "peakBrightPct": 1.546,
+          "peakBrightPct": 1.451,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "noon-close": {
           "seed": 3,
-          "peakBrightPct": 5.531,
+          "peakBrightPct": 4.514,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "rapid0.3-close": {
           "seed": 3,
-          "peakBrightPct": 5.059,
+          "peakBrightPct": 5.081,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "rapid0.3-mid": {
           "seed": 11,
-          "peakBrightPct": 1.554,
+          "peakBrightPct": 1.489,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "rapid0.3-noon-close": {
           "seed": 11,
-          "peakBrightPct": 5.759,
+          "peakBrightPct": 4.899,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "rapid0.5-close": {
           "seed": 11,
-          "peakBrightPct": 5.005,
+          "peakBrightPct": 5.151,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "rapid0.5-noon-mid": {
           "seed": 5,
-          "peakBrightPct": 1.538,
+          "peakBrightPct": 1.481,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "dark-close-s5": {
           "seed": 5,
-          "peakBrightPct": 4.791,
+          "peakBrightPct": 4.742,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
         "low-rapid0.3-noon-close": {
           "seed": 3,
-          "peakBrightPct": 4.503,
+          "peakBrightPct": 3.662,
           "peakFlashesPerS": 0,
           "alarms": 0
         }
@@ -992,80 +992,80 @@
       "bright_by_cam": {
         "low": {
           "D8-freeze": {
-            "mid": 1.234,
-            "close": 3.63
+            "mid": 1.15,
+            "close": 3.502
           },
           "D8-hover": {
-            "mid": 1.234,
-            "close": 3.63
+            "mid": 1.15,
+            "close": 3.502
           },
           "D8-pickup": {
-            "mid": 1.234,
-            "close": 3.63
+            "mid": 1.15,
+            "close": 3.502
           },
           "D8-torch": {
-            "mid": 1.234,
-            "close": 3.63
+            "mid": 1.15,
+            "close": 3.502
           },
           "flashes": {
             "mid": 0,
             "close": 0
           },
           "scene": {
-            "mid": 1.234,
-            "close": 3.63
+            "mid": 1.15,
+            "close": 3.502
           }
         },
         "med": {
           "D8-freeze": {
-            "mid": 1.565,
-            "close": 4.796
+            "mid": 1.443,
+            "close": 4.739
           },
           "D8-hover": {
-            "mid": 1.565,
-            "close": 4.796
+            "mid": 1.443,
+            "close": 4.739
           },
           "D8-pickup": {
-            "mid": 1.565,
-            "close": 4.796
+            "mid": 1.443,
+            "close": 4.739
           },
           "D8-torch": {
-            "mid": 1.565,
-            "close": 4.796
+            "mid": 1.443,
+            "close": 4.739
           },
           "flashes": {
             "mid": 0,
             "close": 0
           },
           "scene": {
-            "mid": 1.565,
-            "close": 4.796
+            "mid": 1.443,
+            "close": 4.739
           }
         },
         "high": {
           "D8-freeze": {
-            "mid": 1.611,
-            "close": 5.189
+            "mid": 1.484,
+            "close": 4.744
           },
           "D8-hover": {
-            "mid": 1.611,
-            "close": 5.189
+            "mid": 1.484,
+            "close": 4.744
           },
           "D8-pickup": {
-            "mid": 1.611,
-            "close": 5.189
+            "mid": 1.484,
+            "close": 4.744
           },
           "D8-torch": {
-            "mid": 1.611,
-            "close": 5.189
+            "mid": 1.484,
+            "close": 4.744
           },
           "flashes": {
             "mid": 0,
             "close": 0
           },
           "scene": {
-            "mid": 1.611,
-            "close": 5.189
+            "mid": 1.484,
+            "close": 4.744
           }
         }
       },
@@ -1088,7 +1088,7 @@
           "median": 2,
           "p25": 2,
           "p75": 2,
-          "emissiveAll": 24984,
+          "emissiveAll": 21759,
           "emissiveInRing": 0,
           "hasEmissive": true,
           "hover": {
@@ -1120,7 +1120,7 @@
           "median": 2,
           "p25": 2,
           "p75": 2,
-          "emissiveAll": 9150,
+          "emissiveAll": 7981,
           "emissiveInRing": 0,
           "hasEmissive": true,
           "hover": {
@@ -1152,7 +1152,7 @@
           "median": 2,
           "p25": 2,
           "p75": 2,
-          "emissiveAll": 1014,
+          "emissiveAll": 889,
           "emissiveInRing": 0,
           "hasEmissive": true,
           "hover": {
@@ -1206,8 +1206,34 @@
           "mode": "default",
           "a": 0.3,
           "b": 5.3,
-          "hashA": "d631db9df63c5ed0",
-          "hashB": "d631db9df63c5ed0",
+          "hashA": "c5f9c76647f678c9",
+          "hashB": "c5f9c76647f678c9",
+          "same": true,
+          "fullRes": true,
+          "canvas": [
+            960,
+            540
+          ]
+        },
+        {
+          "mode": "default",
+          "a": 0.6,
+          "b": 5.6,
+          "hashA": "213e8dedbf2bf4c9",
+          "hashB": "213e8dedbf2bf4c9",
+          "same": true,
+          "fullRes": true,
+          "canvas": [
+            960,
+            540
+          ]
+        },
+        {
+          "mode": "default",
+          "a": 0.6,
+          "b": 10.6,
+          "hashA": "213e8dedbf2bf4c9",
+          "hashB": "213e8dedbf2bf4c9",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1219,8 +1245,8 @@
           "mode": "default",
           "a": 2.1,
           "b": 7.1,
-          "hashA": "5e2b1d68fcc84a6b",
-          "hashB": "5e2b1d68fcc84a6b",
+          "hashA": "fd9640324d545514",
+          "hashB": "fd9640324d545514",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1232,8 +1258,8 @@
           "mode": "default",
           "a": 3.3,
           "b": 8.3,
-          "hashA": "2a17c85dd6c75640",
-          "hashB": "2a17c85dd6c75640",
+          "hashA": "13c30ad3f3baa0cc",
+          "hashB": "13c30ad3f3baa0cc",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1245,8 +1271,21 @@
           "mode": "default",
           "a": 4.3,
           "b": 9.3,
-          "hashA": "d0e5429c28cfc17c",
-          "hashB": "d0e5429c28cfc17c",
+          "hashA": "985dc76a025de146",
+          "hashB": "985dc76a025de146",
+          "same": true,
+          "fullRes": true,
+          "canvas": [
+            960,
+            540
+          ]
+        },
+        {
+          "mode": "default",
+          "a": 4.5,
+          "b": 9.5,
+          "hashA": "ca2607f50d42a4f7",
+          "hashB": "ca2607f50d42a4f7",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1258,8 +1297,8 @@
           "mode": "default",
           "a": 4.95,
           "b": 9.95,
-          "hashA": "345fc29e8a66e8bf",
-          "hashB": "345fc29e8a66e8bf",
+          "hashA": "637d361991a7d97a",
+          "hashB": "637d361991a7d97a",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1271,8 +1310,21 @@
           "mode": "loops",
           "a": 0.3,
           "b": 5.3,
-          "hashA": "8a7f0ffed73abecf",
-          "hashB": "8a7f0ffed73abecf",
+          "hashA": "512b6b148d011736",
+          "hashB": "512b6b148d011736",
+          "same": true,
+          "fullRes": true,
+          "canvas": [
+            960,
+            540
+          ]
+        },
+        {
+          "mode": "loops",
+          "a": 0.6,
+          "b": 5.6,
+          "hashA": "d4c716e31f1bf42a",
+          "hashB": "d4c716e31f1bf42a",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1284,8 +1336,21 @@
           "mode": "loops",
           "a": 1.9,
           "b": 6.9,
-          "hashA": "73ecd36b6e74afc3",
-          "hashB": "73ecd36b6e74afc3",
+          "hashA": "68a4f0167835bb4b",
+          "hashB": "68a4f0167835bb4b",
+          "same": true,
+          "fullRes": true,
+          "canvas": [
+            960,
+            540
+          ]
+        },
+        {
+          "mode": "loops",
+          "a": 4.5,
+          "b": 9.5,
+          "hashA": "75f5751ed7e7afc3",
+          "hashB": "75f5751ed7e7afc3",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1297,8 +1362,8 @@
           "mode": "loops",
           "a": 4.8,
           "b": 9.8,
-          "hashA": "4b38527c07fa04f4",
-          "hashB": "4b38527c07fa04f4",
+          "hashA": "f9f738d9fe24afcf",
+          "hashB": "f9f738d9fe24afcf",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1310,8 +1375,8 @@
           "mode": "loops",
           "a": 1.05,
           "b": 3.55,
-          "hashA": "7bfabca95322762b",
-          "hashB": "7bfabca95322762b",
+          "hashA": "5d20827978d19de3",
+          "hashB": "5d20827978d19de3",
           "same": true,
           "fullRes": true,
           "canvas": [
@@ -1385,7 +1450,7 @@
           },
           "D8-torch": {
             "mid": 1,
-            "close": 2
+            "close": 1
           },
           "scene": {
             "mid": 3,
@@ -1407,7 +1472,7 @@
           },
           "D8-torch": {
             "mid": 1,
-            "close": 2
+            "close": 1
           },
           "scene": {
             "mid": 3,
@@ -1460,17 +1525,17 @@
             "hot_area_pct": 0.0015
           },
           "D8-torch": {
-            "layers": 2,
+            "layers": 1,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
             "covered_p95": 1,
             "p95_multi": 3,
-            "max": 3,
-            "fragments_per_covered": 1.025,
-            "covered_pct": 4.981,
-            "step": 120,
-            "t_s": 2,
+            "max": 4,
+            "fragments_per_covered": 1.024,
+            "covered_pct": 4.219,
+            "step": 0,
+            "t_s": 0,
             "surviving_layers": 1,
             "surviving_p95": 1,
             "surviving_max": 2,
@@ -1487,8 +1552,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.156,
-            "covered_pct": 1.999,
+            "fragments_per_covered": 1.155,
+            "covered_pct": 2.009,
             "step": 124,
             "t_s": 2.0667,
             "surviving_layers": 1,
@@ -1527,8 +1592,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 6,
-            "fragments_per_covered": 1.241,
-            "covered_pct": 22.905,
+            "fragments_per_covered": 1.248,
+            "covered_pct": 22.194,
             "step": 198,
             "t_s": 3.3,
             "surviving_layers": 3,
@@ -1562,17 +1627,17 @@
             "hot_area_pct": 0.0131
           },
           "D8-torch": {
-            "layers": 2,
+            "layers": 1,
             "layers_from": "nth",
             "nth_n": 144,
             "layers_multi": 3,
             "covered_p95": 1,
             "p95_multi": 3,
-            "max": 3,
-            "fragments_per_covered": 1.025,
-            "covered_pct": 4.981,
-            "step": 120,
-            "t_s": 2,
+            "max": 4,
+            "fragments_per_covered": 1.024,
+            "covered_pct": 4.219,
+            "step": 0,
+            "t_s": 0,
             "surviving_layers": 1,
             "surviving_p95": 1,
             "surviving_max": 2,
@@ -1585,14 +1650,14 @@
             "layers": 1,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 1,
-            "p95_multi": 2,
+            "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.049,
-            "covered_pct": 1.805,
-            "step": 124,
-            "t_s": 2.0667,
+            "fragments_per_covered": 1.026,
+            "covered_pct": 2.042,
+            "step": 126,
+            "t_s": 2.1,
             "surviving_layers": 1,
             "surviving_p95": 1,
             "surviving_max": 2,
@@ -1629,8 +1694,8 @@
             "covered_p95": 2,
             "p95_multi": 3,
             "max": 5,
-            "fragments_per_covered": 1.223,
-            "covered_pct": 23.147,
+            "fragments_per_covered": 1.23,
+            "covered_pct": 22.404,
             "step": 40,
             "t_s": 0.6667,
             "surviving_layers": 3,
@@ -1672,7 +1737,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 4.781,
+            "covered_pct": 4.074,
             "step": 0,
             "t_s": 0,
             "surviving_layers": 1,
@@ -1731,8 +1796,8 @@
             "covered_p95": 1,
             "p95_multi": 2,
             "max": 3,
-            "fragments_per_covered": 1.009,
-            "covered_pct": 17.446,
+            "fragments_per_covered": 1.01,
+            "covered_pct": 16.78,
             "step": 124,
             "t_s": 2.0667,
             "surviving_layers": 1,
@@ -1834,14 +1899,14 @@
       "overdraw_margin": {
         "high": {
           "D8-freeze": 1,
-          "D8-torch": 3,
+          "D8-torch": 4,
           "D8-pickup": 3,
           "D8-hover": 4,
           "scene": 1
         },
         "med": {
           "D8-freeze": 1,
-          "D8-torch": 2,
+          "D8-torch": 3,
           "D8-pickup": 2,
           "D8-hover": 3,
           "scene": 1
