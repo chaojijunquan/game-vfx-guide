@@ -1,7 +1,7 @@
 // D7「像素冲刺斩」（ART-D7）的纯函数与实例测试：
 //   4×4 Bayer 表与着色器解析式逐项相同、发光色阶（X05）没有近黑档、色阶取档（X03）、30 fps 步进（X07）、新月宽度（X09）、
-//   刀光 sweep / hold / trail 0.06 / 0.06 / 0.24、残影强度与上限（X08：7 个、low 3 个）、冲刺节拍与 N10 / N5 / N1 时长窗、冲刺那段本体不画、
-//   连放间隔夹取、像素格对齐（X01）；
+//   刀光 sweep / hold / trail 0.06 / 0.06 / 0.24（30 fps 下 sweep 读出两个挥出姿态）、残影强度与上限（X08：7 个、low 3 个）、
+//   冲刺节拍与 N10 / N5 / N1 时长窗、冲刺那几步本体不画、命中顿帧本体在（挥刀定格）、木桩受击、取景（frameAction）、连放间隔夹取、像素格对齐（X01）；
 //   真建实例（Node 里的 VFXDirector，three 走 demo/vendor）：scale ≠ 1、每个实例自己的 GPU 资源、整招按 3 份申请闪光（1 秒最多放行 1 发）、
 //   被拒的一发刀光收细线不出回声弧 / 白主帧、火花 3 颗、震屏 0.2 倍；命中只发一次 hit 事件；示范清单里 D7 已启用；d7.budget.json 的硬读数。
 //
@@ -118,7 +118,7 @@ test( 'X09：刀光 sweep 0.06 → hold 0.06 → trail 0.24；trail 段尾追头
 
 } );
 
-test( 'X08：残影强度 0.5·(1 − age / 0.16)；上限 high / med 7、low 3；落点间距 low 档更开', () => {
+test( 'X08：残影强度 0.5·(1 − age / 0.16)；上限 high / med 7、low 3；冲刺 5 步落点逐步前移、间距 >= 0.3 m（不叠成一摞）', () => {
 
 	assert.ok( near( PC.ghostIntensity( 0 ), 0.5 ) );
 	assert.ok( near( PC.ghostIntensity( 0.08 ), 0.25 ) );
@@ -128,35 +128,98 @@ test( 'X08：残影强度 0.5·(1 − age / 0.16)；上限 high / med 7、low 3�
 	assert.equal( PC.ghostCap( 'high' ), 7 );
 	assert.equal( PC.ghostCap( 'med' ), 7 );
 	assert.equal( PC.ghostCap( 'low' ), 3 );
-	assert.ok( PC.ghostGap( 'low' ) > PC.ghostGap( 'high' ) );
+	assert.equal( PC.ghostGap, undefined ); // ART-D7-FIX：不再按落点间距丢残影
+	const steps = [ 0, 1, 2, 3, 4 ].map( ( j ) => PC.dashStepProgress( j ) );
+	for ( let j = 1; j < steps.length; j ++ ) assert.ok( ( steps[ j ] - steps[ j - 1 ] ) * PC.DASH.distance >= 0.3, `间距 ${j}` );
+	assert.ok( steps[ 4 ] < 1 && steps[ 0 ] > 0 );
 
 } );
 
-test( '冲刺节拍：蹲身 0.24 → 冲刺 0.16 → 挥刀在冲刺最后 0.06 s、挥完即命中（0.40）→ 回到原位在 N10 窗（1.4–2.3 s）；火花 <= N1 上限；冲刺那段本体不画', () => {
+test( '冲刺节拍（30 fps 网格）：蹲身 0.2 → 冲刺 5 步本体不画 → 第 6 步落位抬刀 → sweep 落两步（两个不同的挥出姿态）→ 挥满即命中；顿帧本体挥刀定格；回到原位在 N10 窗', () => {
 
 	const T = PC.dashTimes();
-	assert.ok( near( T.dash, 0.24 ) && near( T.stop, 0.4 ) && near( T.hit, 0.4 ) );
-	assert.ok( near( T.hit - T.slash, PC.SLASH.sweep ) );
+	assert.ok( near( T.dash, 0.2 ) && near( T.stop, 11 / 30 ) && near( T.hit, 13 / 30 ) );
+	assert.ok( T.hit - T.slash >= PC.SLASH.sweep - 1e-9 && T.hit - T.slash < PC.SLASH.sweep + 1 / 30 );
 	assert.ok( T.home >= N.N10[ 0 ] && T.home <= N.N10[ 1 ], `home ${T.home}` );
+	assert.ok( T.home + PC.DASH.hit.hitStop < PC.DASH.cycle, '顿帧算进墙钟也在下一发之前回到原位' );
 	assert.ok( PC.DASH.sparkLife <= N.N1[ 1 ] && PC.DASH.sparkLife >= N.N1[ 0 ] );
 	assert.equal( PC.dashProgress( 0.1 ), 0 );
 	assert.equal( PC.dashProgress( 0.5 ), 1 );
 	assert.equal( PC.dashProgress( T.home + 0.05 ), 0 );
-	// 位置 30 fps 步进：同一步里不变
-	assert.equal( PC.dashProgress( 0.2501 ), PC.dashProgress( 0.2666 ) );
-	assert.equal( PC.heroVisible( 0.2 ), true );
-	assert.equal( PC.heroVisible( 0.3 ), false );
-	assert.equal( PC.heroVisible( 0.41 ), false ); // 命中那一帧（顿帧时本体时钟停在这里）
-	assert.equal( PC.heroVisible( 0.44 ), true );
-	// 姿势 12 fps：蹲身 → 冲刺 → 挥刀 → 收招 → 退步
-	assert.equal( PC.POSES[ PC.poseAt( 0.3 ) ], 'dash' );
-	assert.equal( PC.POSES[ PC.poseAt( 0.45 ) ], 'slash' );
-	assert.equal( PC.POSES[ PC.poseAt( 1.0 ) ], 'back' );
+	assert.equal( PC.dashProgress( 0.2001 ), PC.dashProgress( 0.2332 ) ); // 位置 30 fps 步进：同一步里不变
+	// 本体：冲刺那 5 步不画，落位那一步起一直在（含命中那一步：顿帧时本体时钟停在这里）
+	assert.equal( PC.heroVisible( 0.19 ), true );
+	for ( let k = 6; k <= 10; k ++ ) assert.equal( PC.heroVisible( k / 30 + 0.001 ), false, `k ${k}` );
+	for ( let k = 11; k <= 20; k ++ ) assert.equal( PC.heroVisible( k / 30 + 0.001 ), true, `k ${k}` );
+	// 姿势 12 fps：蹲身 → 冲刺（只给残影）→ 抬刀（落位）→ 挥刀（命中、顿帧）→ 收招 → 退步
+	const pose = ( t ) => PC.POSES[ PC.poseAt( t ) ];
+	assert.equal( pose( 0.1 ), 'windup' );
+	assert.equal( pose( 0.3 ), 'dash' );
+	assert.equal( pose( 11 / 30 + 0.001 ), 'swing' );
+	assert.equal( pose( 12 / 30 + 0.001 ), 'swing' );
+	assert.equal( pose( T.hit + 0.001 ), 'slash' );
+	assert.equal( pose( 1.0 ), 'back' );
+	// sweep：落位那一步、下一步各一个不同的挥出姿态，命中那一步挥满
+	const frac = ( t ) => {
+
+		const st = PC.slashState( PC.frameTime( t, 30 ) - T.slash );
+		return { phase: st.phase, f: ( PC.SLASH.from - st.head ) / ( PC.SLASH.from - PC.SLASH.to ) };
+
+	};
+
+	const a = frac( 11 / 30 + 0.001 ), b2 = frac( 12 / 30 + 0.001 ), c = frac( T.hit + 0.001 );
+	// 第一帧压在弧长的 40–55%（ART-D7-FIX 任务书），第二帧接近挥满，两帧至少差 30% 弧长（半弧 → 满弧分得开）
+	assert.ok( a.phase === 'sweep' && a.f >= 0.4 && a.f <= 0.55, `挥出 1 ${a.f}` );
+	assert.ok( b2.phase === 'sweep' && b2.f > 0.85 && b2.f < 1 && b2.f - a.f >= 0.3, `挥出 2 ${b2.f}` );
+	assert.ok( c.phase === 'hold' && near( c.f, 1 ) );
 	// 连放（不蹲身）：间隔夹到 [0.25, 4]
 	assert.equal( PC.dashGap( '0.1' ), 0.25 );
 	assert.equal( PC.dashGap( '9' ), 4 );
 	assert.equal( PC.dashGap( 'x' ), 0 );
 	assert.equal( PC.dashGap( null ), 0 );
+
+} );
+
+test( '木桩受击：命中前 0、命中那一刻往冲刺方向一顶、来回晃、30 fps 步进、0.4 s 内收住', () => {
+
+	const K = PC.STAKE_KICK;
+	assert.equal( PC.stakeKick( - 0.01 ), 0 );
+	assert.ok( near( PC.stakeKick( 0 ), K.amp ) );
+	assert.ok( PC.stakeKick( 1 / 30 + 0.001 ) < 0, '回摆' );
+	assert.equal( PC.stakeKick( 0.001 ), PC.stakeKick( 0.03 ) );
+	assert.equal( PC.stakeKick( K.life ), 0 );
+	let prev = Infinity;
+	for ( const a of [ 0, 0.1, 0.2, 0.3 ] ) {
+
+		const v = Math.abs( PC.stakeKick( a + 0.001 ) );
+		assert.ok( v <= prev + 1e-12 );
+		prev = v;
+
+	}
+
+} );
+
+test( '取景：两端点在画面里左右对称、四周留 margin；装不下时沿视线后退；只动位置不动朝向', async () => {
+
+	const { frameAction, D7_FRAME } = await imp( 'demo/engine/demos/d7.js' );
+	const cam = new THREE.PerspectiveCamera( 40, 16 / 9, 0.1, 100 );
+	cam.position.set( 0, 1, 3.3 );
+	cam.lookAt( 0, 1, 0 );
+	cam.updateMatrixWorld();
+	const q0 = cam.quaternion.clone();
+	const pts = [ new THREE.Vector3( - 4.2, 1, 0 ), new THREE.Vector3( 0.6, 1, 0 ), new THREE.Vector3( - 1, 2.1, 0 ) ];
+	const r = frameAction( cam.position, cam.quaternion, cam.fov, cam.aspect, pts );
+	assert.ok( r.dolly > 0 && r.shift < 0 );
+	assert.ok( cam.quaternion.equals( q0 ) );
+	cam.updateMatrixWorld();
+	const ndc = pts.map( ( p ) => p.clone().project( cam ) );
+	assert.ok( near( ndc[ 0 ].x, - ndc[ 1 ].x, 1e-3 ), `对称 ${ndc[ 0 ].x} ${ndc[ 1 ].x}` );
+	for ( const v of ndc ) assert.ok( Math.abs( v.x ) <= 1 - D7_FRAME.margin + 1e-3 && Math.abs( v.y ) <= 1 - D7_FRAME.margin + 1e-3 );
+	assert.ok( Math.max( ...ndc.map( ( v ) => Math.abs( v.x ) ) ) > 1 - D7_FRAME.margin - 0.01, '后退到刚好装下' );
+	// 本来就装得下：只横移、不后退
+	cam.position.set( 0, 1, 12 );
+	const r2 = frameAction( cam.position, cam.quaternion, cam.fov, cam.aspect, pts );
+	assert.equal( r2.dolly, 0 );
 
 } );
 
@@ -210,12 +273,13 @@ test( '实例：scale 1.5 时刀光、命中按比例放大；整招按 3 份申
 		assert.equal( inst.scale, S );
 		assert.ok( near( Math.abs( inst.crescent.scale.x ), S ) );
 		assert.ok( near( inst.hit.scale.x, X08.HIT_HALF * 2 * S ) );
-		let ghostMax = 0, sparkMax = 0;
+		let ghostMax = 0, sparkMax = 0, aliveMax = 0;
 		for ( let k = 0; k < 120; k ++ ) {
 
 			d.tick( 1 / 60 );
 			if ( ! inst.slot ) break;
 			ghostMax = Math.max( ghostMax, inst.ghostsLive );
+			aliveMax = Math.max( aliveMax, inst.ghostsAlive );
 			sparkMax = Math.max( sparkMax, inst.sparkLive );
 
 		}
@@ -224,7 +288,9 @@ test( '实例：scale 1.5 时刀光、命中按比例放大；整招按 3 份申
 		assert.equal( hits[ 0 ].role, 'dash' );
 		assert.equal( hits[ 0 ].hitStop, PC.DASH.hit.hitStop );
 		assert.equal( hits[ 0 ].shake, PC.DASH.hit.shake );
-		assert.ok( ghostMax >= 1 && ghostMax <= PC.ghostCap( tier ), `${tier} ghosts ${ghostMax}` );
+		// 同屏残影：high 5 个（冲刺 5 步 × 寿命 0.16 s）；low 上限 3 真的在截（同时活着 5 个）
+		assert.equal( ghostMax, tier === 'low' ? 3 : 5, `${tier} ghosts ${ghostMax}` );
+		assert.equal( aliveMax, 5 );
 		assert.equal( sparkMax, PC.DASH.sparks[ tier ] );
 
 	}
@@ -240,7 +306,7 @@ test( '实例：被拒的一发（1 秒里额度已用完）—— 刀光收细�
 	const b = instOf( d, d.spawn( 'dash', params( camera ) ) ); // 同一刻第二发：3 份额度已用光
 	assert.equal( a.flash, 1 );
 	assert.equal( b.flash, 0 );
-	let starB = 0, echoB = 0, glintB = 0, sparkB = 0, hotB = 0, wkB = 1;
+	let starB = 0, echoB = 0, glintB = 0, sparkB = 0, hotB = 0, wkB = 1, ghostB = 0;
 	for ( let k = 0; k < 120; k ++ ) {
 
 		d.tick( 1 / 60 );
@@ -252,6 +318,7 @@ test( '实例：被拒的一发（1 秒里额度已用完）—— 刀光收细�
 		sparkB = Math.max( sparkB, b.sparkLive );
 		hotB = Math.max( hotB, U.hot.value );
 		wkB = Math.min( wkB, U.wk.value );
+		for ( const g of b.ghosts ) if ( g.visible ) ghostB = Math.max( ghostB, g.material.userData.u.k.value );
 
 	}
 
@@ -261,6 +328,7 @@ test( '实例：被拒的一发（1 秒里额度已用完）—— 刀光收细�
 	assert.ok( sparkB <= 3 && sparkB > 0 );
 	assert.ok( hotB <= 0.3 + 1e-9 );
 	assert.equal( wkB, X08.DENIED_SLASH_WIDTH );
+	assert.ok( ghostB > 0 && ghostB <= PC.GHOST.peak * X08.DENIED_GHOST + 1e-9, `被拒的残影 ${ghostB}` );
 	assert.deepEqual( hits.slice().sort(), [ PC.DASH.hit.shake * X08.DENIED_SHAKE, PC.DASH.hit.shake ].sort() );
 
 } );
@@ -291,14 +359,16 @@ test( '实例：每个实例自己的 GPU 资源（姿势几何、材质、unifo
 	assert.notEqual( a.crescent.geometry, b.crescent.geometry );
 	assert.notEqual( a.hit.material, b.hit.material );
 	assert.notEqual( a.ghosts[ 0 ].material, b.ghosts[ 0 ].material );
-	assert.notEqual( a.poseGeoms[ 0 ], b.poseGeoms[ 0 ] );
+	assert.notEqual( a.ghostGeoms.full, b.ghostGeoms.full );
+	assert.notEqual( a.ghostGeoms.low, b.ghostGeoms.low );
 	assert.notEqual( a.crescent.material.userData.u.k, b.crescent.material.userData.u.k );
-	let disposed = 0;
-	a.poseGeoms[ 3 ].addEventListener( 'dispose', () => disposed ++ );
-	b.poseGeoms[ 3 ].addEventListener( 'dispose', () => assert.fail( '另一个实例的几何不该被释放' ) );
-	a.crescent.material.addEventListener( 'dispose', () => disposed ++ );
+	const disposed = new Set();
+	a.ghostGeoms.full.addEventListener( 'dispose', () => disposed.add( 'full' ) );
+	a.ghostGeoms.low.addEventListener( 'dispose', () => disposed.add( 'low' ) );
+	b.ghostGeoms.full.addEventListener( 'dispose', () => assert.fail( '另一个实例的几何不该被释放' ) );
+	a.crescent.material.addEventListener( 'dispose', () => disposed.add( 'crescent' ) );
 	a.dispose();
-	assert.equal( disposed, 2 );
+	assert.deepEqual( [ ...disposed ].sort(), [ 'crescent', 'full', 'low' ] );
 
 } );
 
@@ -323,7 +393,7 @@ test( '示范清单：D7 已启用，导出与 D1–D6 同一形状', async () =
 
 } );
 
-test( 'd7.budget.json：高亮 <= 8%、闪光常规 <= 1 次/秒（连放 <= 3）、没有 bloom 与发射器、overdraw 每档比 PC 上限至少留 1 层（high 5、med 4、low 3）、节奏在 N 窗里、像素格稳定', () => {
+test( 'd7.budget.json：高亮 <= 8%、闪光 <= 1 次/秒（常规、连放、正午、像素 on / off）、没有 bloom 与发射器、overdraw 每档比 PC 上限至少留 1 层（high 5、med 4、low 3）、节奏在 N 窗里、像素格稳定（对齐开 <= 关 × 0.5）', () => {
 
 	const f = join( ROOT, 'demo', 'engine', 'demos', 'd7.budget.json' );
 	assert.ok( existsSync( f ), 'd7.budget.json 已导出' );
@@ -336,11 +406,12 @@ test( 'd7.budget.json：高亮 <= 8%、闪光常规 <= 1 次/秒（连放 <= 3�
 
 	}
 
-	assert.ok( Object.keys( m.flash_cases ).length >= 24 );
+	assert.ok( Object.keys( m.flash_cases ).length >= 32 );
+	for ( const k of [ 's3-off-normal-noon-close', 's3-off-normal-noon-mid', 's3-off-normal-mid' ] ) assert.ok( k in m.flash_cases, k );
 	for ( const [ k, r ] of Object.entries( m.flash_cases ) ) {
 
 		assert.ok( r.peakBrightPct <= 8 && r.alarms === 0 && r.simT >= 8, k );
-		assert.ok( r.peakFlashesPerS <= ( k.includes( 'gap' ) ? 3 : 1 ), k );
+		assert.ok( r.peakFlashesPerS <= 1, k );
 
 	}
 
@@ -351,17 +422,20 @@ test( 'd7.budget.json：高亮 <= 8%、闪光常规 <= 1 次/秒（连放 <= 3�
 		const tm = m.timing[ t ];
 		assert.ok( tm.home_s >= 1.4 && tm.home_s <= 2.3 && tm.sparks_s >= 0.28 && tm.sparks_s <= 0.9 );
 		assert.ok( Math.abs( tm.sweep_s - 0.06 ) <= 1 / 30 + 1e-6 && Math.abs( tm.hold_s - 0.06 ) <= 1 / 30 + 1e-6 );
+		assert.ok( tm.sweep_states.length >= 2 && tm.empty_steps === 0 && tm.hitstop_hidden === 0 && tm.stake_kick_max > 0.02, t );
+		assert.equal( tm.ghost_max, t === 'low' ? 3 : 5 );
 
 	}
 
 	const fx = Object.fromEntries( b.effects.map( ( e ) => [ e.id, e ] ) );
-	assert.deepEqual( fx[ 'D7-dash' ].flash_times_ms, [ 400 ] );
+	assert.deepEqual( fx[ 'D7-dash' ].flash_times_ms, [ 433 ] );
 	assert.equal( fx[ 'D7-dash' ].emitters, 0 );
 	assert.equal( fx[ 'D7-dash' ].post_passes, 0 );
 	for ( const cam of [ 'mid', 'close' ] ) {
 
 		const on = m.pixel_stability[ `snap-${cam}` ], off = m.pixel_stability[ `nosnap-${cam}` ];
-		assert.ok( on.maxSwim <= 0.01 && on.meanSwim <= 0.15 * off.meanSwim, cam );
+		assert.ok( on.activeMax === 0 && off.activeMax === 0 && on.heroMoves === 0, `${cam} 干净窗口` );
+		assert.ok( off.meanSwim > 0 && on.meanSwim <= 0.5 * off.meanSwim, cam );
 
 	}
 

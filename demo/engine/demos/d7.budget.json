@@ -6,21 +6,21 @@
       "id": "D7-dash",
       "particles": 0,
       "emitters": 0,
-      "draw_calls": 7,
+      "draw_calls": 6,
       "draw_calls_max": 11,
       "post_passes": 0,
       "texture_kb": 0,
-      "duration_ms": 983,
+      "duration_ms": 1017,
       "flash_times_ms": [
-        400
+        433
       ],
       "start_ms": 0,
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 1.606,
+      "bright_coverage_pct": 1.356,
       "fullscreen_flash": false,
-      "overdraw_layers": 2,
+      "overdraw_layers": 3,
       "overdraw_hot_area": 0
     }
   ],
@@ -29,7 +29,7 @@
     "global_particles": 0,
     "frame_draw_calls": 14,
     "gpu_frame_ms": 0.026,
-    "bright_coverage_pct": 1.606
+    "bright_coverage_pct": 1.356
   },
   "accessibility": {
     "reduced_flash": true,
@@ -41,12 +41,12 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 252,
+    "meter_samples": 253,
     "peak_flashes_per_s": 1,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
       "frame_peak": 14,
-      "vfx_peak": 7,
+      "vfx_peak": 6,
       "non_vfx_peak": 8,
       "no_effect_peak": 7
     },
@@ -69,45 +69,45 @@
         270
       ],
       "every_steps": 1,
-      "until_step": 59,
+      "until_step": 61,
       "tiers": {
         "high": {
           "D7-dash": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.095,
-            "covered_pct": 2.981,
-            "step": 18,
-            "t_s": 0.3,
-            "surviving_layers": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.32,
+            "covered_pct": 7.679,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 5,
             "hot_area_pct": 0
           },
           "scene": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.095,
-            "covered_pct": 2.981,
-            "step": 18,
-            "t_s": 0.3,
-            "surviving_layers": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.32,
+            "covered_pct": 7.679,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 5,
             "hot_area_pct": 0
@@ -115,41 +115,41 @@
         },
         "med": {
           "D7-dash": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.095,
-            "covered_pct": 2.981,
-            "step": 18,
-            "t_s": 0.3,
-            "surviving_layers": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.329,
+            "covered_pct": 6.747,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 4,
             "hot_area_pct": 0
           },
           "scene": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.095,
-            "covered_pct": 2.981,
-            "step": 18,
-            "t_s": 0.3,
-            "surviving_layers": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.329,
+            "covered_pct": 6.747,
+            "step": 20,
+            "t_s": 0.3333,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 4,
             "hot_area_pct": 0
@@ -160,14 +160,14 @@
             "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
+            "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.095,
-            "covered_pct": 2.981,
-            "step": 18,
-            "t_s": 0.3,
+            "fragments_per_covered": 1.085,
+            "covered_pct": 1.493,
+            "step": 12,
+            "t_s": 0.2,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 3,
@@ -180,14 +180,14 @@
             "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
+            "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.095,
-            "covered_pct": 2.981,
-            "step": 18,
-            "t_s": 0.3,
+            "fragments_per_covered": 1.085,
+            "covered_pct": 1.493,
+            "step": 12,
+            "t_s": 0.2,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 3,
@@ -203,26 +203,66 @@
       "discard_materials": 0,
       "breakdown": {
         "D7-dash": {
-          "step": 18,
-          "t": 0.3,
-          "layers": 2,
+          "step": 20,
+          "t": 0.3333,
+          "layers": 3,
           "p95": 2,
-          "p95Multi": 2,
-          "max": 3,
-          "fragmentsPerCovered": 1.095,
-          "coveredPct": 2.981,
-          "hotPixels": 355,
+          "p95Multi": 3,
+          "max": 4,
+          "fragmentsPerCovered": 1.32,
+          "coveredPct": 7.679,
+          "hotPixels": 216,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
+              "name": "dash.mesh3",
+              "kind": "mesh",
+              "fragments": 2319,
+              "coveredPct": 1.567,
+              "max": 3,
+              "hotMean": 0.931,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "dash.mesh4",
+              "kind": "mesh",
+              "fragments": 2340,
+              "coveredPct": 1.583,
+              "max": 3,
+              "hotMean": 0.843,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "dash.mesh2",
+              "kind": "mesh",
+              "fragments": 2291,
+              "coveredPct": 1.549,
+              "max": 3,
+              "hotMean": 0.546,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "dash.mesh1",
+              "kind": "mesh",
+              "fragments": 2290,
+              "coveredPct": 1.549,
+              "max": 3,
+              "hotMean": 0.421,
+              "layersWithout": 3,
+              "p95Without": 2
+            },
+            {
               "name": "dash.mesh0",
               "kind": "mesh",
-              "fragments": 2710,
-              "coveredPct": 1.836,
+              "fragments": 2380,
+              "coveredPct": 1.609,
               "max": 3,
-              "hotMean": 1.932,
-              "layersWithout": 1,
-              "p95Without": 1
+              "hotMean": 0.296,
+              "layersWithout": 3,
+              "p95Without": 2
             },
             {
               "name": "dash.mesh9",
@@ -230,8 +270,8 @@
               "fragments": 1521,
               "coveredPct": 1.174,
               "max": 1,
-              "hotMean": 0.104,
-              "layersWithout": 2,
+              "hotMean": 0,
+              "layersWithout": 3,
               "p95Without": 2
             }
           ]
@@ -245,12 +285,12 @@
         "D7-dash": {
           "particles": 0,
           "emitters": 0,
-          "draw_calls": 7,
+          "draw_calls": 6,
           "draw_calls_max": 11,
           "texture_kb": 0,
-          "duration_ms": 983,
-          "bright_coverage_pct": 1.606,
-          "overdraw_layers": 2,
+          "duration_ms": 1017,
+          "bright_coverage_pct": 1.356,
+          "overdraw_layers": 3,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
           "bright_cam": "close"
@@ -258,9 +298,9 @@
         "scene": {
           "global_particles": 0,
           "frame_draw_calls": 14,
-          "bright_coverage_pct": 1.606,
+          "bright_coverage_pct": 1.356,
           "peak_concurrent_effects": 1,
-          "overdraw_layers": 2,
+          "overdraw_layers": 3,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
           "bright_cam": "close"
@@ -271,22 +311,22 @@
         "D7-dash": {
           "particles": 0,
           "emitters": 0,
-          "draw_calls": 7,
+          "draw_calls": 5,
           "draw_calls_max": 11,
           "texture_kb": 0,
-          "duration_ms": 983,
-          "bright_coverage_pct": 1.606,
-          "overdraw_layers": 2,
+          "duration_ms": 1017,
+          "bright_coverage_pct": 1.31,
+          "overdraw_layers": 3,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
           "bright_cam": "close"
         },
         "scene": {
           "global_particles": 0,
-          "frame_draw_calls": 14,
-          "bright_coverage_pct": 1.606,
+          "frame_draw_calls": 13,
+          "bright_coverage_pct": 1.31,
           "peak_concurrent_effects": 1,
-          "overdraw_layers": 2,
+          "overdraw_layers": 3,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
           "bright_cam": "close"
@@ -297,11 +337,11 @@
         "D7-dash": {
           "particles": 0,
           "emitters": 0,
-          "draw_calls": 6,
+          "draw_calls": 4,
           "draw_calls_max": 11,
           "texture_kb": 0,
-          "duration_ms": 983,
-          "bright_coverage_pct": 1.606,
+          "duration_ms": 1017,
+          "bright_coverage_pct": 1.28,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -309,8 +349,8 @@
         },
         "scene": {
           "global_particles": 0,
-          "frame_draw_calls": 13,
-          "bright_coverage_pct": 1.606,
+          "frame_draw_calls": 12,
+          "bright_coverage_pct": 1.28,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
@@ -335,34 +375,34 @@
       "readings": {
         "mid": {
           "high": {
-            "peakBrightPct": 0.524,
-            "peakFlashesPerS": 0,
+            "peakBrightPct": 0.675,
+            "peakFlashesPerS": 1,
             "alarms": 0
           },
           "med": {
-            "peakBrightPct": 0.524,
-            "peakFlashesPerS": 0,
+            "peakBrightPct": 0.635,
+            "peakFlashesPerS": 1,
             "alarms": 0
           },
           "low": {
-            "peakBrightPct": 0.521,
-            "peakFlashesPerS": 0,
+            "peakBrightPct": 0.621,
+            "peakFlashesPerS": 1,
             "alarms": 0
           }
         },
         "close": {
           "high": {
-            "peakBrightPct": 1.606,
+            "peakBrightPct": 1.356,
             "peakFlashesPerS": 1,
             "alarms": 0
           },
           "med": {
-            "peakBrightPct": 1.606,
+            "peakBrightPct": 1.31,
             "peakFlashesPerS": 1,
             "alarms": 0
           },
           "low": {
-            "peakBrightPct": 1.606,
+            "peakBrightPct": 1.28,
             "peakFlashesPerS": 1,
             "alarms": 0
           }
@@ -370,196 +410,224 @@
       },
       "flash_cases": {
         "s1-normal-close": {
-          "peakBrightPct": 1.606,
+          "peakBrightPct": 1.37,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-mid": {
-          "peakBrightPct": 0.524,
-          "peakFlashesPerS": 0,
+          "peakBrightPct": 0.675,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-noon-close": {
-          "peakBrightPct": 2.835,
+          "peakBrightPct": 2.119,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-noon-mid": {
-          "peakBrightPct": 0.705,
+          "peakBrightPct": 0.903,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-close": {
-          "peakBrightPct": 2.162,
+          "peakBrightPct": 2.037,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-mid": {
-          "peakBrightPct": 0.713,
+          "peakBrightPct": 0.822,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-noon-close": {
-          "peakBrightPct": 3.841,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.569,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-noon-mid": {
-          "peakBrightPct": 0.77,
+          "peakBrightPct": 0.865,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-close": {
-          "peakBrightPct": 1.668,
+          "peakBrightPct": 1.362,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-mid": {
-          "peakBrightPct": 0.54,
-          "peakFlashesPerS": 0,
-          "alarms": 0,
-          "seed": 1,
-          "simT": 8.22
-        },
-        "s1-gap0.4-noon-close": {
-          "peakBrightPct": 2.897,
+          "peakBrightPct": 0.651,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
+        "s1-gap0.4-noon-close": {
+          "peakBrightPct": 2.102,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 1,
+          "simT": 8.22
+        },
         "s1-gap0.4-noon-mid": {
-          "peakBrightPct": 0.73,
+          "peakBrightPct": 0.865,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s5-normal-close": {
-          "peakBrightPct": 1.606,
+          "peakBrightPct": 1.397,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-mid": {
-          "peakBrightPct": 0.524,
-          "peakFlashesPerS": 0,
-          "alarms": 0,
-          "seed": 5,
-          "simT": 8.22
-        },
-        "s5-normal-noon-close": {
-          "peakBrightPct": 2.835,
+          "peakBrightPct": 0.675,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
+        "s5-normal-noon-close": {
+          "peakBrightPct": 2.121,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 5,
+          "simT": 8.22
+        },
         "s5-normal-noon-mid": {
-          "peakBrightPct": 0.705,
+          "peakBrightPct": 0.887,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-close": {
-          "peakBrightPct": 2.2,
+          "peakBrightPct": 2.091,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-mid": {
-          "peakBrightPct": 0.738,
+          "peakBrightPct": 0.849,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-noon-close": {
-          "peakBrightPct": 3.792,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.504,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-noon-mid": {
-          "peakBrightPct": 0.795,
+          "peakBrightPct": 0.879,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-close": {
-          "peakBrightPct": 1.644,
+          "peakBrightPct": 1.373,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-mid": {
-          "peakBrightPct": 0.54,
+          "peakBrightPct": 0.646,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-noon-close": {
-          "peakBrightPct": 2.886,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.121,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-noon-mid": {
-          "peakBrightPct": 0.722,
+          "peakBrightPct": 0.879,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s3-off-normal-close": {
-          "peakBrightPct": 1.731,
+          "peakBrightPct": 1.289,
           "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
+        "s3-off-normal-mid": {
+          "peakBrightPct": 0.681,
+          "peakFlashesPerS": 1,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
+        "s3-off-normal-noon-close": {
+          "peakBrightPct": 2.243,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
+        "s3-off-normal-noon-mid": {
+          "peakBrightPct": 0.949,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-close": {
-          "peakBrightPct": 2.083,
+          "peakBrightPct": 2.517,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
+        "s3-off-gap0.25-mid": {
+          "peakBrightPct": 0.846,
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "seed": 3,
+          "simT": 8.22
+        },
         "s3-off-gap0.25-noon-close": {
-          "peakBrightPct": 4.112,
+          "peakBrightPct": 2.577,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-low-gap0.25-noon-close": {
-          "peakBrightPct": 2.854,
+          "peakBrightPct": 1.942,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 3,
@@ -569,50 +637,50 @@
       "bright_by_cam": {
         "high": {
           "D7-dash": {
-            "mid": 0.524,
-            "close": 1.606
+            "mid": 0.675,
+            "close": 1.356
           },
           "flashes": {
-            "mid": 0,
+            "mid": 1,
             "close": 1
           },
           "scene": {
-            "mid": 0.524,
-            "close": 1.606
-          }
-        },
-        "low": {
-          "D7-dash": {
-            "mid": 0.521,
-            "close": 1.606
-          },
-          "flashes": {
-            "mid": 0,
-            "close": 1
-          },
-          "scene": {
-            "mid": 0.521,
-            "close": 1.606
+            "mid": 0.675,
+            "close": 1.356
           }
         },
         "med": {
           "D7-dash": {
-            "mid": 0.524,
-            "close": 1.606
+            "mid": 0.635,
+            "close": 1.31
           },
           "flashes": {
-            "mid": 0,
+            "mid": 1,
             "close": 1
           },
           "scene": {
-            "mid": 0.524,
-            "close": 1.606
+            "mid": 0.635,
+            "close": 1.31
+          }
+        },
+        "low": {
+          "D7-dash": {
+            "mid": 0.621,
+            "close": 1.28
+          },
+          "flashes": {
+            "mid": 1,
+            "close": 1
+          },
+          "scene": {
+            "mid": 0.621,
+            "close": 1.28
           }
         }
       },
       "bright_limit_pct": 8.0,
       "flash_limit_normal_per_s": 1,
-      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影暗一档。flash_times_ms 是从本轮开始算的命中时刻 [400]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，另加像素 off 与 low 档，每组模拟 8.2 s",
+      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.15 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [433]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，另加像素 off 与 low 档，每组模拟 8.2 s",
       "n_windows_s": {
         "N10": [
           1.4,
@@ -630,139 +698,201 @@
       },
       "timing": {
         "high": {
-          "sweep_s": 0.033333333333333326,
+          "sweep_s": 0.06666666666666665,
           "hold_s": 0.06666666666666665,
           "slash_life_s": 0.3500000000000006,
-          "hit_t": 0.39999999999999997,
-          "sweep_end": 0.39999999999999997,
-          "sparks_s": 0.3500000000000008,
-          "home_s": 1.8667,
-          "ghost_max": 3,
+          "hit_t": 0.4333333333333333,
+          "sweep_end": 0.4333333333333333,
+          "sparks_s": 0.38333333333333425,
+          "home_s": 1.6667,
+          "ghost_max": 5,
           "ghost_cap": 7,
-          "records": 4,
+          "records": 5,
           "spark_max": 15,
           "want_sparks": 15,
           "star_steps": 4,
           "vh_min_gap_steps": 2,
-          "pose_min_gap_s": 0.16660000000000003,
-          "draw_max": 7,
-          "systems": [
-            0
-          ],
-          "conc": 1,
-          "failed": []
-        },
-        "med": {
-          "sweep_s": 0.033333333333333326,
-          "hold_s": 0.06666666666666665,
-          "slash_life_s": 0.3500000000000006,
-          "hit_t": 0.39999999999999997,
-          "sweep_end": 0.39999999999999997,
-          "sparks_s": 0.3500000000000008,
-          "home_s": 1.8667,
-          "ghost_max": 3,
-          "ghost_cap": 7,
-          "records": 4,
-          "spark_max": 12,
-          "want_sparks": 12,
-          "star_steps": 4,
-          "vh_min_gap_steps": 2,
-          "pose_min_gap_s": 0.16660000000000003,
-          "draw_max": 7,
-          "systems": [
-            0
-          ],
-          "conc": 1,
-          "failed": []
-        },
-        "low": {
-          "sweep_s": 0.033333333333333326,
-          "hold_s": 0.06666666666666665,
-          "slash_life_s": 0.3500000000000006,
-          "hit_t": 0.39999999999999997,
-          "sweep_end": 0.39999999999999997,
-          "sparks_s": 0.3500000000000008,
-          "home_s": 1.8667,
-          "ghost_max": 2,
-          "ghost_cap": 3,
-          "records": 3,
-          "spark_max": 9,
-          "want_sparks": 9,
-          "star_steps": 4,
-          "vh_min_gap_steps": 2,
-          "pose_min_gap_s": 0.16660000000000003,
+          "pose_min_gap_s": 0.08329999999999999,
           "draw_max": 6,
           "systems": [
             0
           ],
           "conc": 1,
+          "ghost_alive_max": 5,
+          "want_ghosts": 5,
+          "sweep_states": [
+            0.4784,
+            0.9722
+          ],
+          "hidden_steps": 10,
+          "empty_steps": 0,
+          "hitstop_steps": 11,
+          "hitstop_hidden": 0,
+          "hitstop_poses": [
+            4
+          ],
+          "stake_kick_max": 0.09,
+          "failed": []
+        },
+        "med": {
+          "sweep_s": 0.06666666666666665,
+          "hold_s": 0.06666666666666665,
+          "slash_life_s": 0.3500000000000006,
+          "hit_t": 0.4333333333333333,
+          "sweep_end": 0.4333333333333333,
+          "sparks_s": 0.38333333333333425,
+          "home_s": 1.6667,
+          "ghost_max": 5,
+          "ghost_cap": 7,
+          "records": 5,
+          "spark_max": 12,
+          "want_sparks": 12,
+          "star_steps": 4,
+          "vh_min_gap_steps": 2,
+          "pose_min_gap_s": 0.08329999999999999,
+          "draw_max": 5,
+          "systems": [
+            0
+          ],
+          "conc": 1,
+          "ghost_alive_max": 5,
+          "want_ghosts": 5,
+          "sweep_states": [
+            0.4784,
+            0.9722
+          ],
+          "hidden_steps": 10,
+          "empty_steps": 0,
+          "hitstop_steps": 11,
+          "hitstop_hidden": 0,
+          "hitstop_poses": [
+            4
+          ],
+          "stake_kick_max": 0.09,
+          "failed": []
+        },
+        "low": {
+          "sweep_s": 0.06666666666666665,
+          "hold_s": 0.06666666666666665,
+          "slash_life_s": 0.3500000000000006,
+          "hit_t": 0.4333333333333333,
+          "sweep_end": 0.4333333333333333,
+          "sparks_s": 0.38333333333333425,
+          "home_s": 1.6667,
+          "ghost_max": 3,
+          "ghost_cap": 3,
+          "records": 5,
+          "spark_max": 9,
+          "want_sparks": 9,
+          "star_steps": 4,
+          "vh_min_gap_steps": 2,
+          "pose_min_gap_s": 0.08329999999999999,
+          "draw_max": 4,
+          "systems": [
+            0
+          ],
+          "conc": 1,
+          "ghost_alive_max": 5,
+          "want_ghosts": 3,
+          "sweep_states": [
+            0.4784,
+            0.9722
+          ],
+          "hidden_steps": 10,
+          "empty_steps": 0,
+          "hitstop_steps": 11,
+          "hitstop_hidden": 0,
+          "hitstop_poses": [
+            4
+          ],
+          "stake_kick_max": 0.09,
           "failed": []
         }
       },
       "timing_note": "实例时钟（sparks 层，顿帧 0.17 s 期间停）：sweep = 刀光出现到头挥到底、hold = 到尾开始追、slash_life = 刀光出现到收完；home_s = 角色施放 → 回到原位（N10）；sparks_s = 火花在场时长（N1）；star_steps = 白主帧画了几步（60 Hz 步，2 帧 × 30 fps）",
       "pixel_stability": {
         "snap-mid": {
-          "maxSwim": 0.00748,
-          "meanSwim": 0.0007,
-          "swimFrames": 8,
-          "area": 537,
-          "moved": 11,
+          "maxSwim": 0.04261,
+          "meanSwim": 0.00763,
+          "swimFrames": 10,
+          "area": 1408,
+          "moved": 10,
           "pairs": 48,
+          "activeMax": 0,
+          "heroMoves": 0,
+          "t0": 2,
+          "t1": 2.8,
           "error": null
         },
         "snap-close": {
-          "maxSwim": 0.0034,
-          "meanSwim": 0.0003,
-          "swimFrames": 9,
-          "area": 1172,
-          "moved": 23,
+          "maxSwim": 0.02486,
+          "meanSwim": 0.0046,
+          "swimFrames": 18,
+          "area": 1408,
+          "moved": 19,
           "pairs": 48,
+          "activeMax": 0,
+          "heroMoves": 0,
+          "t0": 2,
+          "t1": 2.8,
           "error": null
         },
         "nosnap-mid": {
-          "maxSwim": 0.06716,
-          "meanSwim": 0.01644,
-          "swimFrames": 21,
-          "area": 535,
-          "moved": 12,
+          "maxSwim": 0.07244,
+          "meanSwim": 0.02184,
+          "swimFrames": 25,
+          "area": 1408,
+          "moved": 5,
           "pairs": 48,
+          "activeMax": 0,
+          "heroMoves": 0,
+          "t0": 2,
+          "t1": 2.8,
           "error": null
         },
         "nosnap-close": {
-          "maxSwim": 0.01895,
-          "meanSwim": 0.00533,
-          "swimFrames": 28,
-          "area": 1173,
-          "moved": 19,
+          "maxSwim": 0.0348,
+          "meanSwim": 0.01336,
+          "swimFrames": 25,
+          "area": 1408,
+          "moved": 15,
           "pairs": 48,
+          "activeMax": 0,
+          "heroMoves": 0,
+          "t0": 2,
+          "t1": 2.8,
           "error": null
         }
       },
-      "pixel_note": "X01 pixelationPass pixelSize 4：960 × 540 → 240 × 135（场景像素 1/16）；pixelationPass 计 0 个后处理 pass（替代场景 pass，设计书 §5.1）；不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带的游动比（对齐开 / 关）",
+      "pixel_stability_ratio": {
+        "mid": 0.349,
+        "close": 0.344
+      },
+      "pixel_note": "X01 pixelationPass pixelSize 4：960 × 540 → 240 × 135（场景像素 1/16）；pixelationPass 计 0 个后处理 pass（替代场景 pass，设计书 §5.1）；不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带 ROI 的 RGB 游动比（干净窗口 2.0–2.8 s，RGB 差 > 12 算一个，最优整数平移对齐后；对齐开 / 关），pixel_stability_ratio = 开 / 关，门槛 <= 0.5",
       "scene_overdraw_layers": {
-        "high": 2,
-        "low": 2,
-        "med": 2
+        "high": 3,
+        "med": 3,
+        "low": 2
       },
       "overdraw_by_cam": {
         "high": {
           "D7-dash": {
-            "mid": 2,
-            "close": 2
+            "mid": 3,
+            "close": 3
           },
           "scene": {
-            "mid": 2,
-            "close": 2
+            "mid": 3,
+            "close": 3
           }
         },
         "med": {
           "D7-dash": {
-            "mid": 2,
-            "close": 2
+            "mid": 3,
+            "close": 3
           },
           "scene": {
-            "mid": 2,
-            "close": 2
+            "mid": 3,
+            "close": 3
           }
         },
         "low": {
@@ -779,41 +909,41 @@
       "overdraw_close": {
         "high": {
           "D7-dash": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.166,
-            "covered_pct": 4.373,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.309,
+            "covered_pct": 19.98,
             "step": 20,
             "t_s": 0.3333,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 5,
             "hot_area_pct": 0
           },
           "scene": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.166,
-            "covered_pct": 4.373,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.309,
+            "covered_pct": 19.98,
             "step": 20,
             "t_s": 0.3333,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 5,
             "hot_area_pct": 0
@@ -821,41 +951,41 @@
         },
         "med": {
           "D7-dash": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.166,
-            "covered_pct": 4.373,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.31,
+            "covered_pct": 17.634,
             "step": 20,
             "t_s": 0.3333,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 4,
             "hot_area_pct": 0
           },
           "scene": {
-            "layers": 2,
+            "layers": 3,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
+            "layers_multi": 3,
             "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.166,
-            "covered_pct": 4.373,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.31,
+            "covered_pct": 17.634,
             "step": 20,
             "t_s": 0.3333,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
-            "surviving_max": 3,
-            "peak_max": 3,
+            "surviving_max": 4,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 4,
             "hot_area_pct": 0
@@ -866,14 +996,14 @@
             "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
-            "covered_p95": 1,
-            "p95_multi": 2,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.051,
-            "covered_pct": 14.275,
-            "step": 22,
-            "t_s": 0.3667,
+            "fragments_per_covered": 1.068,
+            "covered_pct": 4.12,
+            "step": 12,
+            "t_s": 0.2,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 3,
@@ -886,14 +1016,14 @@
             "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
-            "covered_p95": 1,
-            "p95_multi": 2,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
             "max": 3,
-            "fragments_per_covered": 1.051,
-            "covered_pct": 14.275,
-            "step": 22,
-            "t_s": 0.3667,
+            "fragments_per_covered": 1.068,
+            "covered_pct": 4.12,
+            "step": 12,
+            "t_s": 0.2,
             "surviving_layers": 2,
             "surviving_p95": 2,
             "surviving_max": 3,
@@ -907,12 +1037,12 @@
       "budget_note": "post_passes = 0：像素管线替代场景 pass、不开 bloom；draw_calls 只数特效（角色、木桩是场景物体）；没有 quarks 批与贴图",
       "overdraw_margin": {
         "high": {
-          "D7-dash": 3,
-          "scene": 3
-        },
-        "med": {
           "D7-dash": 2,
           "scene": 2
+        },
+        "med": {
+          "D7-dash": 1,
+          "scene": 1
         },
         "low": {
           "D7-dash": 1,

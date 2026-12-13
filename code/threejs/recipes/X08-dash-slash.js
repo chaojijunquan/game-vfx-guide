@@ -29,30 +29,38 @@ import { RENDER_ORDER } from '../shade-core.js';
 import { bayerNode, rampUniforms, rampPick } from './X03-pixel-ramp.js';
 import { requestFlashUnits } from './meteor-core.js';
 import {
-	PIXEL_STYLE, SLASH, SLASH_LIFE, GHOST, DASH, D7_RAMP, POSES, dashTimes, dashProgress, poseAt, slashState, ghostIntensity, ghostCap, ghostGap, frameTime,
+	PIXEL_STYLE, SLASH, SLASH_LIFE, GHOST, DASH, D7_RAMP, D7_SPARK_RAMP, POSES, POSE, dashTimes, dashProgress, slashState, ghostIntensity, ghostCap, frameTime,
 	DASH_FLASH_UNITS, sceneLit
 } from './pixel-core.js';
 
-export { SLASH, GHOST, DASH, POSES, DASH_FLASH_UNITS };
+export { SLASH, GHOST, DASH, POSES, POSE, DASH_FLASH_UNITS };
 
 const clamp01 = ( x ) => Math.min( 1, Math.max( 0, x ) );
 const ZERO_DT = Object.freeze( { h: 0, core: 0, sparks: 0, ambient: 0 } );
 const UP = new Vector3( 0, 1, 0 );
+const _gc = new Vector3();
+const _gd = new Vector3();
+/** 残影沿视线往后推的距离（米，× scale）。 */
+export const GHOST_PUSH = 0.35;
 
 // ---- 角色造型与姿势表（示范里的角色和残影共用；每次调用都新建几何，谁建谁释放）----
 
 /** 姿势参数（POSES 同序）：crouch 下蹲（米）、lean 上身前倾（弧度，正 = 往前）、legs 前 / 后腿摆角、sword 持刀臂角（0 = 平指前方，正 = 往上）、cape 围巾扬起。 */
 export const POSE_TABLE = Object.freeze( [
 	Object.freeze( { crouch: 0.0, lean: 0.06, legs: [ 0.14, - 0.12 ], sword: - 1.2, cape: - 0.35 } ), // idle
-	Object.freeze( { crouch: 0.15, lean: 0.32, legs: [ 0.42, - 0.32 ], sword: 2.75, cape: 0.05 } ), // windup：蹲身、刀拉到背后上方（起手方向与打击方向相反）
-	Object.freeze( { crouch: 0.1, lean: 0.55, legs: [ 0.5, - 0.62 ], sword: 3.4, cape: 0.5 } ), // dash：压低前冲、刀拖在身后、围巾扬平
-	Object.freeze( { crouch: 0.1, lean: 0.4, legs: [ 0.5, - 0.45 ], sword: - 0.55, cape: 0.4 } ), // slash：刀挥到前下方
+	Object.freeze( { crouch: 0.2, lean: 0.3, legs: [ 0.42, - 0.32 ], sword: 2.2, cape: 0.05 } ), // windup：蹲身、刀拉到背后上方（起手方向与打击方向相反；刀竖得高些，近景取景收得下）
+	Object.freeze( { crouch: 0.1, lean: 0.55, legs: [ 0.4, - 0.48 ], sword: 3.4, cape: 0.5 } ), // dash：压低前冲、刀拖在身后、围巾扬平（只给残影用；腿收窄，残影叠得少）
+	Object.freeze( { crouch: 0.12, lean: 0.35, legs: [ 0.5, - 0.45 ], sword: 0.95, cape: 0.45 } ), // swing：落位、刀举到前上方（刀光从这里扫下去）
+	Object.freeze( { crouch: 0.1, lean: 0.4, legs: [ 0.5, - 0.45 ], sword: - 0.55, cape: 0.4 } ), // slash：刀挥到前下方（命中、顿帧定格）
 	Object.freeze( { crouch: 0.13, lean: 0.26, legs: [ 0.45, - 0.4 ], sword: - 0.95, cape: 0.12 } ), // follow：收刀
 	Object.freeze( { crouch: 0.05, lean: - 0.08, legs: [ - 0.28, 0.3 ], sword: - 1.1, cape: - 0.15 } ) // back：退步
 ] );
 
-/** 角色配色（sRGB）：深蓝衣、暗腿、肤色头、红围巾（正午靠它读出）、钢色刀。 */
-export const HERO_COLORS = Object.freeze( { cloth: 0x2c3c6e, legs: 0x1f2236, skin: 0xd9ab80, hair: 0x2a1a14, cape: 0xc8413a, blade: 0xc4d2e4, hilt: 0x5a3c22 } );
+/**
+ * 角色配色（sRGB）：明暗分块 —— 浅灰蓝上衣、深靛裤、肤色头、红围巾、钢色刀。上衣比暗场地面亮一大截（暗场读得出上半身），
+ * 裤子比正午地面暗一大截（正午读得出下半身）；轮廓由像素管线的深度边压暗。ART-D7 原来全身深蓝，暗场里压在深蓝地面上读不出。
+ */
+export const HERO_COLORS = Object.freeze( { cloth: 0x8e9cc0, legs: 0x22263a, skin: 0xd9ab80, hair: 0x2a1a14, eyes: 0x14101c, cape: 0xc8413a, blade: 0xc4d2e4, hilt: 0x5a3c22 } );
 export const HERO_HEIGHT = 1.8;
 
 const _m = new Matrix4();
@@ -110,11 +118,20 @@ function at( x, y, z, angle, px = 0, py = 0 ) {
 
 }
 
+/** 刀身长（米）。 */
+export const BLADE_LEN = 0.85;
+/** low 档残影的刀身长（米）：比冲刺落点间距（>= 0.33 m）短，相邻残影的刀不首尾相叠。 */
+export const BLADE_LEN_LOW = 0.3;
+/** 头的边长（米）：ART-D7-FIX 从 0.25 放大到 0.3，残影、本体远景里读得出头。 */
+export const HEAD = 0.3;
+
 /**
  * 一个姿势的角色几何（合成一张网格，带顶点色）：局部 +x = 冲刺方向，+y 向上，+z 朝相机一侧（持刀臂在这一侧）。脚底 y = 0。
  * 方块造型（像素风读得出大剪影）：两条腿、上身、头（带头发）、围巾、持刀臂 + 刀。
  * ghost = true（残影用）：不要头发、围巾、刀柄 —— 残影是半透明叠加，块与块重叠处叠层翻倍；近景里一个残影自身就顶到 3 层（实测），
- * 去掉这三块后剪影不变、叠层少一层。
+ * 去掉这三块后剪影不变、叠层少一层。ghost = 'low'（low 档残影）：再去掉持刀臂、刀身缩成 0.3 m 的一截（离手、拖在身后）——
+ * 臂压在上身上是残影自身唯一的两层叠，长刀身和相邻残影的刀首尾相叠；low 档 overdraw 上限 3（留 1 层余量 = 2）。
+ * 剪影仍读得出头、躯干、刀三块（ART-D7-FIX）。本体（ghost = false）另加一条深色眼带（头朝前、朝相机的两面）。
  */
 export function poseGeometry( pose, colors = HERO_COLORS, ghost = false ) {
 
@@ -129,16 +146,33 @@ export function poseGeometry( pose, colors = HERO_COLORS, ghost = false ) {
 	parts.push( part( 0.34, 0.54, 0.26, C.cloth, torso ) );
 	// 头 + 头发：在上身顶上
 	const neck = new Vector3( 0, 0.27, 0 ).applyMatrix4( torso );
-	parts.push( part( 0.25, 0.25, 0.25, C.skin, at( neck.x, neck.y + 0.12, 0, - pose.lean * 0.6 ) ) );
-	if ( ! ghost ) parts.push( part( 0.27, 0.09, 0.27, C.hair, at( neck.x - 0.01, neck.y + 0.25, 0, - pose.lean * 0.6 ) ) );
+	const headY = neck.y + HEAD / 2 - 0.005;
+	parts.push( part( HEAD, HEAD, HEAD, C.skin, at( neck.x, headY, 0, - pose.lean * 0.6 ) ) );
+	if ( ! ghost ) {
+
+		parts.push( part( HEAD + 0.02, 0.09, HEAD + 0.02, C.hair, at( neck.x - 0.01, headY + HEAD / 2 + 0.01, 0, - pose.lean * 0.6 ) ) );
+		// 眼带：头前面（+x）、朝相机那面（+z）偏前的一条深色块，像素化后读成「脸朝哪」
+		parts.push( part( 0.02, 0.06, HEAD * 0.7, C.eyes, at( neck.x, headY, HEAD * 0.15, - pose.lean * 0.6, - HEAD / 2 - 0.005, - 0.03 ) ) );
+		parts.push( part( HEAD * 0.45, 0.06, 0.02, C.eyes, at( neck.x, headY, HEAD / 2 + 0.005, - pose.lean * 0.6, - HEAD * 0.275, - 0.03 ) ) );
+
+	}
+
 	// 围巾：从脖子往后飘，扬起角 cape
 	if ( ! ghost ) parts.push( part( 0.46, 0.07, 0.12, C.cape, at( neck.x - 0.02, neck.y + 0.02, - 0.02, Math.PI - pose.cape, - 0.23, 0 ) ) );
 	// 持刀臂 + 刀：转轴在肩（上身顶前侧，朝相机一侧），臂长 0.42，刀身 0.95
 	const shoulder = new Vector3( 0.06, 0.18, 0.17 ).applyMatrix4( torso );
-	parts.push( part( 0.42, 0.1, 0.1, C.cloth, at( shoulder.x, shoulder.y, 0.17, pose.sword, - 0.21, 0 ) ) );
 	const hand = new Vector3( Math.cos( pose.sword ) * 0.42, Math.sin( pose.sword ) * 0.42, 0 ).add( shoulder );
-	if ( ! ghost ) parts.push( part( 0.16, 0.05, 0.05, C.hilt, at( hand.x, hand.y, 0.2, pose.sword, 0.0, 0 ) ) );
-	parts.push( part( 0.95, 0.06, 0.025, C.blade, at( hand.x, hand.y, 0.2, pose.sword, - 0.55, 0 ) ) );
+	if ( ghost !== 'low' ) {
+
+		parts.push( part( 0.42, 0.1, 0.1, C.arm || C.cloth, at( shoulder.x, shoulder.y, 0.17, pose.sword, - 0.21, 0 ) ) );
+		if ( ! ghost ) parts.push( part( 0.16, 0.05, 0.05, C.hilt, at( hand.x, hand.y, 0.2, pose.sword, 0.0, 0 ) ) );
+		parts.push( part( BLADE_LEN, 0.06, 0.025, C.blade, at( hand.x, hand.y, 0.2, pose.sword, - BLADE_LEN / 2 - 0.075, 0 ) ) );
+
+	} else {
+
+		parts.push( part( BLADE_LEN_LOW, 0.07, 0.025, C.blade, at( hand.x, hand.y, 0.2, pose.sword, - BLADE_LEN_LOW / 2 - 0.075, 0 ) ) );
+
+	}
 	const merged = mergeParts( parts );
 	for ( const p of parts ) p.dispose();
 	merged.computeBoundingSphere();
@@ -189,9 +223,27 @@ export function ghostMaterial( ramp = D7_RAMP ) {
 export const DENIED_SLASH_WIDTH = 0.3;
 /** 被拒的一发：hit 事件里的震屏系数。 */
 export const DENIED_SHAKE = 0.2;
+/** 被拒的一发：残影强度系数。 */
+export const DENIED_GHOST = 0.15;
 export const GHOST_GAIN = 0.6;
+/** 火花在命中那一刻离命中点的距离（米，hit 平面内；加种子里的 0–0.14 m）。 */
+export const SPARK_R0 = 0.2;
+/** 火花亮度上限（色阶 6 档：0.58 → 最亮到第 3–4 档橙色，不到热白档；ART-D7-FIX 从 0.72 降下来，顿帧定格时火花读成橙色放射短线、不是一团米白）。 */
+export const SPARK_L = 0.58;
+/** 正午残影的遮挡（× 场景受光 × 强度 × 2）。 */
+export const GHOST_NOON_OCCL = 0.8;
+/** 亮场暗描边的不透明度（× 场景受光）：白主帧的十字外包这一档。 */
+export const RIM_ALPHA = 0.85;
+/**
+ * 刀光的亮场暗描边不透明度（× 场景受光）：比白主帧淡。刀光描边是一整条弧，叠在正午天空上一出一收各是一次往暗、往亮的跳变；
+ * 0.85 时正午近景连放 0.25 s 偶尔一秒记 2 次闪光（ART-D7-FIX 实测约 1/7 次），0.47 时 10 次全 <= 1。
+ */
+export const CRESCENT_RIM = 0.47;
 /** 残影亮度随强度：a + b·k（k 0..0.5）：新残影 × 0.88、快没了的 × 0.28（GHOST_GAIN 0.72 / 1.3 时近景常规节奏每秒记 2 次闪光，实测）。 */
 export const GHOST_LIGHT = Object.freeze( [ 0.28, 1.2 ] );
+
+/** 亮场暗描边的颜色（深靛，sRGB）：刀光、白主帧在正午的轮廓。 */
+export const RIM_COLOR = 0x1c2654;
 
 /** 刀光材质（圆环扇形网格，局部 xy 是刀光平面，弧心在原点）。uniform 见 crescentMaterial 里的 U。 */
 export function crescentMaterial( ramp = D7_RAMP, S = SLASH ) {
@@ -202,7 +254,8 @@ export function crescentMaterial( ramp = D7_RAMP, S = SLASH ) {
 		glint: uniform( 0 ), hd: uniform( S.from ), // 刀尖高光强度、头的角度
 		hot: uniform( 1 ), // 放行系数换算的亮度上限（被拒的一发只到中间那档）
 		wk: uniform( 1 ), // 主弧宽度系数（被拒的一发收成细线）
-		artPx: uniform( 1 ), occl: uniform( 0 ), gain: uniform( S.gain ), ramp: rampUniforms( ramp )
+		artPx: uniform( 1 ), occl: uniform( 0 ), gain: uniform( S.gain ), ramp: rampUniforms( ramp ),
+		rim: uniform( 0 ), rimC: uniform( new Color( RIM_COLOR ) ) // 亮场暗描边的不透明度（暗场 0）与颜色
 	};
 	const m = premult( new MeshBasicNodeMaterial( { side: DoubleSide } ) );
 	const p = positionLocal.xy;
@@ -217,7 +270,7 @@ export function crescentMaterial( ramp = D7_RAMP, S = SLASH ) {
 		const w = pow( max( sin( vl.clamp( 0, 1 ).pow( 2.2 ).mul( Math.PI ) ), 0 ), 0.6 ).mul( W );
 		const d = float( R ).sub( r ).div( max( w, 1e-4 ) );
 		const on = inside.mul( step( 0, d ) ).mul( step( d, 1 ) ).mul( step( 2e-3, w ) );
-		return { on, d, vl };
+		return { on, d, vl, w, inside };
 
 	};
 
@@ -236,8 +289,16 @@ export function crescentMaterial( ramp = D7_RAMP, S = SLASH ) {
 	const lGlint = cross.mul( U.glint );
 	const l = max( max( lMain, lEcho ), lGlint ).min( U.hot );
 	const pick = rampPick( l, U.ramp, { dither: PIXEL_STYLE.dither } );
-	m.colorNode = pick.color.mul( pick.on ).mul( U.gain );
-	m.opacityNode = pick.on.mul( U.occl );
+	// 亮场暗描边（正午读得出：刀光上段叠在浅色天空上、外沿的热白档和天空几乎同亮）：主弧外沿外、内沿内各 1 美术像素的深靛色细线，
+	// 只描主弧还亮着的那一段（头部亮度系数过门槛）；细线面积小，不构成大面积亮度跳变
+	const R = float( S.radius );
+	const edgeLit = step( 0.12, U.k.mul( float( 0.35 ).add( main.vl.mul( 0.65 ) ) ).sub( U.cut.mul( float( 1 ).sub( main.vl ) ).mul( 0.35 ) ) );
+	const live = main.inside.mul( step( 2e-3, main.w ) ).mul( edgeLit );
+	const outer = step( R, r ).mul( step( r, R.add( px ) ) );
+	const inner = step( R.sub( main.w ).sub( px ), r ).mul( step( r, R.sub( main.w ) ) );
+	const rimOn = max( outer, inner ).mul( live ).mul( float( 1 ).sub( pick.on ) ).mul( U.rim );
+	m.colorNode = pick.color.mul( pick.on ).mul( U.gain ).add( U.rimC.mul( rimOn ) );
+	m.opacityNode = pick.on.mul( U.occl ).add( rimOn );
 	m.userData.u = U;
 	m.name = 'vfx:d7-crescent';
 	return m;
@@ -249,10 +310,11 @@ export const HIT_HALF = 0.7;
 const SPARK_SLOTS = 15;
 
 /** 命中材质：白主帧（十字 + 芯）+ 火花（每颗一段短线）。uniform：star（0..1 白主帧强度）、sparks[i] = { a: (x, y, dx, dy), b: (长度, 粗细美术像素, 亮度, 0) }。 */
-export function hitMaterial( ramp = D7_RAMP ) {
+export function hitMaterial( ramp = D7_RAMP, sparkRamp = D7_SPARK_RAMP ) {
 
 	const U = {
-		star: uniform( 0 ), artPx: uniform( 1 ), occl: uniform( 0 ), gain: uniform( 1 ), ramp: rampUniforms( ramp ),
+		star: uniform( 0 ), artPx: uniform( 1 ), occl: uniform( 0 ), gain: uniform( 1 ), ramp: rampUniforms( ramp ), sparkRamp: rampUniforms( sparkRamp ),
+		rim: uniform( 0 ), rimC: uniform( new Color( RIM_COLOR ) ),
 		sparks: Array.from( { length: SPARK_SLOTS }, () => ( { a: uniform( new Vector4( 0, 0, 1, 0 ) ), b: uniform( new Vector4( 0, 1, 0, 0 ) ) } ) )
 	};
 	const m = premult( new SpriteNodeMaterial() );
@@ -263,19 +325,29 @@ export function hitMaterial( ramp = D7_RAMP ) {
 	const core = step( rr, px.mul( 2.5 ) );
 	const arm = px.mul( 8 ), thick = px.mul( 0.75 );
 	const cross = max( step( abs( p.x ), arm ).mul( step( abs( p.y ), thick ) ), step( abs( p.y ), arm ).mul( step( abs( p.x ), thick ) ) );
-	let l = max( core, cross.mul( 0.86 ) ).mul( U.star );
+	const lStar = max( core, cross.mul( 0.86 ) ).mul( U.star );
+	let lSpark = float( 0 );
 	for ( const { a: A, b: B } of U.sparks ) {
 
 		const d = p.sub( A.xy );
 		const along = dot( d, A.zw ), perp = dot( d, vec2( A.w.negate(), A.z ) );
 		const seg = step( B.x.negate(), along ).mul( step( along, px.mul( 0.5 ) ) ).mul( step( abs( perp ), B.y.mul( px ).mul( 0.5 ) ) );
-		l = max( l, seg.mul( B.z ) );
+		lSpark = max( lSpark, seg.mul( B.z ) );
 
 	}
 
-	const pick = rampPick( l, U.ramp, { dither: PIXEL_STYLE.dither } );
-	m.colorNode = pick.color.mul( pick.on ).mul( U.gain );
-	m.opacityNode = pick.on.mul( U.occl );
+	// 白主帧走刀光的冷色阶，火花走暖色阶（同一个 Bayer）；两者重叠处取亮的那个
+	const bayer = bayerNode();
+	const pickStar = rampPick( lStar, U.ramp, { dither: PIXEL_STYLE.dither, bayer } );
+	const pickSpark = rampPick( lSpark, U.sparkRamp, { dither: PIXEL_STYLE.dither, bayer } );
+	const sparkWins = step( lStar, lSpark );
+	const on = max( pickStar.on, pickSpark.on );
+	// 亮场暗描边：白主帧的芯和十字外面再包 1 美术像素深靛色（正午白十字叠在浅色背景上才读得出）
+	const coreBig = step( rr, px.mul( 3.5 ) );
+	const crossBig = max( step( abs( p.x ), arm.add( px ) ).mul( step( abs( p.y ), thick.add( px ) ) ), step( abs( p.y ), arm.add( px ) ).mul( step( abs( p.x ), thick.add( px ) ) ) );
+	const rimOn = max( coreBig, crossBig ).sub( max( core, cross ) ).max( 0 ).mul( step( 1e-3, U.star ) ).mul( float( 1 ).sub( on ) ).mul( U.rim );
+	m.colorNode = mix( pickStar.color.mul( pickStar.on ), pickSpark.color.mul( pickSpark.on ), sparkWins ).mul( U.gain ).add( U.rimC.mul( rimOn ) );
+	m.opacityNode = on.mul( U.occl ).add( rimOn );
 	m.userData.u = U;
 	m.name = 'vfx:d7-hit';
 	return m;
@@ -322,11 +394,12 @@ export class DashSlashInstance extends VFXInstance {
 	constructor( director, def ) {
 
 		super( director, def );
-		this.poseGeoms = buildPoseGeometries( HERO_COLORS, true );
+		// 残影只用冲刺姿势：high / med 一张（去掉头发、围巾、刀柄），low 一张（再去掉持刀臂和刀）。每个实例自己建
+		this.ghostGeoms = { full: poseGeometry( POSE_TABLE[ POSE.dash ], HERO_COLORS, true ), low: poseGeometry( POSE_TABLE[ POSE.dash ], HERO_COLORS, 'low' ) };
 		this.ghosts = [];
 		for ( let i = 0; i < GHOST.max; i ++ ) {
 
-			const g = this.addMesh( new Mesh( this.poseGeoms[ 2 ], ghostMaterial() ), 0 );
+			const g = this.addMesh( new Mesh( this.ghostGeoms.full, ghostMaterial() ), 0 );
 			g.renderOrder = RENDER_ORDER.body;
 			this.ghosts.push( g );
 
@@ -355,6 +428,8 @@ export class DashSlashInstance extends VFXInstance {
 		this.yaw = new Quaternion();
 		this.hitPoint = new Vector3();
 		this.heroPos = new Vector3();
+		this.camPos = new Vector3( 0, 0, 10 );
+		this.ghostsAlive = 0;
 
 	}
 
@@ -395,8 +470,8 @@ export class DashSlashInstance extends VFXInstance {
 		for ( let i = 0; i < SPARK_SLOTS; i ++ ) {
 
 			const back = this.rng.next() < 0.18;
-			const ang = base + ( back ? Math.PI : 0 ) + this.rng.range( - 1.05, 1.05 );
-			this.sparkSeeds.push( { ang, speed: this.rng.range( 1.6, 3.6 ) * ( back ? 0.6 : 1 ), life: this.rng.range( 0.55, 1 ) * DASH.sparkLife, thick: this.rng.next() < 0.35 ? 2 : 1, delay: this.rng.range( 0, 0.03 ) } );
+			const ang = base + ( back ? Math.PI : 0 ) + this.rng.range( - 1.3, 1.3 );
+			this.sparkSeeds.push( { ang, speed: this.rng.range( 1.0, 2.2 ) * ( back ? 0.6 : 1 ), life: this.rng.range( 0.55, 1 ) * DASH.sparkLife, thick: this.rng.next() < 0.35 ? 2 : 1, r0: SPARK_R0 + this.rng.range( 0, 0.14 ) } );
 
 		}
 
@@ -418,6 +493,7 @@ export class DashSlashInstance extends VFXInstance {
 		if ( this.flipX ) this.crescent.scale.set( - S, S, S ); else this.crescent.scale.setScalar( S );
 		// 往相机挪（沿视线挪，屏幕上的位置不变）：刀光、命中画在木桩前面，不被木桩挡出竖直断口
 		const cam = p.viewFrom ? p.viewFrom.clone() : this.director.camera.getWorldPosition( new Vector3() );
+		this.camPos.copy( cam );
 		this.crescent.position.copy( this.to ).addScaledVector( this.dir, SLASH.center[ 0 ] * S ).addScaledVector( UP, SLASH.center[ 1 ] * S );
 		this.crescent.position.addScaledVector( cam.clone().sub( this.crescent.position ).normalize(), 0.42 * S );
 		this.hit.position.copy( this.hitPoint ).addScaledVector( cam.clone().sub( this.hitPoint ).normalize(), 0.45 * S );
@@ -448,19 +524,20 @@ export class DashSlashInstance extends VFXInstance {
 		const kf = granted ? this.flash : 0;
 		this.posAt( t, this.heroPos );
 
-		// 残影（X08）：冲刺段每 1/30 s 记一个（这一步角色所在的位置与姿势）
-		if ( ts >= T.dash - 1e-9 && ts <= T.stop + 1e-9 && ts > this.lastRec + 1e-9 ) {
+		// 残影（X08）：冲刺那 5 步（本体不画）每 1/30 s 记一个，落点 = 这一步本体所在的位置；最新的一个强度满档，就是这一步的主体（前缘）。
+		// 不按离本体多远过滤：冲刺段每一帧都有可读的主体；落位后本体出现，残影照寿命淡出
+		if ( ts + 1e-9 >= T.dash && ts + 1e-9 < T.stop && ts > this.lastRec + 1e-9 ) {
 
 			this.lastRec = ts;
-			const pos = this.posAt( ts, new Vector3() );
-			const last = this.rec[ this.rec.length - 1 ];
-			if ( ! last || last.pos.distanceTo( pos ) >= ghostGap( d.tier ) * S ) this.rec.push( { t: ts, pos, pose: poseAt( ts, this.windup ) } );
+			this.rec.push( { t: ts, pos: this.posAt( ts, new Vector3() ) } );
 
 		}
 
 		const cap = ghostCap( d.tier );
-		const alive = this.rec.filter( ( r ) => ghostIntensity( ts - r.t ) > 0 && r.pos.distanceTo( this.heroPos ) >= ghostGap( d.tier ) * S );
+		const alive = this.rec.filter( ( r ) => ghostIntensity( ts - r.t ) > 0 );
 		const show = alive.slice( - cap );
+		const gGeom = d.tier === 'low' ? this.ghostGeoms.low : this.ghostGeoms.full;
+		this.ghostsAlive = alive.length;
 		let gLive = 0;
 		for ( let i = 0; i < this.ghosts.length; i ++ ) {
 
@@ -474,13 +551,22 @@ export class DashSlashInstance extends VFXInstance {
 
 			gLive ++;
 			g.visible = true;
-			g.geometry = this.poseGeoms[ r.pose ];
-			g.position.copy( r.pos );
+			g.geometry = gGeom;
+			// 沿视线往后推 GHOST_PUSH 米、按距离放大回原来的屏幕大小：屏幕上位置、大小不变，深度落在本体后面 ——
+			// 落位后本体和最后两个残影叠在一起时，本体（不透明、写深度）总在残影前面，不被残影的光糊住
+			_gc.copy( r.pos ).addScaledVector( UP, 0.9 * S );
+			_gd.subVectors( _gc, this.camPos );
+			const dist = Math.max( 0.5, _gd.length() );
+			g.position.copy( r.pos ).addScaledVector( _gd.normalize(), GHOST_PUSH * S );
 			g.quaternion.copy( this.yaw );
-			g.scale.setScalar( S );
+			g.scale.setScalar( S * ( dist + GHOST_PUSH * S ) / dist );
 			const U = g.material.userData.u;
-			U.k.value = ghostIntensity( ts - r.t ) * ( granted ? 1 : 0.5 );
-			U.occl.value = 0.35 * lit * deny; // 残影是光：正午只遮一点点（遮多了深色残影在亮地上一个个蹦出来，就是闪光）
+			// 被拒的一发：残影只剩 0.15 倍强度（大多落到不画的档，只剩零星抖动点）：连放 0.25 s 一发时同屏总有一串残影在亮起、淡出，
+			// 0.5 / 0.25 倍时近景暗场一秒记 2 次闪光（ART-D7-FIX 实测，逐层隐藏对照确认是残影）
+			U.k.value = ghostIntensity( ts - r.t ) * ( granted ? 1 : DENIED_GHOST );
+			// 正午：残影的色阶档（基色那档上下）和正午地面差不多亮，遮得多些（0.8）读成一块饱和的蓝、不是一层淡白；亮度跳变小，不记闪光
+			// （ART-D7 原来只遮 0.35，正午中景残影发淡）
+			U.occl.value = GHOST_NOON_OCCL * lit * deny;
 
 		}
 
@@ -497,7 +583,8 @@ export class DashSlashInstance extends VFXInstance {
 		CU.cut.value = st.cut;
 		CU.evh.value = vOf( se.head );
 		CU.evt.value = vOf( se.tail );
-		CU.ek.value = granted ? se.k : 0;
+		// low 档不画回声弧（细线、晚一步，手机上读不出来；省一层叠画）
+		CU.ek.value = granted && d.tier !== 'low' ? se.k : 0;
 		CU.hd.value = st.head;
 		const gt = ts - T.slash - SLASH.glint.from;
 		CU.glint.value = gt >= 0 && gt < SLASH.glint.life ? kf * ( 1 - gt / SLASH.glint.life * 0.4 ) : 0;
@@ -508,6 +595,7 @@ export class DashSlashInstance extends VFXInstance {
 		CU.artPx.value = artPx;
 		// 正午只遮一点（0.3）：刀光叠在亮地上是「加亮」，不会比地面暗 —— 遮得多时内沿的暗档比地面暗，和角色停步那一帧一起往暗跳，近景正午偶尔一秒记 2 次闪光（实测）
 		CU.occl.value = 0.3 * lit * deny;
+		CU.rim.value = CRESCENT_RIM * lit * ( granted ? 1 : 0.5 );
 		this.crescent.visible = st.k > 0 && st.phase !== 'done' && st.phase !== 'idle';
 
 		// 命中：挥完那一刻发 hit 事件（顿帧 / 震屏只是建议值，执行归 game-hit-feel）
@@ -532,7 +620,7 @@ export class DashSlashInstance extends VFXInstance {
 
 			const A = HU.sparks[ i ].a.value, B = HU.sparks[ i ].b.value;
 			const sd = this.sparkSeeds[ i ];
-			const age = sa - sd.delay;
+			const age = sa;
 			if ( i >= nSpark || ! sd || age < 0 || age >= sd.life ) {
 
 				B.z = 0;
@@ -544,17 +632,22 @@ export class DashSlashInstance extends VFXInstance {
 			const x = age / sd.life;
 			const vx = Math.cos( sd.ang ) * sd.speed, vy = Math.sin( sd.ang ) * sd.speed;
 			const drag = ( 1 - Math.exp( - 5 * age ) ) / 5;
-			const px = vx * drag, py = vy * drag - 2.2 * age * age;
+			// 命中那一刻火花已经崩开一圈（离命中点 r0 起，射线状）：顿帧 0.17 s 里 sparks 时钟停，定格的就是这一圈放射短线（ART-D7-FIX：
+			// 原来从命中点起飞、还带 0–0.03 s 延迟，顿帧里火花藏在白十字下面或根本没出现，读不出来）
+			const r0 = sd.r0;
+			const px = Math.cos( sd.ang ) * r0 + vx * drag, py = Math.sin( sd.ang ) * r0 + vy * drag - 2.2 * age * age;
 			const cvx = vx * Math.exp( - 5 * age ), cvy = vy * Math.exp( - 5 * age ) - 4.4 * age;
 			const sp = Math.hypot( cvx, cvy ) || 1;
 			A.set( px, py, cvx / sp, cvy / sp );
-			B.set( Math.min( 0.18, 0.02 + sp * 0.045 ), sd.thick, ( granted ? 1 - 0.85 * x : 0.4 * ( 1 - x ) ) * ( 0.55 + 0.45 * kf ), 0 );
+			// 亮度封到 SPARK_L：火花从橙黄起（不到热白档），压在刀光的冷白上也读得出是火星
+			B.set( Math.min( 0.14, 0.02 + sp * 0.035 ), sd.thick, ( granted ? 1 - 0.85 * x : 0.4 * ( 1 - x ) ) * ( 0.55 + 0.45 * kf ) * SPARK_L, 0 );
 
 		}
 
 		this.sparkLive = sparkLive;
 		HU.artPx.value = artPx;
 		HU.occl.value = occl * deny;
+		HU.rim.value = RIM_ALPHA * lit;
 		this.hit.visible = HU.star.value > 0 || sparkLive > 0;
 
 		// 扬尘：起步那一下（冲刺开始）、刹停那一下（冲刺结束）
@@ -563,7 +656,8 @@ export class DashSlashInstance extends VFXInstance {
 
 			const s = this.dust[ k ], U = s.material.userData.u;
 			const age = ts - ( k === 0 ? T.dash : T.stop );
-			if ( age < 0 || age >= DASH.dustLife ) {
+			// 只有 high 档画扬尘（两张公告板、真半透明）：med / low 省两次绘制和这两块半透明叠层（ART-D7-FIX：拉开档差）
+			if ( age < 0 || age >= DASH.dustLife || d.tier !== 'high' ) {
 
 				s.visible = false;
 				continue;
@@ -627,7 +721,7 @@ export class DashSlashInstance extends VFXInstance {
 	inspect() {
 
 		return {
-			t: +this.t.toFixed( 4 ), flash: this.flash, lit: +this.lit.toFixed( 3 ), ghosts: this.ghostsLive, recorded: this.rec.length,
+			t: +this.t.toFixed( 4 ), flash: this.flash, lit: +this.lit.toFixed( 3 ), ghosts: this.ghostsLive, ghostsAlive: this.ghostsAlive, recorded: this.rec.length,
 			sparks: this.sparkLive, star: this.hit.material.userData.u.star.value, crescent: this.crescent.visible, hitSent: this.hitSent,
 			times: Object.assign( {}, this.T )
 		};
@@ -636,9 +730,10 @@ export class DashSlashInstance extends VFXInstance {
 
 	dispose() {
 
-		for ( const g of this.ghosts ) g.geometry = this.poseGeoms[ 0 ];
+		for ( const g of this.ghosts ) g.geometry = this.ghostGeoms.full;
 		super.dispose();
-		for ( const g of this.poseGeoms ) g.dispose();
+		this.ghostGeoms.full.dispose();
+		this.ghostGeoms.low.dispose();
 
 	}
 

@@ -2088,7 +2088,9 @@ D7_QS = "fx=D7&seed=7&paused=1&hud=0"
 D7_CYCLE_SIM_S = 4.2  # 两轮（每轮 2.0 s）多一点：常规节奏下 1 秒滑窗的闪光要量到两发
 D7_LONG_SIM_S = 8.2  # 光敏门槛每组 >= 8 s（任务书：多种子 × 多间隔 × 近景 / 中景 / 正午）
 D7_BRIGHT_LIMIT_PCT = 8.0  # 高亮峰值门槛（与 D6 同档；设计书 §3.2 D7 行没写数，按 HUD 变黄线）
-D7_FLASH_NORMAL = 1  # 设计书 §3.2 D7 行：闪光 <= 1 次 / 秒（常规节奏）；连放按红线 3
+D7_FLASH_NORMAL = 1  # 设计书 §3.2 D7 行：闪光 <= 1 次 / 秒（ART-D7-FIX：常规、连放、正午、像素 on / off 一律 <= 1）
+D7_HIT_MS = 433  # 命中时刻（从施放起，ms）：挥满那一步 13 / 30 s（pixel-core.js dashTimes）
+D7_GHOST_SHOW = {"high": 5, "med": 5, "low": 3}  # 同屏残影数（冲刺 5 步 × 寿命 0.16 s：high / med 5 个；low 上限 3 截掉最旧的）
 D7_WINDOWS = {"N10": (1.4, 2.3), "N1": (0.3, 0.9)}  # vfx-matrix S1：N10 位移 1.4–2.3 s（施放 → 回到原位）、N1 命中 0.3–0.9 s（火花）
 D7_SLASH = {"sweep": 0.06, "hold": 0.06, "trail": 0.24}  # X09（G1 §1.1）
 D7_GHOST_CAP = {"high": 7, "med": 7, "low": 3}  # X08：最多 7 个，low 3 个
@@ -2101,23 +2103,29 @@ D7_FLASH_CASES = tuple(
     for seed in (1, 5)
     for rt, rq in (("normal", ""), ("gap0.25", "&gap=0.25"), ("gap0.4", "&gap=0.4"))
     for view, vq in (("close", "&cam=close"), ("mid", ""), ("noon-close", "&bg=noon&cam=close"), ("noon-mid", "&bg=noon"))
-) + (("s3-off-normal-close", "&pixel=0&cam=close", 3), ("s3-off-gap0.25-close", "&pixel=0&gap=0.25&cam=close", 3),
+) + (("s3-off-normal-close", "&pixel=0&cam=close", 3), ("s3-off-normal-mid", "&pixel=0", 3),
+     ("s3-off-normal-noon-close", "&pixel=0&bg=noon&cam=close", 3), ("s3-off-normal-noon-mid", "&pixel=0&bg=noon", 3),
+     ("s3-off-gap0.25-close", "&pixel=0&gap=0.25&cam=close", 3), ("s3-off-gap0.25-mid", "&pixel=0&gap=0.25", 3),
      ("s3-off-gap0.25-noon-close", "&pixel=0&gap=0.25&bg=noon&cam=close", 3), ("s3-low-gap0.25-noon-close", "&gap=0.25&bg=noon&cam=close&tier=low", 3))
-D7_GOLDEN_TIMES = (0.3, 0.37, 0.4, 0.62, 0.8)
-# 全段金标（WebGPU，?fx=D7&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：冲刺中段（残影）/ 挥刀 sweep / 命中（白主帧）/ 顿帧后 hold–trail / trail 尾段断开。
-# 画面有意改动时重录并在这里写明原因。
+D7_GOLDEN_TIMES = (0.3, 0.37, 0.4, 0.45, 0.66, 0.8)
+# 全段金标（WebGPU，?fx=D7&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：冲刺第 4 步（残影 4 个、本体不画）/ 落位 + 挥出第 1 步 / 挥出第 2 步 /
+# 命中顿帧（本体挥刀定格、白主帧、木桩受击）/ 顿帧后 trail 起 / trail 尾段断开。
+# 画面有意改动时重录并在这里写明原因。ART-D7-FIX 重录：命中定格本体、取景、残影每步一个、挥出 outQuad、头放大加眼带、正午暗描边、暖色放射火花、只有 high 画扬尘。
 D7_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.3": ("1f10097b", 0.0),
-    "0.37": ("229d3604", 0.2767),
-    "0.4": ("f75b6c80", 0.472),
-    "0.62": ("4d5e06ac", 0.3933),
-    "0.8": ("45ea4a0c", 0.1709),
+    "0.3": ("56d0dbf5", 0.057),
+    "0.37": ("763c529f", 0.2441),
+    "0.4": ("c906f978", 0.3418),
+    "0.45": ("a29a7725", 0.6212),
+    "0.66": ("95e0357b", 0.434),
+    "0.8": ("66a640e1", 0.1221),
 }
 D7_PARITY_TIMES = (0.37, 0.62)
-# 像素格稳定性（相机平移，?pan=1）：焦点（木桩上 1 m）一带木桩轮廓的掩码，相邻两帧按最优整数平移对齐后仍对不上的像素占掩码面积的比例（游动比）。
-# 参照：同一段平移关掉像素格对齐（?snap=0）。画面是干净帧（once=1、招式结束、角色回到原位后，只有静物和平移）。
-# 门槛：对齐开时每对游动比 <= 1%（木桩是 0.6 m 粗的圆柱，离焦平面 ±0.3 m 的那几圈仍有亚像素视差，实测最大约 0.75%），平均游动比不到参照的 15%（实测中景约 3%、近景约 5%）
-D7_PAN = {"t0": 1.7, "frames": 48, "every": 1, "rx": 16, "ry": 22, "warm": 0, "max_swim": 0.01, "ref_ratio": 0.15, "min_area": 40}
+# 像素格稳定性（相机平移，?pan=1）：焦点（木桩上 1 m）一带 ROI（宽 2·rx、高 2·ry 低分辨率像素，含木桩和它前后的地面）逐像素比 RGB，
+# 相邻两帧在 ±3 像素内取最优整数平移，对齐后 |ΔR| + |ΔG| + |ΔB| > diff 的像素占 ROI 的比例 = 游动比。参照：同一段平移关掉像素格对齐（?snap=0）。
+# 干净窗口：once=1、t0 = 2.0 s 起 48 步（60 Hz，0.8 s）—— 招式在 0.83 s（实例时钟）收完、角色本体时钟 1.73 s（墙钟 1.9 s）回到原位，窗口里逐帧核对
+# 没有在场的特效实例、角色不动，只有静物和平移。ART-D7-FIX 改量法：原来只量木桩一带暖色的二值轮廓、窗口还包进了下一发特效。
+# 门槛：对齐开的平均游动比 <= 对齐关 × 0.5（中景、近景都要）。焦平面外的地面有视差，透视相机去不掉，所以对齐开也不是 0。
+D7_PAN = {"t0": 2.0, "frames": 48, "every": 1, "rx": 16, "ry": 22, "diff": 12, "ratio": 0.5}
 
 # 结构与节奏：从 0 逐步走完一轮（once），记 hit 事件、残影 / 火花 / 白主帧 / 刀光各段时刻（实例时钟）、30 fps / 12 fps 步进、角色回到原位的时刻、层清单
 JS_D7_RUN = """async (o) => {
@@ -2125,8 +2133,9 @@ JS_D7_RUN = """async (o) => {
   __lab.seek(0);
   const hits = [];
   d.on('hit', (e) => hits.push({ t: +e.t.toFixed(4), role: e.role, hitStop: e.hitStop, shake: +e.shake.toFixed(4), power: e.power }));
-  const st = { first: -1, end: -1, ghostMax: 0, sparkMax: 0, starSteps: 0, cresFirst: null, cresLast: null, sweepEnd: null, holdEnd: null,
-    sparkFirst: null, sparkLast: null, hitT: null, home: null, conc: 0, recTimes: [], vhSteps: [], poseSteps: [], drawMax: 0 };
+  const st = { first: -1, end: -1, ghostMax: 0, aliveMax: 0, sparkMax: 0, starSteps: 0, cresFirst: null, cresLast: null, sweepEnd: null, holdEnd: null,
+    sparkFirst: null, sparkLast: null, hitT: null, home: null, conc: 0, recTimes: [], vhSteps: [], poseSteps: [], drawMax: 0,
+    sweepStates: [], emptySteps: 0, hiddenSteps: 0, stopSteps: 0, stopHidden: 0, stopPoses: [], kickMax: 0 };
   let prevVh = null, prevPose = null, info = null, prevVt = null, left = false;
   for (let s = 1; s <= o.steps; s++) {
     await __vfx.step(1);
@@ -2139,6 +2148,10 @@ JS_D7_RUN = """async (o) => {
       if (st.first < 0) st.first = s;
       const t = inst.t;
       st.ghostMax = Math.max(st.ghostMax, inst.ghostsLive);
+      st.aliveMax = Math.max(st.aliveMax, inst.ghostsAlive);
+      // 冲刺段本体不画时，这一帧要有可读的主体（残影）；顿帧期间本体要在（挥刀定格）、木桩要有反应
+      if (!dm.hero.visible) { st.hiddenSteps++; if (inst.ghostsLive === 0) st.emptySteps++; }
+      if (d.hitStop) { st.stopSteps++; if (!dm.hero.visible) st.stopHidden++; if (!st.stopPoses.includes(dm.hero.pose)) st.stopPoses.push(dm.hero.pose); st.kickMax = Math.max(st.kickMax, Math.abs(dm.stakeKick)); }
       st.sparkMax = Math.max(st.sparkMax, inst.sparkLive);
       if (inst.sparkLive > 0) { if (st.sparkFirst === null) st.sparkFirst = t; st.sparkLast = t; }
       if (inst.hit.material.userData.u.star.value > 0) st.starSteps++;
@@ -2147,6 +2160,7 @@ JS_D7_RUN = """async (o) => {
         if (st.cresFirst === null) st.cresFirst = t;
         st.cresLast = t;
         if (st.sweepEnd === null && CU.vh.value >= 0.999) st.sweepEnd = t;
+        if (CU.vh.value > 1e-3 && CU.vh.value < 0.999 && !st.sweepStates.includes(+CU.vh.value.toFixed(4))) st.sweepStates.push(+CU.vh.value.toFixed(4));
         if (st.holdEnd === null && prevVt !== null && CU.vt.value > prevVt + 1e-9) st.holdEnd = t;
       }
       if (prevVh !== null && CU.vh.value !== prevVh) st.vhSteps.push(s);
@@ -2210,40 +2224,41 @@ JS_D7_TOGGLE = """async (o) => {
   return { pixel: [!!p0.pixel, !!p1.pixel, !!p2.pixel], bloom: [!!p0.bloom, !!p1.bloom, !!p2.bloom], hash: [a.hash, b.hash, c.hash], changed: ab.changedPixels, total: ab.totalPixels };
 }"""
 
-# 像素格稳定性：从 t0 起每步读回像素管线的低分辨率目标，取焦点（木桩上 1 m）一带的 ROI（宽 2·rx、高 2·ry 低分辨率像素），把木桩（草靶、木杆：偏暖的像素，
-# readLowRes 给的 0..255 sRGB 里 R − B > warm；地面与天空偏蓝，R <= B）抠成掩码；相邻两帧的掩码在 ±3 像素内找最优整数平移，对齐后仍对不上的像素占掩码面积的比例 = 游动比（轮廓多 / 少了像素、
-# 形状变了）。焦平面上的静物在对齐开时只会整格平移（游动比 0）；对齐关时亚像素平移让轮廓一会儿多一格、一会儿少一格（参照）。
-# 只量焦平面上的木桩：透视相机离焦平面远的地面有视差，任何像素格对齐都去不掉（p2-notes §16 写明）
+# 像素格稳定性：从 t0 起每步读回像素管线的低分辨率目标（readLowRes 给 0..255 sRGB），取焦点（木桩上 1 m）一带 ROI，相邻两帧在 ±3 像素内找最优整数平移，
+# 对齐后 RGB 差（|ΔR| + |ΔG| + |ΔB|）> diff 的像素占 ROI 的比例 = 游动比。窗口里逐帧记在场的特效实例数与角色位置（干净窗口：都要是 0 / 不动）。
 JS_D7_PAN = """async (o) => {
   __lab.seek(o.t0);
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  const frames = [];
+  const frames = [], active = [], heroPos = [];
   for (let i = 0; i <= o.frames; i++) {
     if (i > 0) await __vfx.step(o.every);
     const r = await __vfx.demo().readLowRes();
     if (!r) return { error: '像素管线没开' };
     frames.push(r);
+    active.push(__lab.director.kernel.activeCount);
+    heroPos.push(__vfx.demo().hero.pos.join(','));
   }
-  const warm = (f, x, y) => { const i = (y * f.w + x) * 4; return f.px[i] - f.px[i + 2] > o.warm ? 1 : 0; };
   const pairs = [];
   for (let i = 1; i < frames.length; i++) {
-    const a = frames[i - 1], b = frames[i], w = b.w, h = b.h;
+    const a = frames[i - 1], b = frames[i], w = b.w;
     const cx = Math.round(b.focus[0]), cy = Math.round(b.focus[1]);
-    const x0 = Math.max(4, cx - o.rx), x1 = Math.min(w - 4, cx + o.rx), y0 = Math.max(4, cy - o.ry), y1 = Math.min(h - 4, cy + o.ry);
-    let area = 0;
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) area += warm(b, x, y);
+    const x0 = Math.max(4, cx - o.rx), x1 = Math.min(w - 4, cx + o.rx), y0 = Math.max(4, cy - o.ry), y1 = Math.min(b.h - 4, cy + o.ry);
     let best = null;
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
       let bad = 0;
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (warm(a, x - dx, y - dy) !== warm(b, x, y)) bad++;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const ia = ((y - dy) * a.w + (x - dx)) * 4, ib = (y * w + x) * 4;
+        if (Math.abs(a.px[ia] - b.px[ib]) + Math.abs(a.px[ia + 1] - b.px[ib + 1]) + Math.abs(a.px[ia + 2] - b.px[ib + 2]) > o.diff) bad++;
+      }
       if (!best || bad < best.bad || (bad === best.bad && Math.abs(dx) + Math.abs(dy) < Math.abs(best.dx) + Math.abs(best.dy))) best = { bad, dx, dy };
     }
-    pairs.push({ swim: +(best.bad / Math.max(1, area)).toFixed(5), dx: best.dx, dy: best.dy, area });
+    pairs.push({ swim: best.bad / ((x1 - x0) * (y1 - y0)), dx: best.dx, dy: best.dy, area: (x1 - x0) * (y1 - y0) });
   }
   const swims = pairs.map((p) => p.swim);
-  return { pairs: pairs.length, maxSwim: Math.max(...swims), meanSwim: +(swims.reduce((s, x) => s + x, 0) / swims.length).toFixed(5),
+  return { pairs: pairs.length, maxSwim: +Math.max(...swims).toFixed(5), meanSwim: +(swims.reduce((s, x) => s + x, 0) / swims.length).toFixed(5),
     swimFrames: swims.filter((x) => x > 0).length, area: pairs.length ? pairs[0].area : 0,
-    moved: pairs.reduce((s, p) => s + Math.abs(p.dx) + Math.abs(p.dy), 0), shifts: pairs.map((p) => [p.dx, p.dy]), snap: __vfx.demo().pipe };
+    moved: pairs.reduce((s, p) => s + Math.abs(p.dx) + Math.abs(p.dy), 0), activeMax: Math.max(...active), heroMoves: new Set(heroPos).size - 1,
+    t0: o.t0, t1: +__lab.director.time.toFixed(3), snap: __vfx.demo().pipe };
 }"""
 
 
@@ -2265,7 +2280,10 @@ def _d7_run_ok(r: dict, tier: str, be: str) -> tuple[bool, dict]:
     facts = {"sweep_s": sweep, "hold_s": hold, "slash_life_s": life, "hit_t": r["hitT"], "sweep_end": r["sweepEnd"], "sparks_s": sparks_s,
              "home_s": r["home"], "ghost_max": r["ghostMax"], "ghost_cap": D7_GHOST_CAP[tier], "records": len(rec), "spark_max": r["sparkMax"],
              "want_sparks": D7_SPARKS[tier], "star_steps": r["starSteps"], "vh_min_gap_steps": min(vh_gaps) if vh_gaps else None,
-             "pose_min_gap_s": min(pose_gaps) if pose_gaps else None, "draw_max": r["drawMax"], "systems": r["systems"], "conc": r["conc"]}
+             "pose_min_gap_s": min(pose_gaps) if pose_gaps else None, "draw_max": r["drawMax"], "systems": r["systems"], "conc": r["conc"],
+             "ghost_alive_max": r["aliveMax"], "want_ghosts": D7_GHOST_SHOW[tier], "sweep_states": r["sweepStates"], "hidden_steps": r["hiddenSteps"],
+             "empty_steps": r["emptySteps"], "hitstop_steps": r["stopSteps"], "hitstop_hidden": r["stopHidden"], "hitstop_poses": r["stopPoses"],
+             "stake_kick_max": r["kickMax"]}
     conds = {
         "hit": len(ev) == 1 and ev[0]["role"] == "dash" and abs(ev[0]["hitStop"] - 0.17) < 1e-9,
         "sweep": sweep is not None and abs(sweep - D7_SLASH["sweep"]) <= tol,
@@ -2274,6 +2292,14 @@ def _d7_run_ok(r: dict, tier: str, be: str) -> tuple[bool, dict]:
         "hit_at_sweep_end": r["hitT"] is not None and r["sweepEnd"] is not None and abs(r["hitT"] - r["sweepEnd"]) <= tol,
         "ghost_grid": on_grid and len(rec) >= 3,
         "ghost_cap": 1 <= r["ghostMax"] <= D7_GHOST_CAP[tier],
+        # 同屏残影：high / med 达到 5 个；low 正好 3 个且同时活着的多于 3 个（上限真的在截）
+        "ghost_show": r["ghostMax"] == D7_GHOST_SHOW[tier] and (tier != "low" or r["aliveMax"] > D7_GHOST_CAP["low"]),
+        # sweep 在 30 fps 下读出 >= 2 个不同的挥出姿态（头在 0 和 1 之间）
+        "sweep_states": len(r["sweepStates"]) >= 2,
+        # 冲刺段本体不画的每一帧都有残影；顿帧期间本体一直在、是挥刀姿势（一种），木桩有反应
+        "subject": r["hiddenSteps"] >= 1 and r["emptySteps"] == 0,
+        "hitstop_hero": r["stopSteps"] >= 8 and r["stopHidden"] == 0 and len(r["stopPoses"]) == 1,
+        "stake_kick": r["kickMax"] > 0.02,
         "sparks": r["sparkMax"] == D7_SPARKS[tier],
         "star_2_frames": r["starSteps"] in (4, 5),
         "N1": sparks_s is not None and D7_WINDOWS["N1"][0] <= sparks_s + 1 / 60 <= D7_WINDOWS["N1"][1],
@@ -2337,7 +2363,7 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
         guarded(f"16-d7-tier-{tier}", tiers)
 
     # 光敏：种子 × 节奏（常规 / 连放 0.25 s / 0.4 s）× 近景 / 中景 / 正午，像素 off、low 档另量几组；每组模拟 8.2 s。
-    # 常规节奏 <= 1 次/秒（设计书 D7 行），连放 <= 3 次/秒（红线）；高亮 <= 8%、全屏警报 0；核对 URL 里的种子真的生效（Director 的 seed）
+    # 一律 <= 1 次/秒（设计书 D7 行；ART-D7-FIX 起连放也按 1）；高亮 <= 8%、全屏警报 0；核对 URL 里的种子真的生效（Director 的 seed）
     readings_extra: dict = {}
     for tag, q, seed in (D7_FLASH_CASES if on("flash") else ()):
         def extra(tag=tag, q=q, seed=seed):
@@ -2345,7 +2371,7 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             lab.open(f"fx=D7{tier}&meter=full&seed={seed}{q}{fq(primary)}")
             r = page.evaluate(JS_WAIT_SIM, D7_LONG_SIM_S)
             got_seed = page.evaluate("() => __lab.director.seed")
-            limit = RED["flashes_per_s"] if "gap" in q else D7_FLASH_NORMAL
+            limit = D7_FLASH_NORMAL
             ok = (r["peakBrightPct"] <= D7_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= limit and r["alarms"] == 0 and r["meterSamples"] > 0
                   and got_seed == seed and r["simT"] >= 8.0 and not lab.console)
             readings_extra[tag] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"], "seed": got_seed, "simT": r["simT"]}
@@ -2396,20 +2422,24 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     if on("toggle"):
         guarded("16-d7-pixel-toggle", toggle)
 
-    # 像素格稳定性：相机平移（?pan=1）时焦点一带的游动比，对齐开（默认）要 <= max_swim，且不到对齐关（?snap=0，参照）的 ref_ratio 倍；相机这一段确实走了几个像素
+    # 像素格稳定性：相机平移（?pan=1）时焦点一带的 RGB 游动比，干净窗口（没有特效、角色不动）；对齐开（默认）的平均游动比 <= 对齐关（?snap=0）× ratio，
+    # 中景、近景都要；相机这一段确实走了几个像素
     def pan():
         got = {}
         for tag, q in (("snap", ""), ("nosnap", "&snap=0")):
             for cam in ("mid", "close"):
                 lab.open(f"fx=D7&tier=high&seed=1&paused=1&once=1&evidence=1&hud=0&pan=1{q}{'&cam=close' if cam == 'close' else ''}{fq(primary)}")
-                got[f"{tag}-{cam}"] = page.evaluate(JS_D7_PAN, {k: D7_PAN[k] for k in ("t0", "frames", "every", "rx", "ry", "warm")})
-        out["d7_pan"] = {k: {x: v.get(x) for x in ("maxSwim", "meanSwim", "swimFrames", "area", "moved", "pairs", "error")} for k, v in got.items()}
-        ok = all("error" not in v for v in got.values())
+                got[f"{tag}-{cam}"] = page.evaluate(JS_D7_PAN, {k: D7_PAN[k] for k in ("t0", "frames", "every", "rx", "ry", "diff")})
+        keys = ("maxSwim", "meanSwim", "swimFrames", "area", "moved", "pairs", "activeMax", "heroMoves", "t0", "t1", "error")
+        out["d7_pan"] = {k: {x: v.get(x) for x in keys} for k, v in got.items()}
+        ok = all("error" not in v and v.get("activeMax") == 0 and v.get("heroMoves") == 0 for v in got.values())
+        ratios = {}
         for cam in ("mid", "close"):
             a, b = got.get(f"snap-{cam}") or {}, got.get(f"nosnap-{cam}") or {}
-            ok = (ok and a.get("maxSwim", 1) <= D7_PAN["max_swim"] and a.get("moved", 0) >= 3 and b.get("meanSwim", 0) > 0 and a.get("area", 0) >= D7_PAN["min_area"]
-                  and a.get("meanSwim", 1) <= D7_PAN["ref_ratio"] * b.get("meanSwim", 0))
-        results.append(check("16-d7-pixel-stability", ok, method, limits={k: D7_PAN[k] for k in ("max_swim", "ref_ratio")}, got=out["d7_pan"],
+            ratios[cam] = round(a.get("meanSwim", 1) / b["meanSwim"], 3) if b.get("meanSwim") else None
+            ok = ok and a.get("moved", 0) >= 3 and b.get("meanSwim", 0) > 0 and a.get("meanSwim", 1) <= D7_PAN["ratio"] * b.get("meanSwim", 0)
+        out["d7_pan_ratio"] = ratios
+        results.append(check("16-d7-pixel-stability", ok, method, limits={k: D7_PAN[k] for k in ("diff", "ratio")}, ratio=ratios, got=out["d7_pan"],
                              console=list(lab.console)))
     if on("pan"):
         guarded("16-d7-pixel-stability", pan)
@@ -2472,7 +2502,7 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "bright_limit_pct": D7_BRIGHT_LIMIT_PCT,
             "flash_limit_normal_per_s": D7_FLASH_NORMAL,
             "flash_note": ("整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；"
-                           "被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影暗一档。flash_times_ms 是从本轮开始算的命中时刻 [400]。"
+                           "被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.15 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [433]。"
                            "flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，另加像素 off 与 low 档，每组模拟 8.2 s"),
             "n_windows_s": {k: list(v) for k, v in D7_WINDOWS.items()},
             "slash_s": D7_SLASH,
@@ -2480,8 +2510,10 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "timing_note": ("实例时钟（sparks 层，顿帧 0.17 s 期间停）：sweep = 刀光出现到头挥到底、hold = 到尾开始追、slash_life = 刀光出现到收完；"
                             "home_s = 角色施放 → 回到原位（N10）；sparks_s = 火花在场时长（N1）；star_steps = 白主帧画了几步（60 Hz 步，2 帧 × 30 fps）"),
             "pixel_stability": out.get("d7_pan"),
+            "pixel_stability_ratio": out.get("d7_pan_ratio"),
             "pixel_note": ("X01 pixelationPass pixelSize 4：960 × 540 → 240 × 135（场景像素 1/16）；pixelationPass 计 0 个后处理 pass（替代场景 pass，设计书 §5.1）；"
-                           "不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带的游动比（对齐开 / 关）"),
+                           "不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带 ROI 的 RGB 游动比"
+                           "（干净窗口 2.0–2.8 s，RGB 差 > 12 算一个，最优整数平移对齐后；对齐开 / 关），pixel_stability_ratio = 开 / 关，门槛 <= 0.5"),
             "scene_overdraw_layers": {t: (p.get("scene") or {}).get("layers") for t, p in peaks.items()},
             "overdraw_by_cam": {t: {name: {"mid": (peaks_mid.get(t) or {}).get(name, {}).get("layers"), "close": (peaks_close.get(t) or {}).get(name, {}).get("layers")}
                                     for name in sorted(set((peaks_mid.get(t) or {}).keys()) | set((peaks_close.get(t) or {}).keys()))}
@@ -2511,7 +2543,7 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                     and all(v["bright"] is not None and v["bright"] <= D7_BRIGHT_LIMIT_PCT for v in shape.values())
                     and all(all(x is not None and lim[t] - x >= 1 for x in v["overdraw"].values()) for t, v in shape.items())
                     and len(peaks_close) == 3 and len(peaks_mid) == 3
-                    and all(v["flashes"].get("D7-dash") == [400] and (v["flashes_per_s"] or 0) <= D7_FLASH_NORMAL for v in shape.values())
+                    and all(v["flashes"].get("D7-dash") == [D7_HIT_MS] and (v["flashes_per_s"] or 0) <= D7_FLASH_NORMAL for v in shape.values())
                     and all(all(e == 0 for e in v["emitters"].values()) and all(p == 0 for p in v["post_passes"].values()) for v in shape.values())
                     and all(isinstance(v, dict) and (v.get("emitters") or 0) <= mob["emitters"] - 1 and (v.get("draw_calls") or 0) <= mob["draw_calls"]
                             and (v.get("overdraw_layers") or 0) <= mob["overdraw_layers"] - 1
