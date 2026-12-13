@@ -18,7 +18,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 3.155,
+      "bright_coverage_pct": 4.492,
       "fullscreen_flash": false,
       "overdraw_layers": 1,
       "overdraw_hot_area": 0
@@ -37,7 +37,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 3.155,
+      "bright_coverage_pct": 4.492,
       "fullscreen_flash": false,
       "overdraw_layers": 4,
       "overdraw_hot_area": 0.0139
@@ -58,18 +58,18 @@
       "has_low_tier_fallback": true,
       "layer_count": 7,
       "layer_lint": [],
-      "bright_coverage_pct": 3.155,
+      "bright_coverage_pct": 4.492,
       "fullscreen_flash": false,
       "overdraw_layers": 4,
-      "overdraw_hot_area": 0.0008
+      "overdraw_hot_area": 0.0046
     }
   ],
   "scene": {
     "peak_concurrent_effects": 3,
     "global_particles": 40,
     "frame_draw_calls": 28,
-    "gpu_frame_ms": 0.299,
-    "bright_coverage_pct": 3.155
+    "gpu_frame_ms": 0.294,
+    "bright_coverage_pct": 4.492
   },
   "accessibility": {
     "reduced_flash": true,
@@ -81,8 +81,8 @@
     "seed": 1,
     "bg": "dark",
     "meter": "full",
-    "meter_samples": 253,
-    "peak_flashes_per_s": 2,
+    "meter_samples": 252,
+    "peak_flashes_per_s": 1,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
       "frame_peak": 28,
@@ -150,7 +150,7 @@
           ]
         },
         {
-          "key": "a2cb72c2-8a18-4f89-b46a-2fea04008236",
+          "key": "485418f7-0362-485f-8d1d-8982fd86fd20",
           "kb": 256,
           "defs": [
             "impact"
@@ -210,7 +210,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 10.333,
+            "covered_pct": 10.336,
             "step": 1,
             "t_s": 0.0167,
             "surviving_layers": 1,
@@ -248,18 +248,18 @@
             "layers_multi": 3,
             "covered_p95": 3,
             "p95_multi": 3,
-            "max": 6,
-            "fragments_per_covered": 1.496,
-            "covered_pct": 27.388,
+            "max": 5,
+            "fragments_per_covered": 1.488,
+            "covered_pct": 33.024,
             "step": 103,
             "t_s": 1.7167,
             "surviving_layers": 3,
-            "surviving_p95": 3,
+            "surviving_p95": 2,
             "surviving_max": 4,
-            "peak_max": 6,
+            "peak_max": 5,
             "saturated": false,
             "hot_area_limit": 5,
-            "hot_area_pct": 0.0008
+            "hot_area_pct": 0
           },
           "scene": {
             "layers": 4,
@@ -268,13 +268,13 @@
             "layers_multi": 3,
             "covered_p95": 3,
             "p95_multi": 3,
-            "max": 6,
-            "fragments_per_covered": 1.493,
-            "covered_pct": 28.142,
+            "max": 5,
+            "fragments_per_covered": 1.488,
+            "covered_pct": 33.735,
             "step": 103,
             "t_s": 1.7167,
             "surviving_layers": 3,
-            "surviving_p95": 3,
+            "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 6,
             "saturated": false,
@@ -292,7 +292,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 10.333,
+            "covered_pct": 10.336,
             "step": 1,
             "t_s": 0.0167,
             "surviving_layers": 1,
@@ -331,11 +331,11 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 5,
-            "fragments_per_covered": 1.415,
-            "covered_pct": 27.154,
+            "fragments_per_covered": 1.437,
+            "covered_pct": 34.721,
             "step": 105,
             "t_s": 1.75,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 5,
@@ -351,11 +351,11 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 5,
-            "fragments_per_covered": 1.415,
-            "covered_pct": 27.809,
+            "fragments_per_covered": 1.439,
+            "covered_pct": 35.306,
             "step": 105,
             "t_s": 1.75,
-            "surviving_layers": 2,
+            "surviving_layers": 3,
             "surviving_p95": 2,
             "surviving_max": 4,
             "peak_max": 5,
@@ -374,7 +374,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 10.333,
+            "covered_pct": 10.336,
             "step": 1,
             "t_s": 0.0167,
             "surviving_layers": 1,
@@ -389,18 +389,18 @@
             "layers": 1,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 1,
-            "covered_p95": 1,
-            "p95_multi": 2,
-            "max": 2,
-            "fragments_per_covered": 1.026,
-            "covered_pct": 0.411,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 3,
+            "fragments_per_covered": 1.076,
+            "covered_pct": 0.589,
             "step": 40,
             "t_s": 0.6667,
             "surviving_layers": 1,
             "surviving_p95": 1,
-            "surviving_max": 1,
-            "peak_max": 2,
+            "surviving_max": 2,
+            "peak_max": 3,
             "saturated": false,
             "hot_area_limit": 3,
             "hot_area_pct": 0
@@ -413,8 +413,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 3,
-            "fragments_per_covered": 1.362,
-            "covered_pct": 23.598,
+            "fragments_per_covered": 1.312,
+            "covered_pct": 24.431,
             "step": 103,
             "t_s": 1.7167,
             "surviving_layers": 2,
@@ -433,8 +433,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 3,
-            "fragments_per_covered": 1.357,
-            "covered_pct": 23.917,
+            "fragments_per_covered": 1.305,
+            "covered_pct": 24.938,
             "step": 103,
             "t_s": 1.7167,
             "surviving_layers": 2,
@@ -459,15 +459,15 @@
           "p95Multi": 0,
           "max": 1,
           "fragmentsPerCovered": 1,
-          "coveredPct": 10.333,
-          "hotPixels": 13391,
+          "coveredPct": 10.336,
+          "hotPixels": 13396,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
               "name": "sigil.plane",
               "kind": "mesh",
-              "fragments": 13391,
-              "coveredPct": 10.333,
+              "fragments": 13396,
+              "coveredPct": 10.336,
               "max": 1,
               "hotMean": 1,
               "layersWithout": 0,
@@ -535,19 +535,19 @@
           "layers": 4,
           "p95": 3,
           "p95Multi": 3,
-          "max": 6,
-          "fragmentsPerCovered": 1.496,
-          "coveredPct": 27.388,
-          "hotPixels": 224,
+          "max": 5,
+          "fragmentsPerCovered": 1.488,
+          "coveredPct": 33.024,
+          "hotPixels": 175,
           "sumCheckMaxAbsDiff": 0,
           "units": [
             {
-              "name": "impact.shell",
+              "name": "impact.blast",
               "kind": "mesh",
-              "fragments": 2911,
-              "coveredPct": 2.229,
-              "max": 2,
-              "hotMean": 1.054,
+              "fragments": 33856,
+              "coveredPct": 26.123,
+              "max": 1,
+              "hotMean": 1,
               "layersWithout": 3,
               "p95Without": 2
             },
@@ -562,24 +562,24 @@
               "p95Without": 2
             },
             {
-              "name": "impact.blast",
-              "kind": "mesh",
-              "fragments": 22201,
-              "coveredPct": 17.13,
-              "max": 1,
-              "hotMean": 0.996,
-              "layersWithout": 3,
-              "p95Without": 2
-            },
-            {
               "name": "impact.knockMesh",
               "kind": "mesh",
               "fragments": 590,
               "coveredPct": 0.428,
               "max": 3,
-              "hotMean": 0.661,
+              "hotMean": 0.846,
               "layersWithout": 3,
-              "p95Without": 3
+              "p95Without": 2
+            },
+            {
+              "name": "impact.shell",
+              "kind": "mesh",
+              "fragments": 1856,
+              "coveredPct": 1.427,
+              "max": 2,
+              "hotMean": 0.726,
+              "layersWithout": 3,
+              "p95Without": 2
             },
             {
               "name": "impact.rocks",
@@ -587,8 +587,8 @@
               "fragments": 162,
               "coveredPct": 0.108,
               "max": 2,
-              "hotMean": 0.46,
-              "layersWithout": 4,
+              "hotMean": 0.474,
+              "layersWithout": 3,
               "p95Without": 3
             }
           ]
@@ -606,7 +606,7 @@
           "draw_calls_max": 1,
           "texture_kb": 342,
           "duration_ms": 1700,
-          "bright_coverage_pct": 3.155,
+          "bright_coverage_pct": 4.492,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -619,7 +619,7 @@
           "draw_calls_max": 4,
           "texture_kb": 2158,
           "duration_ms": 2383,
-          "bright_coverage_pct": 3.155,
+          "bright_coverage_pct": 4.492,
           "overdraw_layers": 4,
           "overdraw_hot_area": 0.0139,
           "overdraw_cam": "close",
@@ -632,23 +632,23 @@
           "draw_calls_max": 7,
           "texture_kb": 2734,
           "duration_ms": 2033,
-          "bright_coverage_pct": 3.155,
+          "bright_coverage_pct": 4.492,
           "overdraw_layers": 4,
-          "overdraw_hot_area": 0.0008,
-          "overdraw_cam": "mid",
+          "overdraw_hot_area": 0.0046,
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
         "scene": {
           "global_particles": 40,
           "frame_draw_calls": 28,
-          "bright_coverage_pct": 3.155,
+          "bright_coverage_pct": 4.492,
           "peak_concurrent_effects": 3,
           "overdraw_layers": 4,
-          "overdraw_hot_area": 0.0008,
-          "overdraw_cam": "mid",
+          "overdraw_hot_area": 0.0139,
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 2
+        "peak_flashes_per_s": 1
       },
       "med": {
         "D6-telegraph": {
@@ -658,7 +658,7 @@
           "draw_calls_max": 1,
           "texture_kb": 342,
           "duration_ms": 1700,
-          "bright_coverage_pct": 3.125,
+          "bright_coverage_pct": 4.378,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -671,7 +671,7 @@
           "draw_calls_max": 4,
           "texture_kb": 2158,
           "duration_ms": 2367,
-          "bright_coverage_pct": 3.125,
+          "bright_coverage_pct": 4.378,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0015,
           "overdraw_cam": "close",
@@ -684,7 +684,7 @@
           "draw_calls_max": 7,
           "texture_kb": 2736,
           "duration_ms": 2033,
-          "bright_coverage_pct": 3.125,
+          "bright_coverage_pct": 4.378,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0015,
           "overdraw_cam": "mid",
@@ -693,14 +693,14 @@
         "scene": {
           "global_particles": 60,
           "frame_draw_calls": 26,
-          "bright_coverage_pct": 3.125,
+          "bright_coverage_pct": 4.378,
           "peak_concurrent_effects": 3,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0015,
           "overdraw_cam": "mid",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 2
+        "peak_flashes_per_s": 1
       },
       "low": {
         "D6-telegraph": {
@@ -710,23 +710,23 @@
           "draw_calls_max": 1,
           "texture_kb": 86,
           "duration_ms": 1700,
-          "bright_coverage_pct": 3.033,
+          "bright_coverage_pct": 4.357,
           "overdraw_layers": 1,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
           "bright_cam": "close"
         },
         "D6-meteor": {
-          "particles": 3,
+          "particles": 7,
           "emitters": 1,
           "draw_calls": 2,
           "draw_calls_max": 3,
           "texture_kb": 792,
           "duration_ms": 2333,
-          "bright_coverage_pct": 3.033,
-          "overdraw_layers": 1,
-          "overdraw_hot_area": 0,
-          "overdraw_cam": "mid",
+          "bright_coverage_pct": 4.357,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0.0316,
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
         "D6-impact": {
@@ -736,23 +736,23 @@
           "draw_calls_max": 4,
           "texture_kb": 834,
           "duration_ms": 2017,
-          "bright_coverage_pct": 3.033,
+          "bright_coverage_pct": 4.357,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
           "bright_cam": "close"
         },
         "scene": {
-          "global_particles": 3,
+          "global_particles": 7,
           "frame_draw_calls": 11,
-          "bright_coverage_pct": 3.033,
+          "bright_coverage_pct": 4.357,
           "peak_concurrent_effects": 3,
           "overdraw_layers": 2,
-          "overdraw_hot_area": 0,
-          "overdraw_cam": "mid",
+          "overdraw_hot_area": 0.0316,
+          "overdraw_cam": "close",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 2
+        "peak_flashes_per_s": 1
       }
     },
     "mobile_tier": {
@@ -770,42 +770,42 @@
       "readings": {
         "mid": {
           "high": {
-            "peakBrightPct": 0.892,
+            "peakBrightPct": 1.234,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 40
           },
           "med": {
-            "peakBrightPct": 0.892,
+            "peakBrightPct": 1.221,
             "peakFlashesPerS": 0,
             "alarms": 0,
             "peakParticles": 60
           },
           "low": {
-            "peakBrightPct": 0.817,
+            "peakBrightPct": 1.232,
             "peakFlashesPerS": 0,
             "alarms": 0,
-            "peakParticles": 3
+            "peakParticles": 7
           }
         },
         "close": {
           "high": {
-            "peakBrightPct": 3.155,
-            "peakFlashesPerS": 2,
+            "peakBrightPct": 4.492,
+            "peakFlashesPerS": 1,
             "alarms": 0,
             "peakParticles": 38
           },
           "med": {
-            "peakBrightPct": 3.125,
-            "peakFlashesPerS": 2,
+            "peakBrightPct": 4.378,
+            "peakFlashesPerS": 1,
             "alarms": 0,
             "peakParticles": 59
           },
           "low": {
-            "peakBrightPct": 3.033,
-            "peakFlashesPerS": 2,
+            "peakBrightPct": 4.357,
+            "peakFlashesPerS": 1,
             "alarms": 0,
-            "peakParticles": 3
+            "peakParticles": 7
           }
         }
       },
@@ -818,7 +818,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.874,
+          "peakBrightPct": 3.819,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -830,8 +830,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.087,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.014,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-webgpu-close-g0.3-s7": {
@@ -842,7 +842,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.055,
+          "peakBrightPct": 5.992,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -854,7 +854,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.027,
+          "peakBrightPct": 6.09,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -866,8 +866,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.22,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.306,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-webgpu-close-g0.4-s7": {
@@ -878,7 +878,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.164,
+          "peakBrightPct": 5.103,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -890,8 +890,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.696,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.933,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-close-g0.5-s4": {
@@ -902,8 +902,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.722,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.454,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-close-g0.5-s7": {
@@ -914,8 +914,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.121,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.225,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-noon-close-g0.3-s3": {
@@ -926,7 +926,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.13,
+          "peakBrightPct": 3.942,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -938,8 +938,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.439,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.686,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-noon-close-g0.3-s7": {
@@ -950,7 +950,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.331,
+          "peakBrightPct": 5.71,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -962,8 +962,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.436,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.93,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-noon-close-g0.4-s4": {
@@ -974,8 +974,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.593,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.279,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-noon-close-g0.4-s7": {
@@ -986,7 +986,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.318,
+          "peakBrightPct": 5.233,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -998,8 +998,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.091,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.343,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-noon-close-g0.5-s4": {
@@ -1010,8 +1010,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.949,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.788,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-noon-close-g0.5-s7": {
@@ -1022,8 +1022,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.464,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.303,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgpu-mid-g0.3-s3": {
@@ -1034,7 +1034,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 1.053,
+          "peakBrightPct": 1.107,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1046,7 +1046,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.901,
+          "peakBrightPct": 1.538,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1058,7 +1058,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.104,
+          "peakBrightPct": 1.451,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1070,7 +1070,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.903,
+          "peakBrightPct": 1.544,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1082,7 +1082,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.944,
+          "peakBrightPct": 1.359,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1094,7 +1094,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.107,
+          "peakBrightPct": 1.411,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1106,7 +1106,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.825,
+          "peakBrightPct": 1.126,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1118,7 +1118,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.947,
+          "peakBrightPct": 1.31,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1130,7 +1130,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.104,
+          "peakBrightPct": 1.424,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1142,7 +1142,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.836,
+          "peakBrightPct": 3.771,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1154,7 +1154,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.065,
+          "peakBrightPct": 5.96,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1166,7 +1166,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.047,
+          "peakBrightPct": 5.992,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1178,7 +1178,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.016,
+          "peakBrightPct": 6.028,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1190,7 +1190,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.193,
+          "peakBrightPct": 5.29,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1202,7 +1202,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.172,
+          "peakBrightPct": 5.081,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1214,8 +1214,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.721,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.863,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-webgpu-close-g0.5-s4": {
@@ -1226,7 +1226,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.67,
+          "peakBrightPct": 4.4,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1238,7 +1238,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.115,
+          "peakBrightPct": 5.189,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1250,8 +1250,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.263,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.781,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-webgpu-noon-close-g0.3-s4": {
@@ -1262,7 +1262,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.52,
+          "peakBrightPct": 5.618,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1274,7 +1274,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.301,
+          "peakBrightPct": 5.664,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1286,7 +1286,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.843,
+          "peakBrightPct": 5.773,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1298,8 +1298,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.515,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.13,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-webgpu-noon-close-g0.4-s7": {
@@ -1310,7 +1310,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.285,
+          "peakBrightPct": 5.211,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1322,8 +1322,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.658,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.982,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-webgpu-noon-close-g0.5-s4": {
@@ -1334,8 +1334,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.865,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.5,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-webgpu-noon-close-g0.5-s7": {
@@ -1346,8 +1346,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.437,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.287,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "med-webgpu-mid-g0.3-s3": {
@@ -1358,7 +1358,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 1.118,
+          "peakBrightPct": 1.096,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1370,7 +1370,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.882,
+          "peakBrightPct": 1.519,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1382,7 +1382,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.115,
+          "peakBrightPct": 1.457,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1394,7 +1394,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.873,
+          "peakBrightPct": 1.581,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1406,7 +1406,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.933,
+          "peakBrightPct": 1.362,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1418,7 +1418,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.118,
+          "peakBrightPct": 1.392,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1430,7 +1430,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.825,
+          "peakBrightPct": 1.112,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1442,7 +1442,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.936,
+          "peakBrightPct": 1.299,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1454,7 +1454,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.107,
+          "peakBrightPct": 1.43,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1466,8 +1466,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.139,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.893,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-close-g0.3-s4": {
@@ -1478,7 +1478,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.585,
+          "peakBrightPct": 6.236,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1490,8 +1490,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.497,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 6.174,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-close-g0.4-s3": {
@@ -1502,7 +1502,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.764,
+          "peakBrightPct": 6.242,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1514,7 +1514,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.683,
+          "peakBrightPct": 5.344,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1526,8 +1526,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.592,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.406,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-close-g0.5-s3": {
@@ -1538,8 +1538,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.591,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.099,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-close-g0.5-s4": {
@@ -1550,8 +1550,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.068,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.679,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-close-g0.5-s7": {
@@ -1562,8 +1562,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.502,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.352,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-noon-close-g0.3-s3": {
@@ -1574,7 +1574,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.49,
+          "peakBrightPct": 4.058,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1586,7 +1586,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 1.817,
+          "peakBrightPct": 6.147,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1598,7 +1598,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 2.661,
+          "peakBrightPct": 6.117,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1610,8 +1610,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 1.964,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 6.06,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-noon-close-g0.4-s4": {
@@ -1622,8 +1622,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 1.929,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.301,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-noon-close-g0.4-s7": {
@@ -1634,7 +1634,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 2.563,
+          "peakBrightPct": 5.648,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1646,8 +1646,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 1.796,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.234,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "low-webgpu-noon-close-g0.5-s4": {
@@ -1658,7 +1658,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.262,
+          "peakBrightPct": 5.01,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1670,7 +1670,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 2.677,
+          "peakBrightPct": 5.786,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1682,7 +1682,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 1.126,
+          "peakBrightPct": 1.156,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1694,7 +1694,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.746,
+          "peakBrightPct": 1.554,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1706,7 +1706,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 0.99,
+          "peakBrightPct": 1.563,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1718,7 +1718,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.757,
+          "peakBrightPct": 1.581,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1730,7 +1730,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.784,
+          "peakBrightPct": 1.364,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1742,7 +1742,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.025,
+          "peakBrightPct": 1.438,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1754,7 +1754,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.705,
+          "peakBrightPct": 1.245,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1766,7 +1766,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.876,
+          "peakBrightPct": 1.373,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1778,7 +1778,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 0.979,
+          "peakBrightPct": 1.421,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -1790,7 +1790,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.868,
+          "peakBrightPct": 3.825,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1802,8 +1802,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.092,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.014,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-webgl-close-g0.3-s7": {
@@ -1814,7 +1814,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.053,
+          "peakBrightPct": 5.992,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1826,8 +1826,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.025,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 6.093,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-webgl-close-g0.4-s4": {
@@ -1838,8 +1838,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.212,
-          "peakFlashesPerS": 2,
+          "peakBrightPct": 5.306,
+          "peakFlashesPerS": 1,
           "alarms": 0
         },
         "high-webgl-close-g0.4-s7": {
@@ -1850,7 +1850,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.164,
+          "peakBrightPct": 5.105,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1862,8 +1862,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 2.924,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.933,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-close-g0.5-s4": {
@@ -1874,7 +1874,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.722,
+          "peakBrightPct": 4.454,
           "peakFlashesPerS": 2,
           "alarms": 0
         },
@@ -1886,8 +1886,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 4.121,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.227,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.3-s3": {
@@ -1898,8 +1898,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.833,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 3.944,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.3-s4": {
@@ -1910,8 +1910,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.941,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.683,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.3-s7": {
@@ -1922,7 +1922,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.714,
+          "peakBrightPct": 5.716,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1934,8 +1934,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.421,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.93,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.4-s4": {
@@ -1946,8 +1946,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 2.873,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.279,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.4-s7": {
@@ -1958,7 +1958,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.649,
+          "peakBrightPct": 5.233,
           "peakFlashesPerS": 1,
           "alarms": 0
         },
@@ -1970,8 +1970,8 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 3.271,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.343,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.5-s4": {
@@ -1982,8 +1982,8 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 3.011,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 4.791,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-noon-close-g0.5-s7": {
@@ -1994,8 +1994,8 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 3.643,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 5.303,
+          "peakFlashesPerS": 2,
           "alarms": 0
         },
         "high-webgl-mid-g0.3-s3": {
@@ -2006,7 +2006,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 1.199,
+          "peakBrightPct": 1.104,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2018,7 +2018,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.898,
+          "peakBrightPct": 1.538,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2030,7 +2030,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.104,
+          "peakBrightPct": 1.451,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2042,7 +2042,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.903,
+          "peakBrightPct": 1.544,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2054,7 +2054,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.947,
+          "peakBrightPct": 1.359,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2066,7 +2066,7 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.107,
+          "peakBrightPct": 1.413,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2078,7 +2078,7 @@
           "seed": 3,
           "seedUsed": 3,
           "simT": 8.02,
-          "peakBrightPct": 0.822,
+          "peakBrightPct": 1.126,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2090,7 +2090,7 @@
           "seed": 4,
           "seedUsed": 4,
           "simT": 8.02,
-          "peakBrightPct": 0.947,
+          "peakBrightPct": 1.31,
           "peakFlashesPerS": 0,
           "alarms": 0
         },
@@ -2102,85 +2102,85 @@
           "seed": 7,
           "seedUsed": 7,
           "simT": 8.02,
-          "peakBrightPct": 1.104,
+          "peakBrightPct": 1.424,
           "peakFlashesPerS": 0,
           "alarms": 0
         }
       },
       "bright_by_cam": {
-        "low": {
+        "med": {
           "D6-impact": {
-            "mid": 0.817,
-            "close": 3.033
+            "mid": 1.221,
+            "close": 4.378
           },
           "D6-meteor": {
-            "mid": 0.817,
-            "close": 3.033
+            "mid": 1.221,
+            "close": 4.378
           },
           "D6-telegraph": {
-            "mid": 0.817,
-            "close": 3.033
+            "mid": 1.221,
+            "close": 4.378
           },
           "flashes": {
             "mid": 0,
-            "close": 2
+            "close": 1
           },
           "scene": {
-            "mid": 0.817,
-            "close": 3.033
+            "mid": 1.221,
+            "close": 4.378
+          }
+        },
+        "low": {
+          "D6-impact": {
+            "mid": 1.232,
+            "close": 4.357
+          },
+          "D6-meteor": {
+            "mid": 1.232,
+            "close": 4.357
+          },
+          "D6-telegraph": {
+            "mid": 1.232,
+            "close": 4.357
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 1
+          },
+          "scene": {
+            "mid": 1.232,
+            "close": 4.357
           }
         },
         "high": {
           "D6-impact": {
-            "mid": 0.892,
-            "close": 3.155
+            "mid": 1.234,
+            "close": 4.492
           },
           "D6-meteor": {
-            "mid": 0.892,
-            "close": 3.155
+            "mid": 1.234,
+            "close": 4.492
           },
           "D6-telegraph": {
-            "mid": 0.892,
-            "close": 3.155
+            "mid": 1.234,
+            "close": 4.492
           },
           "flashes": {
             "mid": 0,
-            "close": 2
+            "close": 1
           },
           "scene": {
-            "mid": 0.892,
-            "close": 3.155
-          }
-        },
-        "med": {
-          "D6-impact": {
-            "mid": 0.892,
-            "close": 3.125
-          },
-          "D6-meteor": {
-            "mid": 0.892,
-            "close": 3.125
-          },
-          "D6-telegraph": {
-            "mid": 0.892,
-            "close": 3.125
-          },
-          "flashes": {
-            "mid": 0,
-            "close": 2
-          },
-          "scene": {
-            "mid": 0.892,
-            "close": 3.125
+            "mid": 1.234,
+            "close": 4.492
           }
         }
       },
       "bright_limit_pct": 8.0,
-      "flash_note": "每发整招先过闪光闸（meteor-core MeteorFlashGate：这一发的法阵出场段、命中段和已放行的每一发都隔开 > 1.1 s），过了闸才在法阵出场时按 1 + 2 份向 Director.requestFlash 申请（全给才放行）；没过闸 / 被拒的整招暗画、哑火（震屏 × 0.25）。光池、爆炸白热与辉光、冲击壳自发光、熔缝白热、碎屑烧红、余烬、瞬时光源都乘放行系数。flash_times_ms 是冲击组从命中算的 [0]。flash_cases 是闪光矩阵（种子 3 / 4 / 7 × 连放 0.3 / 0.4 / 0.5 s × 近景 / 正午近景 / 中景 × 三档 + WebGL2 high，每组 8 s）的实测每秒闪光峰值与高亮，seedUsed 是页面实际用到的种子",
+      "flash_note": "每发整招先过闪光闸（meteor-core meteorFlashGate(director)：按 director 共享，法阵按 1 + 2 份申请时配方缺省自动过闸；任意 1.1 s 宽的窗里最多两段闪光 —— 法阵出场段、命中段 —— 放行的两发隔 > 2.0 s），过了闸才在法阵出场时按 1 + 2 份向 Director.requestFlash 申请（全给才放行）；没过闸 / 被拒的整招暗画、哑火（震屏 × 0.25）。光池、爆炸白热与辉光、冲击壳自发光、熔缝白热、碎屑烧红、余烬、瞬时光源都乘放行系数。flash_times_ms 是冲击组从命中算的 [0]。flash_cases 是闪光矩阵（种子 3 / 4 / 7 × 连放 0.3 / 0.4 / 0.5 s × 近景 / 正午近景 / 中景 × 三档 + WebGL2 high，每组 8 s）的实测每秒闪光峰值与高亮，seedUsed 是页面实际用到的种子",
       "flash_table": {
         "high-WebGPU-close": {
           "maxFlashesPerS": 2,
-          "maxBrightPct": 4.164,
+          "maxBrightPct": 6.09,
           "n": 9,
           "seeds": [
             3,
@@ -2195,7 +2195,7 @@
         },
         "high-WebGPU-noon-close": {
           "maxFlashesPerS": 2,
-          "maxBrightPct": 3.464,
+          "maxBrightPct": 5.93,
           "n": 9,
           "seeds": [
             3,
@@ -2210,7 +2210,7 @@
         },
         "high-WebGPU-mid": {
           "maxFlashesPerS": 0,
-          "maxBrightPct": 1.107,
+          "maxBrightPct": 1.544,
           "n": 9,
           "seeds": [
             3,
@@ -2225,7 +2225,7 @@
         },
         "med-WebGPU-close": {
           "maxFlashesPerS": 2,
-          "maxBrightPct": 4.172,
+          "maxBrightPct": 6.028,
           "n": 9,
           "seeds": [
             3,
@@ -2239,8 +2239,8 @@
           ]
         },
         "med-WebGPU-noon-close": {
-          "maxFlashesPerS": 1,
-          "maxBrightPct": 3.437,
+          "maxFlashesPerS": 2,
+          "maxBrightPct": 5.773,
           "n": 9,
           "seeds": [
             3,
@@ -2255,7 +2255,7 @@
         },
         "med-WebGPU-mid": {
           "maxFlashesPerS": 0,
-          "maxBrightPct": 1.118,
+          "maxBrightPct": 1.581,
           "n": 9,
           "seeds": [
             3,
@@ -2269,8 +2269,8 @@
           ]
         },
         "low-WebGPU-close": {
-          "maxFlashesPerS": 1,
-          "maxBrightPct": 3.592,
+          "maxFlashesPerS": 2,
+          "maxBrightPct": 6.242,
           "n": 9,
           "seeds": [
             3,
@@ -2284,8 +2284,8 @@
           ]
         },
         "low-WebGPU-noon-close": {
-          "maxFlashesPerS": 1,
-          "maxBrightPct": 2.677,
+          "maxFlashesPerS": 2,
+          "maxBrightPct": 6.147,
           "n": 9,
           "seeds": [
             3,
@@ -2300,7 +2300,7 @@
         },
         "low-WebGPU-mid": {
           "maxFlashesPerS": 0,
-          "maxBrightPct": 1.126,
+          "maxBrightPct": 1.581,
           "n": 9,
           "seeds": [
             3,
@@ -2315,7 +2315,7 @@
         },
         "high-WebGL2-close": {
           "maxFlashesPerS": 2,
-          "maxBrightPct": 4.164,
+          "maxBrightPct": 6.093,
           "n": 9,
           "seeds": [
             3,
@@ -2329,8 +2329,8 @@
           ]
         },
         "high-WebGL2-noon-close": {
-          "maxFlashesPerS": 1,
-          "maxBrightPct": 3.833,
+          "maxFlashesPerS": 2,
+          "maxBrightPct": 5.93,
           "n": 9,
           "seeds": [
             3,
@@ -2345,7 +2345,7 @@
         },
         "high-WebGL2-mid": {
           "maxFlashesPerS": 0,
-          "maxBrightPct": 1.199,
+          "maxBrightPct": 1.544,
           "n": 9,
           "seeds": [
             3,
@@ -2375,22 +2375,22 @@
       },
       "readable": {
         "mid": {
-          "redPx": 307,
+          "redPx": 318,
           "totalPx": 36864,
           "t1": 0.03333333333333333
         },
         "close": {
-          "redPx": 903,
+          "redPx": 921,
           "totalPx": 36864,
           "t1": 0.03333333333333333
         },
         "noon-close": {
-          "redPx": 394,
+          "redPx": 401,
           "totalPx": 36864,
           "t1": 0.03333333333333333
         },
         "noon-mid": {
-          "redPx": 148,
+          "redPx": 152,
           "totalPx": 36864,
           "t1": 0.03333333333333333
         }
@@ -2449,7 +2449,7 @@
           },
           "rocks": 5,
           "peak": {
-            "smoke": 3,
+            "smoke": 7,
             "embers": 0,
             "debris": 0,
             "impEmbers": 0
@@ -2460,9 +2460,9 @@
       "timing_note": "lead_s = 预警圈读得出（外圈揭示过半）到命中；sight_lead_s = 陨石出场到命中；after_hit_s = 冲击实例命中到回收（N3）；total_s = 施放到全部回收（N7）。duration_ms 是 Director 实测各预设实例的最长寿命（法阵 1.74 s、冲击 2.0 s），不是整段演出",
       "compute_note": "K05 compute 击飞只在 high 且 WebGPU 后端：512 颗碎屑在 storage 缓冲里积分（一次绘制，不是 quarks 粒子，不计入 particles）；其余档位与 WebGL2 回退用 quarks 爆散 64 颗（× 档位乘子）代替",
       "scene_overdraw_layers": {
+        "med": 3,
         "low": 2,
-        "high": 4,
-        "med": 3
+        "high": 4
       },
       "overdraw_by_cam": {
         "high": {
@@ -2508,7 +2508,7 @@
           },
           "D6-meteor": {
             "mid": 1,
-            "close": 1
+            "close": 2
           },
           "D6-telegraph": {
             "mid": 1,
@@ -2531,7 +2531,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 23.295,
+            "covered_pct": 23.306,
             "step": 1,
             "t_s": 0.0167,
             "surviving_layers": 1,
@@ -2570,12 +2570,12 @@
             "covered_p95": 3,
             "p95_multi": 3,
             "max": 6,
-            "fragments_per_covered": 1.494,
-            "covered_pct": 52.883,
+            "fragments_per_covered": 1.389,
+            "covered_pct": 74.473,
             "step": 105,
             "t_s": 1.75,
-            "surviving_layers": 4,
-            "surviving_p95": 3,
+            "surviving_layers": 3,
+            "surviving_p95": 2,
             "surviving_max": 5,
             "peak_max": 6,
             "saturated": false,
@@ -2613,7 +2613,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 23.295,
+            "covered_pct": 23.306,
             "step": 1,
             "t_s": 0.0167,
             "surviving_layers": 1,
@@ -2652,8 +2652,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 4,
-            "fragments_per_covered": 1.39,
-            "covered_pct": 52.804,
+            "fragments_per_covered": 1.343,
+            "covered_pct": 74.37,
             "step": 105,
             "t_s": 1.75,
             "surviving_layers": 3,
@@ -2695,7 +2695,7 @@
             "p95_multi": 0,
             "max": 1,
             "fragments_per_covered": 1,
-            "covered_pct": 23.295,
+            "covered_pct": 23.306,
             "step": 1,
             "t_s": 0.0167,
             "surviving_layers": 1,
@@ -2707,24 +2707,24 @@
             "hot_area_pct": 0
           },
           "D6-meteor": {
-            "layers": 1,
+            "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 1,
-            "covered_p95": 1,
-            "p95_multi": 2,
-            "max": 2,
-            "fragments_per_covered": 1.028,
-            "covered_pct": 0.561,
-            "step": 41,
-            "t_s": 0.6833,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.131,
+            "covered_pct": 1.422,
+            "step": 54,
+            "t_s": 0.9,
             "surviving_layers": 1,
-            "surviving_p95": 1,
-            "surviving_max": 1,
-            "peak_max": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 3,
-            "hot_area_pct": 0
+            "hot_area_pct": 0.0316
           },
           "D6-impact": {
             "layers": 2,
@@ -2734,8 +2734,8 @@
             "covered_p95": 2,
             "p95_multi": 2,
             "max": 3,
-            "fragments_per_covered": 1.404,
-            "covered_pct": 38.604,
+            "fragments_per_covered": 1.372,
+            "covered_pct": 41.917,
             "step": 103,
             "t_s": 1.7167,
             "surviving_layers": 2,
@@ -2750,21 +2750,21 @@
             "layers": 2,
             "layers_from": "nth",
             "nth_n": 144,
-            "layers_multi": 2,
-            "covered_p95": 2,
-            "p95_multi": 2,
-            "max": 3,
-            "fragments_per_covered": 1.4,
-            "covered_pct": 39.012,
-            "step": 103,
-            "t_s": 1.7167,
-            "surviving_layers": 2,
-            "surviving_p95": 2,
-            "surviving_max": 2,
-            "peak_max": 3,
+            "layers_multi": 1,
+            "covered_p95": 1,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.007,
+            "covered_pct": 25.548,
+            "step": 54,
+            "t_s": 0.9,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 3,
+            "peak_max": 4,
             "saturated": false,
             "hot_area_limit": 3,
-            "hot_area_pct": 0
+            "hot_area_pct": 0.0316
           }
         }
       },
@@ -2778,15 +2778,15 @@
             "p95Multi": 0,
             "max": 1,
             "fragmentsPerCovered": 1,
-            "coveredPct": 23.295,
-            "hotPixels": 30190,
+            "coveredPct": 23.306,
+            "hotPixels": 30204,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
                 "name": "sigil.plane",
                 "kind": "mesh",
-                "fragments": 30190,
-                "coveredPct": 23.295,
+                "fragments": 30204,
+                "coveredPct": 23.306,
                 "max": 1,
                 "hotMean": 1,
                 "layersWithout": 0,
@@ -2855,9 +2855,9 @@
             "p95": 3,
             "p95Multi": 3,
             "max": 6,
-            "fragmentsPerCovered": 1.494,
-            "coveredPct": 52.883,
-            "hotPixels": 621,
+            "fragmentsPerCovered": 1.389,
+            "coveredPct": 74.473,
+            "hotPixels": 617,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
@@ -2866,9 +2866,19 @@
                 "fragments": 1077,
                 "coveredPct": 0.711,
                 "max": 2,
-                "hotMean": 1.159,
+                "hotMean": 1.102,
                 "layersWithout": 3,
-                "p95Without": 3
+                "p95Without": 2
+              },
+              {
+                "name": "impact.blast",
+                "kind": "mesh",
+                "fragments": 89425,
+                "coveredPct": 69.001,
+                "max": 1,
+                "hotMean": 1,
+                "layersWithout": 3,
+                "p95Without": 2
               },
               {
                 "name": "impact.ground",
@@ -2881,22 +2891,12 @@
                 "p95Without": 2
               },
               {
-                "name": "impact.blast",
-                "kind": "mesh",
-                "fragments": 55076,
-                "coveredPct": 42.497,
-                "max": 1,
-                "hotMean": 0.995,
-                "layersWithout": 3,
-                "p95Without": 2
-              },
-              {
                 "name": "impact.shell",
                 "kind": "mesh",
-                "fragments": 6498,
-                "coveredPct": 4.944,
+                "fragments": 3872,
+                "coveredPct": 2.971,
                 "max": 2,
-                "hotMean": 0.736,
+                "hotMean": 0.733,
                 "layersWithout": 4,
                 "p95Without": 2
               },
@@ -2906,9 +2906,9 @@
                 "fragments": 2014,
                 "coveredPct": 1.505,
                 "max": 3,
-                "hotMean": 0.216,
+                "hotMean": 0.263,
                 "layersWithout": 4,
-                "p95Without": 3
+                "p95Without": 2
               }
             ]
           }
@@ -2922,15 +2922,15 @@
             "p95Multi": 0,
             "max": 1,
             "fragmentsPerCovered": 1,
-            "coveredPct": 23.295,
-            "hotPixels": 30190,
+            "coveredPct": 23.306,
+            "hotPixels": 30204,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
                 "name": "sigil.plane",
                 "kind": "mesh",
-                "fragments": 30190,
-                "coveredPct": 23.295,
+                "fragments": 30204,
+                "coveredPct": 23.306,
                 "max": 1,
                 "hotMean": 1,
                 "layersWithout": 0,
@@ -2999,16 +2999,16 @@
             "p95": 2,
             "p95Multi": 2,
             "max": 4,
-            "fragmentsPerCovered": 1.39,
-            "coveredPct": 52.804,
-            "hotPixels": 1066,
+            "fragmentsPerCovered": 1.343,
+            "coveredPct": 74.37,
+            "hotPixels": 1130,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
                 "name": "impact.blast",
                 "kind": "mesh",
-                "fragments": 55076,
-                "coveredPct": 42.497,
+                "fragments": 89425,
+                "coveredPct": 69.001,
                 "max": 1,
                 "hotMean": 1,
                 "layersWithout": 2,
@@ -3020,19 +3020,9 @@
                 "fragments": 37694,
                 "coveredPct": 29.085,
                 "max": 1,
-                "hotMean": 0.97,
+                "hotMean": 0.972,
                 "layersWithout": 2,
                 "p95Without": 1
-              },
-              {
-                "name": "impact.rocks",
-                "kind": "mesh",
-                "fragments": 572,
-                "coveredPct": 0.423,
-                "max": 2,
-                "hotMean": 0.537,
-                "layersWithout": 3,
-                "p95Without": 2
               },
               {
                 "name": "batch0[impact.debris]",
@@ -3040,7 +3030,17 @@
                 "fragments": 1791,
                 "coveredPct": 1.357,
                 "max": 2,
-                "hotMean": 0.531,
+                "hotMean": 0.558,
+                "layersWithout": 3,
+                "p95Without": 2
+              },
+              {
+                "name": "impact.rocks",
+                "kind": "mesh",
+                "fragments": 572,
+                "coveredPct": 0.423,
+                "max": 2,
+                "hotMean": 0.506,
                 "layersWithout": 3,
                 "p95Without": 2
               }
@@ -3056,15 +3056,15 @@
             "p95Multi": 0,
             "max": 1,
             "fragmentsPerCovered": 1,
-            "coveredPct": 23.295,
-            "hotPixels": 30190,
+            "coveredPct": 23.306,
+            "hotPixels": 30204,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
                 "name": "sigil.plane",
                 "kind": "mesh",
-                "fragments": 30190,
-                "coveredPct": 23.295,
+                "fragments": 30204,
+                "coveredPct": 23.306,
                 "max": 1,
                 "hotMean": 1,
                 "layersWithout": 0,
@@ -3073,36 +3073,36 @@
             ]
           },
           "D6-meteor": {
-            "step": 41,
-            "t": 0.6833,
-            "layers": 1,
-            "p95": 1,
-            "p95Multi": 2,
-            "max": 2,
-            "fragmentsPerCovered": 1.028,
-            "coveredPct": 0.561,
-            "hotPixels": 727,
+            "step": 54,
+            "t": 0.9,
+            "layers": 2,
+            "p95": 2,
+            "p95Multi": 3,
+            "max": 4,
+            "fragmentsPerCovered": 1.131,
+            "coveredPct": 1.422,
+            "hotPixels": 179,
             "sumCheckMaxAbsDiff": 0,
             "units": [
               {
-                "name": "meteor.head",
-                "kind": "mesh",
-                "fragments": 727,
-                "coveredPct": 0.561,
-                "max": 1,
-                "hotMean": 1,
+                "name": "batch0[meteor.smoke]",
+                "kind": "batch",
+                "fragments": 242,
+                "coveredPct": 0.138,
+                "max": 3,
+                "hotMean": 1.352,
                 "layersWithout": 1,
                 "p95Without": 1
               },
               {
-                "name": "batch0[meteor.smoke]",
-                "kind": "batch",
-                "fragments": 20,
-                "coveredPct": 0.015,
+                "name": "meteor.head",
+                "kind": "mesh",
+                "fragments": 1843,
+                "coveredPct": 1.422,
                 "max": 1,
-                "hotMean": 0.028,
+                "hotMean": 1,
                 "layersWithout": 1,
-                "p95Without": 1
+                "p95Without": 2
               }
             ]
           },
@@ -3113,8 +3113,8 @@
             "p95": 2,
             "p95Multi": 2,
             "max": 3,
-            "fragmentsPerCovered": 1.404,
-            "coveredPct": 38.604,
+            "fragmentsPerCovered": 1.372,
+            "coveredPct": 41.917,
             "hotPixels": 20147,
             "sumCheckMaxAbsDiff": 0,
             "units": [
@@ -3131,8 +3131,8 @@
               {
                 "name": "impact.blast",
                 "kind": "mesh",
-                "fragments": 32318,
-                "coveredPct": 24.937,
+                "fragments": 36612,
+                "coveredPct": 28.25,
                 "max": 1,
                 "hotMean": 0.998,
                 "layersWithout": 1,
@@ -3186,7 +3186,7 @@
         },
         "low": {
           "D6-telegraph": 2,
-          "D6-meteor": 2,
+          "D6-meteor": 1,
           "D6-impact": 1,
           "scene": 1
         }

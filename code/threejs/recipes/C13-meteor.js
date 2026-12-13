@@ -51,7 +51,7 @@ import { ComputeKnockback } from './K05-compute-knockback.js';
 import {
 	METEOR_BEATS, METEOR_FLIGHT, METEOR_IMPACT, METEOR_GROUND, METEOR_TIERS, METEOR_DIM, meteorTier, KNOCKBACK, useCompute, flightProgress, flightSpeed,
 	shellRadius, shellGlow, shellAlpha, shellHeight, groundRingRadius, groundRingWidth, groundRingFade, crackHeat, groundFade, requestFlashUnits, METEOR_FLASH_UNITS,
-	crackLayout, rasterizeCracks, rockSeed, rockPose, easeOutCubic
+	crackLayout, rasterizeCracks, rockSeed, rockPose, easeOutCubic, smooth01, nextGroundSeq, restackGround, blastEnvelope
 } from './meteor-core.js';
 
 export { METEOR_FLIGHT, METEOR_IMPACT, METEOR_GROUND, METEOR_TIERS, meteorTier, useCompute };
@@ -100,6 +100,8 @@ const GROUND_HALF = 3.0;
 const SMOKE_TINT = Object.freeze( [ 0.5, 0.41, 0.37 ] );
 /** 转烟后的烟、贴地尘团在亮场里减薄的比例（暗场减一半）。 */
 const SMOKE_THIN = 0.35;
+/** 亮场里烟、尘后半段再散掉的比例（乘场景亮度 lit；暗场不动）。 */
+const SMOKE_LATE = 0.7;
 
 /** 外观参数（ART-D6 看图定）。颜色 sRGB。 */
 export const METEOR_LOOK = Object.freeze( {
@@ -266,7 +268,11 @@ export class MeteorInstance extends VFXInstance {
 		this.flame.material.rotation = rot;
 		this.head.material.rotation = rot;
 		const hs = r * F.head.size * ( k > 0 ? 1 : METEOR_DIM.size );
-		this.head.scale.set( hs * 0.92, hs * 1.12, 1 );
+		// 不画火舌时（low）火团沿屏幕上的速度方向拉长、往身后挪一截（ART-D6-FIX2 P2：low 1.60 s 读成一颗没有方向的火球）；落地前 0.15 进度收回四成（着地那几帧接近圆形）
+		const st0 = this.tailOn ? 0 : F.head.stretch * Math.min( 1, proj * 1.5 ), land = smooth01( ( u - 0.85 ) / 0.15 );
+		const st = st0 * ( 1 - 0.6 * land );
+		this.head.scale.set( hs * 0.92 * ( 1 - 0.12 * st ), hs * 1.12 * ( 1 + st ), 1 );
+		if ( st0 > 0 ) this.head.position.addScaledVector( this.dir, - hs * 1.12 * st0 * ( 1 - land ) * 0.3 ); // 着地那一刻回到落点上（和爆炸接得上）
 		const len = Math.min( F.tail.max, Math.max( F.tail.min, vel * F.tail.perSpeed ) ) * S;
 		this.flame.position.copy( this.pos );
 		const ts = k > 0 ? 1 : METEOR_DIM.size;
@@ -277,7 +283,8 @@ export class MeteorInstance extends VFXInstance {
 		fu.alpha.value = 1;
 		// 烟迹从火舌尖后面发，按屏幕上走过的距离发（飞行方向贴着视线时一屏里叠不成一摞：间距按投影比例放大）；余烬从火团身上甩
 		// 被限流的一发不拖烟（正午里一道道暗烟划过亮天空，连放时同样是明暗跳变）
-		this.smoke.spacing = k > 0 ? METEOR_FLIGHT.smoke.spacing / Math.max( METEOR_FLIGHT.smoke.minScreen, proj ) : 1e9;
+		// 不画火舌时（low）烟迹密一倍（档位乘子 0.3 之后原来只剩 3 颗，读不出轨迹；ART-D6-FIX2 P2）
+		this.smoke.spacing = k > 0 ? METEOR_FLIGHT.smoke.spacing * ( this.tailOn ? 1 : METEOR_FLIGHT.smoke.lowSpacing ) / Math.max( METEOR_FLIGHT.smoke.minScreen, proj ) : 1e9;
 		this.smoke.ps.emitter.position.copy( this.pos ).addScaledVector( this.dir, - len * 0.95 ); // 火舌尖后面（不和火团、火舌叠在一起）
 		if ( this.embers ) this.embers.ps.emitter.position.copy( this.pos );
 		this.lightPos.copy( this.pos );
@@ -313,7 +320,9 @@ export class MeteorInstance extends VFXInstance {
 		// 被限流的一发震屏减到哑火档（连放时每 0.3 s 一次满幅震屏，正午近景里高反差的边跟着抖，也是明暗跳变）
 		const shake = H.shake * ( this.flash > 0 ? 1 : METEOR_DIM.shake );
 		this.director.emitHit( this, { point: this.to, power: H.power, index: 0, role: 'meteor', dir: this.dir, shake, hitStop: H.hitStop } );
-		this.child( 'impact', { position: this.to, floorY: this.floorY, dir: this.dir, scale: this.spawnScale, flash: this.flash } );
+		// 交接（ART-D6-FIX2 P1）：跟随光的强度与位置交给冲击的瞬时光源（同一盏灯接着亮、再往上升、再衰减），命中那一帧地面不暗一下
+		this.child( 'impact', { position: this.to, floorY: this.floorY, dir: this.dir, scale: this.spawnScale, flash: this.flash,
+			handoff: { light: this.lightPeak || 0, from: this.pos.clone() } } );
 
 	}
 
@@ -480,9 +489,11 @@ function impactGroundMaterial( U, crackTex, noise, size ) {
 
 /**
  * 冲击壳材质（贴地气浪，预乘，两面都画：近侧看外壁、远侧看内壁，读成一整圈）。几何是开口圆柱带（y 0 = 地面 .. 1 = 墙顶），按 (R, 墙高, R) 缩放。
- *   竖向剖面：贴地 12% 软起（贴地环接手）、墙顶 25% 以上软收（没有硬边的「罩子」轮廓）；
- *   竖向噪声条纹往上卷（热浪的扭曲感），按 erode 从顶上开始撕开；侧面（轮廓处）浓、正对相机处淡（看起来是一圈环，而不是一层膜盖在火团前面）。
- *   自发光 hot（(1 − x)³ × 放行系数）把前沿从白热烧到土色，之后按场景环境光上色（扬起来的土）。
+ *   ART-D6-FIX2 P1（连放时落在旧焦坑上读成「玻璃培养皿 / 饼干模」：半透明的整圈墙 + 一道干净的顶边）：
+ *   - 墙顶参差：每一列的顶高按沿圈一圈的低频噪声取（墙高的 0.4–1），从顶高的 1/4 处就开始往上淡，整圈没有一条连续的顶边；
+ *   - 一股股土柱：竖向噪声条纹按阈值断开（条纹之间是空的），不是一层连续的膜；
+ *   - 正对相机处只留 0.1（轮廓处浓）：圈里的地面不被一层灰膜罩住；
+ *   - 颜色：贴地暗（被扬起的土挡着光）、往上亮，按场景环境光上色；前沿刚扫出来时被火光烧成白热（hot，乘放行系数）。
  * U：a（透明度包络）、hot、erode、t、lit。
  */
 function shellMaterial( U, noise ) {
@@ -492,14 +503,20 @@ function shellMaterial( U, noise ) {
 	const facing = abs( dot( normalView, positionViewDirection ) );
 	const rimK = pow( float( 1 ).sub( facing ), 1.6 );
 	const y = positionGeometry.y; // 0（地面）.. 1（墙顶）
-	const n1 = texture( noise, vec2( uv().x.mul( 9 ), y.mul( 0.7 ).sub( U.t.mul( 1.4 ) ) ) ).level( 0 );
-	const n2 = texture( noise, vec2( uv().x.mul( 23 ).add( 0.31 ), y.mul( 1.3 ).sub( U.t.mul( 2.2 ) ) ) ).level( 0 );
+	const ux = uv().x; // 沿圈一圈 0..1
+	const n1 = texture( noise, vec2( ux.mul( 9 ), y.mul( 0.7 ).sub( U.t.mul( 1.4 ) ) ) ).level( 0 );
+	const n2 = texture( noise, vec2( ux.mul( 23 ).add( 0.31 ), y.mul( 1.3 ).sub( U.t.mul( 2.2 ) ) ) ).level( 0 );
 	const streak = n1.g.mul( 0.65 ).add( n2.r.mul( 0.35 ) );
-	const prof = smoothstep( 0.0, 0.12, y ).mul( pow( float( 1 ).sub( smoothstep( 0.25, 1.0, y ) ), 1.4 ) );
+	// 每一列的顶高（墙高的 0.4–1）：沿圈低频噪声 × 条纹，墙顶参差、没有连续的顶边
+	const col = texture( noise, vec2( ux.mul( 5 ).add( 0.17 ), 0.61 ) ).level( 0 );
+	const top = col.b.mul( 0.6 ).add( 0.4 ).mul( streak.mul( 0.5 ).add( 0.75 ) ).min( 1 );
+	const prof = smoothstep( 0.0, 0.1, y ).mul( float( 1 ).sub( smoothstep( top.mul( 0.25 ), top, y ) ) );
+	// 一股股土柱：条纹之间断开
+	const jets = smoothstep( 0.4, 0.62, streak );
 	const keep = smoothstep( U.erode, U.erode.add( 0.22 ), streak.sub( y.mul( 0.35 ) ).add( 0.3 ) );
-	const a = rimK.mul( 0.6 ).add( 0.22 ).mul( streak.mul( 0.7 ).add( 0.45 ) ).mul( keep ).mul( prof ).mul( U.a ).min( 1 );
+	const a = rimK.mul( 0.7 ).add( 0.1 ).mul( jets.mul( 0.8 ).add( 0.2 ) ).mul( keep ).mul( prof ).mul( U.a ).min( 1 );
 	const amb = mix( float( 0.5 ), float( 1 ), U.lit );
-	const dust = mix( color( L.dustMid ), color( L.shellDust ), streak ).mul( amb.mul( 0.8 ) );
+	const dust = mix( color( L.dustLo ), color( L.shellDust ), streak.mul( 0.6 ).add( y.mul( 0.5 ) ).min( 1 ) ).mul( amb.mul( 0.8 ) );
 	const hotRgb = color( L.shellHot ).mul( 1.8 );
 	const rgb = mix( dust, hotRgb, U.hot.mul( float( 1 ).sub( y.mul( 0.5 ) ) ) );
 	m.colorNode = rgb.mul( a );
@@ -573,12 +590,17 @@ export class MeteorImpactInstance extends VFXInstance {
 		gg.rotateX( - Math.PI / 2 );
 		this.ground = this.addMesh( new Mesh( gg, impactGroundMaterial( this.U, this.crackTex, this.noise, this.texSize ) ), 0.5 );
 		this.ground.renderOrder = RENDER_ORDER.ground;
+		// 贴地层叠放（ART-D6-FIX2 P1）：按出场先后排在 GROUND_STACK.impact 里（新一发的贴地环不被前几发的焦坑盖住），预警法阵总在冲击地面上面
+		this.groundKind = 'impact';
+		this.groundMesh = this.ground;
+		this.groundSeq = 0;
 		// 冲击壳（贴地气浪）：开口圆柱带（单位半径、y 0..1），按 (R, 墙高, R) 缩放
 		this.SU = { a: uniform( 0 ), hot: uniform( 0 ), erode: uniform( 0 ), t: uniform( 0 ), lit: uniform( 0 ) };
 		const sg = new CylinderGeometry( 1, 1, 1, 64, 3, true );
 		sg.translate( 0, 0.5, 0 );
 		this.shell = this.addMesh( new Mesh( sg, shellMaterial( this.SU, this.noise ) ), 0.6 );
-		this.shell.renderOrder = RENDER_ORDER.core + 0.5;
+		// 气浪画在爆炸下面（ART-D6-FIX2 P1）：原来 core + 0.5 压在火上，近侧那片墙像一层膜挡在火团前面（「火团坐在玻璃皿里」）
+		this.shell.renderOrder = RENDER_ORDER.body - 0.5;
 		// 爆炸：有烘焙图集（high / med）用组合；没有（low）用纯单帧
 		const tiles = this.noise;
 		this.baked = hasAtlas( 'explosion' );
@@ -720,6 +742,9 @@ export class MeteorImpactInstance extends VFXInstance {
 		this.U.lit.value = this.SU.lit.value = lit;
 		this.RU.amb.value = 0.65 + 0.5 * lit;
 		this.ambLum = amb.lum === null ? 0.45 : Math.min( 1, Math.max( 0.04, amb.lum * 1.6 ) );
+		// 贴地层叠放：这一发最新，排到在场冲击地面的最上面
+		this.groundSeq = nextGroundSeq( d );
+		restackGround( d, 'impact', RENDER_ORDER.ground );
 		// 位置
 		this.ground.position.set( this.center.x, this.floorY + 0.014 * S, this.center.z );
 		this.ground.scale.setScalar( S );
@@ -728,8 +753,10 @@ export class MeteorImpactInstance extends VFXInstance {
 		this.shell.visible = T.shell && this.full;
 		this.rocks.position.set( this.center.x, this.floorY, this.center.z );
 		const B = I.blast;
-		this.blast.position.set( this.center.x, this.floorY + B.lift * S, this.center.z );
-		this.blast.scale.setScalar( B.size * S * ( T.blastScale ?? 1 ) * ( 0.55 + 0.45 * this.mag ) );
+		// 单帧爆炸（low）中心抬到火团头着地时的高度附近（它的火团是正圆、下半截被贴地软边淡掉，压在 −0.06 m 时命中那一帧比火团头矮一截）
+		this.blast.position.set( this.center.x, this.floorY + ( this.baked ? B.lift : B.liftSprite ) * S, this.center.z );
+		this.blastBase = S * ( T.blastScale ?? 1 ) * ( 0.55 + 0.45 * this.mag );
+		this.blast.scale.setScalar( B.size * this.blastBase );
 		this.blastOff.value = ( 0.5 - this.blast.center.y ) * this.blast.scale.y;
 		this.blast.visible = true;
 		this.dustOn = T.dust && !! this.dust && this.full;
@@ -772,10 +799,11 @@ export class MeteorImpactInstance extends VFXInstance {
 		this.light = null;
 		if ( this.flash > 0 ) {
 
-			this.lightPos.set( this.center.x, this.floorY + 0.8 * S, this.center.z );
-			const LI = I.light;
-			this.light = d.light( { position: this.lightPos, color: 0xff9a50, intensity: LI.intensity * this.flash * S * S * ( 1 - 0.6 * lit ), distance: LI.distance * S,
-				env: { attack: LI.attack, hold: LI.hold, release: LI.release, releaseEase: 'outQuad' } } );
+			const LI = I.light, hand = p.handoff || null;
+			this.lightLift0 = hand && hand.from ? Math.min( LI.lift, Math.max( 0, ( hand.from.y - this.floorY ) / S ) ) : LI.lift;
+			this.lightPos.set( this.center.x, this.floorY + this.lightLift0 * S, this.center.z );
+			this.light = d.light( { position: this.lightPos, color: 0xff9a50, intensity: Math.max( LI.intensity * this.flash * S * S * ( 1 - 0.6 * lit ), hand ? hand.light : 0 ),
+				distance: LI.distance * S, follow: this.lightPos, env: { attack: LI.attack, hold: LI.hold, release: LI.release, releaseEase: 'outQuad' } } );
 
 		}
 
@@ -805,6 +833,8 @@ export class MeteorImpactInstance extends VFXInstance {
 		U.ringA.value = this.full ? groundRingFade( t ) : 0;
 		U.warm.value = Math.exp( - t / 0.18 ) * k;
 		U.fade.value = groundFade( t );
+		// 瞬时光源从陨石跟随光的高度升到 light.lift（火团往上翻）
+		if ( this.light ) this.lightPos.y = this.floorY + S * ( this.lightLift0 + ( I.light.lift - this.lightLift0 ) * easeOutCubic( t / I.light.rise ) );
 		// 冲击壳
 		const shellOn = this.T.shell && this.full && t < I.shell.life;
 		this.shell.visible = shellOn;
@@ -823,15 +853,18 @@ export class MeteorImpactInstance extends VFXInstance {
 		const B = I.blast, BU = this.blast.material.userData.u;
 		const fl = envelope( t, B.flash ) * B.flash.peak * k;
 		const hot = this.full ? 0.1 + 0.9 * k : METEOR_DIM.blast;
+		// 命中那一刻最亮、和火团头一样大，之后往外长、亮度只往下走（meteor-core blastEnvelope，ART-D6-FIX2 P1 / P2 量级）；
+		// low 不长（blastGrow false）：面片一长，崩出来的碎石就落在爆炸面片里，爆炸 + 地面 + 碎石叠到 low 上限 3 层
+		const env = blastEnvelope( t, k, this.T.blastGrow !== false ), boost = env.gain;
 		let smokeW = 0;
 		// 爆炸从它自己时间线的 lead 秒处起播：命中那一帧火已经是一大团（陨石本身就大），之后只往下走 —— 块亮度单调衰减，不在命中后再亮一次
-		const tb = t + B.lead;
+		const tb = t + ( this.baked ? B.lead : B.leadSprite );
 		const kk = clamp01( tb / this.duration );
 		if ( this.baked ) {
 
 			const frame = burstFrame( tb ), u = frame / ( this.track.length - 1 );
 			const c = burstCurves( u, { track: this.track, frame, fireRadius: this.fireRadius } );
-			const w = sstep( 0.34, 0.62, u ), g = B.gain * hot * ( 1 - w ) + B.smoke * Math.min( 1.0, this.ambLum * 2.2 ) * w;
+			const w = sstep( 0.34, 0.62, u ), g = B.gain * hot * boost * ( 1 - w ) + B.smoke * Math.min( 1.0, this.ambLum * 2.2 ) * w;
 			smokeW = w;
 			BU.frame.value = frame;
 			BU.t.value = u;
@@ -842,14 +875,15 @@ export class MeteorImpactInstance extends VFXInstance {
 			BU.cool.value.set( c.cool[ 0 ], c.cool[ 1 ], c.cool[ 2 ] );
 			BU.hot.value = 1 + ( c.hot - 1 ) * k * 0.6; // 白热核收一点（近景高亮 <= 8%）
 			BU.tint.value.set( c.baseTint[ 0 ] * g, c.baseTint[ 1 ] * g, c.baseTint[ 2 ] * g );
-			BU.gain.value = B.gain * hot;
+			BU.gain.value = B.gain * hot * boost;
 			BU.smoke.value = w;
 
 		} else {
 
 			const c = spriteBurstCurves( kk ), f = c.fire, s = c.smoke, dp = dissolveParams( s.dissolve ), amb = Math.min( 1.0, this.ambLum * 2.2 );
 			BU.t.value = kk;
-			BU.fScale.value = f.scale;
+			// 命中那一帧火团就撑满（不小于 fire0，和火团头一样大），之后按曲线只长不缩（ART-D6-FIX2 P1：low 命中那一帧原来比火团头小一圈）
+			BU.fScale.value = Math.max( f.scale, B.fire0 );
 			BU.fAmp.value = f.amp;
 			BU.fThreshold.value = f.threshold;
 			BU.cool.value.set( f.cool[ 0 ], f.cool[ 1 ], f.cool[ 2 ] );
@@ -864,15 +898,21 @@ export class MeteorImpactInstance extends VFXInstance {
 			const SM = SPRITE_BURST.smoke, base = s.lift * amb, glow = s.glow * hot, tn = SMOKE_TINT;
 			BU.lit.value.set( tn[ 0 ] * base + SM.warm[ 0 ] * glow, tn[ 1 ] * base + SM.warm[ 1 ] * glow, tn[ 2 ] * base + SM.warm[ 2 ] * glow );
 			smokeW = sstep( 0.25, 0.6, kk );
-			BU.gain.value = B.gain * hot * 0.8; // 单帧火团没有烘焙序列的烟遮着，火亮得更久：收一点
+			BU.gain.value = B.gain * hot * boost * 0.8; // 单帧火团没有烘焙序列的烟遮着，火亮得更久：收一点
 
 		}
 
 		BU.flash.value = fl;
+		// 爆炸往外长（ART-D6-FIX2 P2 量级）：命中那一帧和火团头一样大（size），growT 秒里 easeOutCubic 长到 grow（火团的 2.5 倍以上），贴地软边的补偿跟着改
+		const bs = env.size * this.blastBase;
+		this.blast.scale.setScalar( bs );
+		this.blastOff.value = ( 0.5 - this.blast.center.y ) * bs;
 		// 烟（ART-D6-FIX P2）：转烟后薄一点，亮场再薄一点（正午近景里一发的「爆炸转烟」+ 扬尘就盖住半屏，连放时积成一大片蓝灰雾）；
 		// 哑火：火 0.75、烟 METEOR_DIM.smoke
 		const thin = 1 - SMOKE_THIN * smokeW * ( 0.5 + 0.5 * this.lit );
-		BU.fade.value = ( 1 - sstep( 0.9, 1, kk ) ) * thin * ( this.full ? 1 : 0.75 + ( METEOR_DIM.smoke - 0.75 ) * smokeW );
+		// 亮场里转烟后半段早点散（ART-D6-FIX2 P2：正午近景命中后 1.2–1.6 s 上升的烟盖在蓝天上读成左上 1/3 屏的一层蓝灰薄雾；爆炸放大后更明显）
+		const late = 1 - SMOKE_LATE * this.lit * sstep( 0.5, 0.92, kk );
+		BU.fade.value = ( 1 - sstep( 0.9, 1, kk ) ) * thin * late * ( this.full ? 1 : 0.75 + ( METEOR_DIM.smoke - 0.75 ) * smokeW );
 		this.blast.visible = tb < this.duration;
 		// 贴地尘团（ambient 时钟，比火晚一拍）
 		if ( this.dust ) {
@@ -883,13 +923,13 @@ export class MeteorImpactInstance extends VFXInstance {
 			if ( on ) {
 
 				const c = dustCurves( u ), dp = dissolveParams( c.dissolve ), du = this.dust.material.userData.u;
-				this.dust.scale.set( D.size * S * c.sx, D.size * S * c.sy, 1 );
+				this.dust.scale.set( D.size * S * c.sx, D.size * S * c.sy * D.squash, 1 ); // 压矮（ART-D6-FIX2 P2：贴地尘团升到木桩两倍高，正午里盖在天空上读成一层薄雾）
 				du.t.value = u;
 				du.amp.value = c.amp;
 				du.threshold.value = dp.threshold;
 				du.fade.value = dp.fade;
 				// 出场慢慢浓起来（共用曲线 dustCurves 是一出来就 55%：5.6 m 的尘团在近景一帧盖住一大片 = 一次明暗跳变），火光暖色也慢慢退
-				du.appear.value = sstep( 0, 0.22, u ) * D.alpha * ( 1 - SMOKE_THIN * this.lit ); // 亮场薄一点（同爆炸的烟）
+				du.appear.value = sstep( 0, 0.22, u ) * D.alpha * ( 1 - SMOKE_THIN * this.lit ) * ( 1 - SMOKE_LATE * this.lit * sstep( 0.25, 0.75, u ) ); // 亮场薄一点、后半段早点散（同爆炸的烟）
 				const fc = lin( 0xff9a50 ), w = k * 0.7 * ( 1 - sstep( 0, 0.6, u ) );
 				du.warm.value.set( fc[ 0 ] * w, fc[ 1 ] * w, fc[ 2 ] * w );
 

@@ -5,6 +5,7 @@
 //   被限流的一发不点灯不放余烬、命中只发一次 hit 事件；示范清单里 D6 已启用；d6.budget.json 的硬读数。
 //   ART-D6-FIX：闪光闸（两段闪光隔开 > 1 s）、法阵收尾（向圆心收拢、外圈留到命中前一帧）、贴地气浪（矮墙、透明度快衰）、陨石着地、
 //   暗画的弱化版（还有火色、震屏减档）、法阵 flash 参数不占额度；预算 overdraw 留 1 层余量、闪光矩阵记实际种子。
+//   ART-D6-FIX2：闪光闸按段数限、按 director 共享、法阵缺省自动过闸；贴地层按出场先后叠放；命中那一帧不暗（爆炸包络、光源交接）；法阵合拢没有缺口。
 //
 // 运行：node --test "tests/engine/*.test.mjs"
 import test from 'node:test';
@@ -42,6 +43,7 @@ const { loadAtlasSet } = await imp( 'code/threejs/atlas.js' );
 const MC = await imp( 'code/threejs/recipes/meteor-core.js' );
 const M12 = await imp( 'code/threejs/recipes/M12-telegraph.js' );
 const C13 = await imp( 'code/threejs/recipes/C13-meteor.js' );
+const { RENDER_ORDER: C13_RENDER_ORDER } = await imp( 'code/threejs/shade-core.js' );
 
 const fileFetch = async ( url ) => {
 
@@ -394,15 +396,31 @@ test( 'd6.budget.json：高亮 <= 8%、闪光 <= 3 次/秒（含闪光矩阵）�
 // ART-D6-FIX（首审 FAIL 返修）
 // ---------------------------------------------------------------------------------------------------------------------
 
-test( 'FIX P0-1 闪光闸：一发整招的两段闪光（法阵出场、命中）和已放行的任何一发都隔开 > 1 s；常规节奏（4 s 一发）每发都放行', () => {
+test( 'FIX P0-1 / FIX2 闪光闸：任意 1.1 s 宽的窗里最多 2 段闪光（法阵出场、命中）；放行的两发隔 > 2 s，gap 2.5 / 3.0 每发都放行；时间倒退自动清空', () => {
 
 	const spans = MC.meteorFlashSpans( 0 );
 	assert.equal( spans.length, 2 );
 	assert.ok( spans[ 0 ][ 0 ] === 0 && spans[ 0 ][ 1 ] >= MC.SIGIL.strokes.runes[ 1 ] - 1e-9, '法阵段盖住笔画画出来的 0.6 s' );
 	assert.ok( spans[ 1 ][ 0 ] <= MC.METEOR_BEATS.hit - 0.1 && spans[ 1 ][ 1 ] >= MC.METEOR_BEATS.hit + 0.5, '命中段盖住逼近 → 冲击' );
 	assert.ok( MC.METEOR_FLASH_SEPARATION > 1, '测量器 1 s 闭区间窗 + 余量' );
-	const dist = ( a, b ) => Math.max( 0, Math.max( a[ 0 ], b[ 0 ] ) - Math.min( a[ 1 ], b[ 1 ] ) );
-	for ( const gap of [ 0.25, 0.3, 0.4, 0.5, 0.7, 1.0, 1.6 ] ) {
+	assert.equal( MC.METEOR_FLASH_CAP, 2 );
+	// 窗口里最多几段：所有段的起止点都试一遍窗口起点
+	const maxInWindow = ( casts ) => {
+
+		const all = casts.flatMap( ( t ) => MC.meteorFlashSpans( t ) );
+		let best = 0;
+		for ( const [ a0 ] of all ) for ( const w of [ a0 - MC.METEOR_FLASH_SEPARATION, a0 ] ) {
+
+			best = Math.max( best, all.filter( ( [ a, b ] ) => a <= w + MC.METEOR_FLASH_SEPARATION && b >= w ).length );
+
+		}
+
+		for ( const [ , b0 ] of all ) best = Math.max( best, all.filter( ( [ a, b ] ) => a <= b0 + MC.METEOR_FLASH_SEPARATION && b >= b0 ).length );
+		return best;
+
+	};
+
+	for ( const gap of [ 0.25, 0.3, 0.4, 0.5, 0.7, 1.0, 1.6, 2.0, 2.1, 2.5, 3.0 ] ) {
 
 		const g = new MC.MeteorFlashGate();
 		const ok = [];
@@ -419,11 +437,9 @@ test( 'FIX P0-1 闪光闸：一发整招的两段闪光（法阵出场、命中�
 		}
 
 		assert.ok( ok.length >= 2, `gap ${gap} 放行了 ${ok}` );
-		for ( let i = 0; i < ok.length; i ++ ) for ( let j = 0; j < i; j ++ ) {
-
-			for ( const a of MC.meteorFlashSpans( ok[ i ] ) ) for ( const b of MC.meteorFlashSpans( ok[ j ] ) ) assert.ok( dist( a, b ) > 1, `gap ${gap}：${ok[ j ]} 与 ${ok[ i ]} 的闪光段只隔 ${dist( a, b )} s` );
-
-		}
+		for ( let i = 1; i < ok.length; i ++ ) assert.ok( ok[ i ] - ok[ i - 1 ] > 2.0, `gap ${gap}：放行间隔 ${ok[ i ] - ok[ i - 1 ]} s` );
+		assert.ok( maxInWindow( ok ) <= MC.METEOR_FLASH_CAP, `gap ${gap}：一个窗里 ${maxInWindow( ok )} 段` );
+		if ( gap >= 2.1 ) assert.equal( ok.length, 40, `gap ${gap} 每发都放行（原来 2.5 / 3.0 隔一发哑一发）` );
 
 	}
 
@@ -435,8 +451,124 @@ test( 'FIX P0-1 闪光闸：一发整招的两段闪光（法阵出场、命中�
 
 	}
 
+	assert.ok( ! g.admits( 20.5 ) );
+	assert.ok( g.admits( 0.2 ), '时间倒退（director.reset / seek）：旧记录清空' );
+	g.grant( 0.2 );
+	assert.equal( g.granted.length, 1 );
 	g.reset();
 	assert.ok( g.admits( 0 ) );
+
+} );
+
+test( 'FIX2 P2 闪光闸按 director 共享、法阵按整招申请时缺省自动过闸：没过闸的暗画、不占 Director 额度；gate: null 才不过闸', async () => {
+
+	const d = await makeDirector( 'high' );
+	const d2 = await makeDirector( 'high' );
+	assert.equal( MC.meteorFlashGate( d ), MC.meteorFlashGate( d ), '同一个 director 同一个闸' );
+	assert.notEqual( MC.meteorFlashGate( d ), MC.meteorFlashGate( d2 ), '不跨 director' );
+	const pos = new THREE.Vector3( 4, 0, - 0.5 ), units = 1 + MC.METEOR_FLASH_UNITS;
+	const s1 = instOf( d, d.spawn( 'sigil', { position: pos, floorY: 0, flashUnits: units } ) );
+	assert.equal( s1.flash, 1 );
+	assert.equal( s1.gated, false );
+	assert.equal( d.flashLimiter.count( d.time ), units );
+	d.tick( 0.5 );
+	// 另一个「施法者」0.5 s 后施放：同一个闸拒掉 → 暗画，不去 Director 申请
+	const s2 = instOf( d, d.spawn( 'sigil', { position: pos.clone().add( new THREE.Vector3( 1, 0, 0 ) ), floorY: 0, flashUnits: units } ) );
+	assert.equal( s2.gated, true );
+	assert.equal( s2.flash, 0 );
+	assert.equal( s2.U.lum.value, MC.SIGIL.dim );
+	assert.equal( d.flashLimiter.count( d.time ), units, '没占额度' );
+	// 单份申请（不是陨石整招）不过闸
+	const s3 = instOf( d, d.spawn( 'sigil', { position: pos, floorY: 0 } ) );
+	assert.equal( s3.gated, false );
+	// gate: null 不过闸（这一秒额度已用完，被 Director 拒）
+	const s4 = instOf( d, d.spawn( 'sigil', { position: pos, floorY: 0, flashUnits: units, gate: null } ) );
+	assert.equal( s4.gated, false );
+	assert.equal( s4.flash, 0 );
+
+} );
+
+test( 'FIX2 P1 贴地层叠放：冲击地面按出场先后排（新一发的贴地环不被旧焦坑盖住），预警法阵总在冲击地面上面，都在 ground 与 smoke 之间', async () => {
+
+	const off = MC.groundStackOffsets( 4, MC.GROUND_STACK.impact );
+	for ( let i = 1; i < off.length; i ++ ) assert.ok( off[ i ] > off[ i - 1 ] );
+	assert.ok( MC.groundStackOffsets( 30, MC.GROUND_STACK.impact ).every( ( x ) => x <= MC.GROUND_STACK.impact[ 1 ] ) );
+	assert.ok( MC.GROUND_STACK.impact[ 1 ] < MC.GROUND_STACK.telegraph[ 0 ] && MC.GROUND_STACK.telegraph[ 1 ] < 1 );
+	const d = await makeDirector( 'high' );
+	const P = ( x ) => new THREE.Vector3( 4 + x, 0, - 0.5 );
+	const imp1 = instOf( d, d.spawn( 'impact', { position: P( 0 ), floorY: 0, flash: 0 } ) );
+	const sg1 = instOf( d, d.spawn( 'sigil', { position: P( 0.3 ), floorY: 0, flash: 0 } ) );
+	d.tick( 0.1 );
+	const imp2 = instOf( d, d.spawn( 'impact', { position: P( - 0.4 ), floorY: 0, flash: 0 } ) );
+	const sg2 = instOf( d, d.spawn( 'sigil', { position: P( 0.1 ), floorY: 0, flash: 0 } ) );
+	const ro = [ imp1.ground, imp2.ground, sg1.plane, sg2.plane ].map( ( m ) => m.renderOrder );
+	for ( let i = 1; i < ro.length; i ++ ) assert.ok( ro[ i ] > ro[ i - 1 ], `叠放次序 ${ro}` );
+	assert.ok( ro[ 0 ] >= C13_RENDER_ORDER.ground && ro[ 3 ] < C13_RENDER_ORDER.smoke );
+
+} );
+
+test( 'FIX2 P1 命中那一帧不暗：爆炸从火团头的亮度、大小起步，之后亮度单调回落、大小单调长到 >= 1.5 倍（low 不长）；跟随光的强度和高度交给冲击的光源', async () => {
+
+	const B = MC.METEOR_IMPACT.blast, F = MC.METEOR_FLIGHT;
+	const e0 = MC.blastEnvelope( 0 );
+	assert.equal( e0.size, B.size );
+	assert.ok( B.gain * e0.gain >= F.head.gain1, `命中那一刻爆炸火的亮度 ${B.gain * e0.gain} >= 火团头 ${F.head.gain1}` );
+	for ( const grow of [ true, false ] ) {
+
+		let prev = MC.blastEnvelope( 0, 1, grow );
+		for ( let t = 1 / 120; t <= 2; t += 1 / 120 ) {
+
+			const e = MC.blastEnvelope( t, 1, grow );
+			assert.ok( e.gain <= prev.gain + 1e-12 && e.size >= prev.size - 1e-12, `t ${t}` );
+			prev = e;
+
+		}
+
+		assert.ok( grow ? prev.size >= 1.5 * B.size : prev.size === B.size );
+
+	}
+
+	assert.ok( MC.blastEnvelope( 0, 0 ).gain === 1, '被限流的一发不加亮' );
+	assert.equal( MC.meteorTier( 'low' ).blastGrow, false );
+	// 实例：命中那一步冲击的光源接住跟随光（强度不降、从火团头的高度起）
+	const d = await makeDirector( 'high' );
+	const pos = new THREE.Vector3( 4, 0, - 0.5 );
+	const sg = d.spawn( 'sigil', { position: pos, floorY: 0, hitAt: 0.5, flashUnits: 1 + MC.METEOR_FLASH_UNITS } );
+	const m = instOf( d, d.spawn( 'meteor', { position: pos, from: pos.clone().add( new THREE.Vector3( 6, 4, - 4 ) ), flight: 0.5, floorY: 0, telegraph: sg } ) );
+	let imp = null;
+	for ( let k = 0; k < 120 && ! imp; k ++ ) {
+
+		d.tick( 1 / 120 );
+		imp = d._all.find( ( i ) => i.def.id === 'impact' && i.slot && i.slot.active ) || null;
+
+	}
+
+	// 跟随光最后一步的强度与位置（命中那一步陨石还在算 lightPeak、pos，之后不再改）
+	const lastPeak = m.lightPeak, lastY = m.pos.y;
+	assert.ok( imp && imp.light, '冲击点了灯' );
+	assert.ok( lastPeak > MC.METEOR_IMPACT.light.intensity * 0.5 );
+	assert.ok( imp.light.peak >= lastPeak - 1e-9, `冲击光源 ${imp.light.peak} >= 跟随光 ${lastPeak}` );
+	assert.ok( Math.abs( imp.lightLift0 - lastY ) <= 0.02 && imp.lightLift0 < MC.METEOR_IMPACT.light.lift, `光源从 ${imp.lightLift0} m 起（火团头 ${lastY} m）` );
+
+} );
+
+test( 'FIX2 P2 法阵按弧长揭示合拢时没有缺口：revealOn(1, 1) = 1、revealOn(x, 0) = 0、对 x 单调不增', () => {
+
+	for ( const soft of [ 0.01, 0.012, 0.02 ] ) {
+
+		assert.equal( MC.revealOn( 1, 1, soft ), 1 );
+		assert.equal( MC.revealOn( 0.999, 1, soft ), 1 );
+		for ( const x of [ 0, 0.3, 1 ] ) assert.equal( MC.revealOn( x, 0, soft ), 0 );
+		let prev = 1;
+		for ( let x = 0; x <= 1; x += 0.01 ) {
+
+			const v = MC.revealOn( x, 0.5, soft );
+			assert.ok( v <= prev + 1e-12 );
+			prev = v;
+
+		}
+
+	}
 
 } );
 

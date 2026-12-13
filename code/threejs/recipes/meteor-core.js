@@ -181,9 +181,9 @@ export const METEOR_FLIGHT = Object.freeze( {
 	lunge: 0.45,
 	start: Object.freeze( { away: 22, side: - 14, up: 7.5 } ),
 	radius: 0.44,
-	head: Object.freeze( { size: 5.0, gain0: 0.55, gain1: 1.25, halo0: 0.12, halo1: 0.34 } ),
+	head: Object.freeze( { size: 5.0, gain0: 0.55, gain1: 1.25, halo0: 0.12, halo1: 0.34, stretch: 0.8 } ),
 	tail: Object.freeze( { width: 4.2, root: 0.16, perSpeed: 0.2, min: 2.2, max: 6.2, gain: 1.5 } ),
-	smoke: Object.freeze( { spacing: 1.0, minScreen: 0.35, life: Object.freeze( [ 0.7, 1.0 ] ), width: Object.freeze( [ 0.26, 0.5 ] ) } ),
+	smoke: Object.freeze( { spacing: 1.0, lowSpacing: 0.5, minScreen: 0.35, life: Object.freeze( [ 0.7, 1.0 ] ), width: Object.freeze( [ 0.26, 0.5 ] ) } ),
 	embers: Object.freeze( { rate: 46, life: Object.freeze( [ 0.35, 0.8 ] ), speed: Object.freeze( [ 1.2, 4.2 ] ), size: Object.freeze( [ 0.07, 0.15 ] ) } ),
 	light: Object.freeze( { peak0: 1.5, peak1: 9, distance: 11, color: 0xff8a3a } ),
 	contact: 0.5,
@@ -196,7 +196,7 @@ export const METEOR_FLIGHT = Object.freeze( {
  *   shake  命中震屏倍率：连放时每 0.3 s 一次满幅震屏，正午近景里画面里的高反差边（木桩、地砖）跟着抖，也是明暗跳变的来源之一
  *   blast  哑火爆炸的亮度（命中那一下的暗火）与烟量倍率（正午连放时一发发的烟积成一大片灰雾）
  */
-export const METEOR_DIM = Object.freeze( { fire: 0.42, size: 0.7, shake: 0.25, blast: 0.3, smoke: 0.45 } );
+export const METEOR_DIM = Object.freeze( { fire: 0.42, size: 0.7, shake: 0.25, blast: 0.36, smoke: 0.45 } );
 
 /** 飞行进度 u（0..1）→ 走过的路程比例。 */
 export function flightProgress( u, F = METEOR_FLIGHT ) {
@@ -226,10 +226,10 @@ export function flightSpeed( u, d, F = METEOR_FLIGHT ) {
 export const METEOR_IMPACT = Object.freeze( {
 	shell: Object.freeze( { r0: 0.2, r1: 2.0, life: 0.45, height: 0.2, maxHeight: 0.36 } ),
 	ring: Object.freeze( { life: 0.62, width0: 0.7, width1: 0.24 } ),
-	blast: Object.freeze( { size: 2.7, lift: - 0.06, gain: 0.56, smoke: 0.8, lead: 0.12, flash: Object.freeze( { attack: 0, hold: 0.03, release: 0.16, peak: 0.12 } ) } ),
-	dust: Object.freeze( { size: 5.6, delay: 0.42, life: 1.45, alpha: 0.85, color: 0xa8957e } ),
+	blast: Object.freeze( { size: 2.7, grow: 4.2, growT: 0.6, lift: - 0.06, gain: 0.56, smoke: 0.8, lead: 0.12, leadSprite: 0.24, fire0: 0.92, liftSprite: 0.12, boost: 1.5, boostTau: 0.07, dim: 1.5, flash: Object.freeze( { attack: 0, hold: 0.03, release: 0.16, peak: 0.12 } ) } ),
+	dust: Object.freeze( { size: 5.6, squash: 0.72, delay: 0.42, life: 1.45, alpha: 0.85, color: 0xa8957e } ),
 	crater: 0.62, char: 1.35, heat: 0.55,
-	light: Object.freeze( { intensity: 7, distance: 9, attack: 0, hold: 0.06, release: 0.9 } ),
+	light: Object.freeze( { intensity: 7, distance: 9, attack: 0, hold: 0.06, release: 0.9, lift: 0.8, rise: 0.2 } ),
 	// shake（ART-D6-FIX P0-1）：0.9 → 0.6。震屏按 trauma² 走（0.81 → 0.36），正午近景里木桩、地砖的高反差边跟着 12–19 Hz 抖，
 	// 命中后逐帧亮暗交替（seed 3、gap 0.3 实测 5.20–5.28 s 连续 6 帧各翻一次 = 3 次 / 秒）；比 D5 落地（0.55）略重，仍是全套最重的一下
 	hit: Object.freeze( { power: 2, shake: 0.6, hitStop: 0.08 } ),
@@ -237,9 +237,11 @@ export const METEOR_IMPACT = Object.freeze( {
 } );
 
 /**
- * 一发陨石申请几份闪光额度（Director.requestFlash 每份占 1 秒窗口里的一个名额，3 个封顶）：近景实测一发读出 2 次明暗跳变
+ * 一发陨石申请几份闪光额度（Director.requestFlash 每份占 1 秒窗口里的一个名额，3 个封顶）。首版近景实测一发读出 2 次明暗跳变
  * （陨石逼近把画面照亮 → 命中前后的火光起落一对；爆炸翻滚、碎屑飞出又一对），所以按 2 份申请、要么全放行要么全不放行。
- * D6 里整招在法阵出场时一次申请 1（法阵笔画画出来那一下）+ 这 2 份，连放时 1 秒里最多放行 1 发完整的，被拒的那几发整招暗画 / 哑火。
+ * ART-D6-FIX2 修掉命中那一帧的暗谷（跟随光交给冲击的光源、爆炸从火团头的亮度起步再单调回落）后单发近景读 1，仍按 2 份申请：
+ * 命中段在 1 秒窗里占 2 个名额，同一秒里别的特效只剩 1 个（留余量，不按刚好够用申请）。
+ * D6 里整招在法阵出场时一次申请 1（法阵笔画画出来那一下）+ 这 2 份，被拒 / 没过闪光闸的那几发整招暗画 / 哑火。
  */
 export const METEOR_FLASH_UNITS = 2;
 
@@ -257,42 +259,91 @@ export function meteorFlashSpans( t0 = 0, hitAt = METEOR_BEATS.hit, S = SIGIL ) 
 
 /** 闪光段之间至少隔开多少秒：测量器（WCAG 2.3.1 近似）按 1 秒闭区间滑窗数，多留 0.1 s 余量（实际帧时刻抖动、读回 1–3 帧延迟）。 */
 export const METEOR_FLASH_SEPARATION = 1.1;
+/** 任意一个 separation 宽的窗里最多落几段闪光（每段按 1 次算：单发近景实测法阵出场 + 命中合起来读 1 次，按段数算是往严里算）。 */
+export const METEOR_FLASH_CAP = 2;
 
-/**
- * 闪光闸（ART-D6-FIX P0-1「同一窗口只放一次峰值」）：一发整招只有它的两段闪光（meteorFlashSpans）和之前放行的每一发的两段都隔开
- * > separation 秒才放行，放行的再去 Director 申请 1 + METEOR_FLASH_UNITS 份额度（全局还要跟别的特效分）；没放行的整招暗画 / 哑火。
- * 这样按画面上真的亮的时刻管，1 秒窗里最多只落一段（法阵出场 1 对或冲击 2 对），任何节奏下 <= 2 次 / 秒；常规节奏（4 s 一发）每发都放行。
- * 纯逻辑：admits(t) 只问不记，grant(t) 记下放行的那一发。
- */
-export class MeteorFlashGate {
+/** spans 里有没有 cap + 1 段（至少一段是 mine 的）能被同一个 sep 宽的窗同时碰到：max(起) − min(止) <= sep。 */
+function crowded( mine, others, cap, sep ) {
 
-	constructor( { separation = METEOR_FLASH_SEPARATION, hitAt = METEOR_BEATS.hit } = {} ) {
+	const all = mine.map( ( s ) => [ s, true ] ).concat( others.map( ( s ) => [ s, false ] ) );
+	const k = cap + 1, pick = [];
+	const walk = ( from ) => {
 
-		this.separation = separation;
-		this.hitAt = hitAt;
-		this.granted = [];
+		if ( pick.length === k ) {
 
-	}
+			if ( ! pick.some( ( x ) => x[ 1 ] ) ) return false;
+			let a = - Infinity, b = Infinity;
+			for ( const [ s ] of pick ) {
 
-	admits( t ) {
+				a = Math.max( a, s[ 0 ] );
+				b = Math.min( b, s[ 1 ] );
 
-		const mine = meteorFlashSpans( t, this.hitAt );
-		for ( const g of this.granted ) for ( const b of meteorFlashSpans( g, this.hitAt ) ) for ( const a of mine ) {
+			}
 
-			if ( Math.max( a[ 0 ], b[ 0 ] ) - Math.min( a[ 1 ], b[ 1 ] ) <= this.separation ) return false;
+			return a - b <= sep + 1e-9; // 浮点：恰好隔 sep 的也算挤（大时刻上 15.95 − 14.85 会算成 1.0999…）
 
 		}
 
-		return true;
+		for ( let i = from; i < all.length; i ++ ) {
+
+			pick.push( all[ i ] );
+			const hit = walk( i + 1 );
+			pick.pop();
+			if ( hit ) return true;
+
+		}
+
+		return false;
+
+	};
+
+	return walk( 0 );
+
+}
+
+/**
+ * 闪光闸（ART-D6-FIX P0-1「同一窗口只放一次峰值」；ART-D6-FIX2 改成按段数限、按 director 共享）：
+ * 一发整招的两段闪光（meteorFlashSpans）加上之前放行的各发的段，任意一个 separation（1.1 s）宽的窗里最多 cap（2）段才放行；
+ * 放行的再去 Director 申请 1 + METEOR_FLASH_UNITS 份额度（全局还要跟别的特效分）；没放行的整招暗画 / 哑火。
+ *   原来要求「和已放行的每一段都隔开 > 1.1 s」：放行的两发至少隔 3.45 s（gap 2.5 s 时隔一发哑一发）。
+ *   现在：一发自己的两段已占 2，第三段（上一发的命中段或下一发的法阵段）不能落进同一个窗 → 放行的两发隔 > 2.0 s 就行
+ *   （gap 2.5 / 3.0 s 每发都放行，连放 0.3 s 一发时每 2.1 s 放行一发）；1 秒窗里仍最多 1 发放行，读数按段数算 <= 2 次 / 秒。
+ * 纯逻辑：admits(t, hitAt) 只问不记，grant(t, hitAt) 记下放行的那一发；时间倒退（director.reset / 实验室 seek）时自动清空。
+ * 游戏里多个施法者要共用同一个闸：用 meteorFlashGate(director) 取（按 director 各一个）；M12 法阵按 1 + METEOR_FLASH_UNITS 份申请时自动接这个闸。
+ */
+export class MeteorFlashGate {
+
+	constructor( { separation = METEOR_FLASH_SEPARATION, hitAt = METEOR_BEATS.hit, cap = METEOR_FLASH_CAP } = {} ) {
+
+		this.separation = separation;
+		this.hitAt = hitAt;
+		this.cap = cap;
+		this.granted = []; // { t, spans }
 
 	}
 
-	grant( t ) {
+	_rewind( t ) {
 
-		this.granted.push( t );
-		// 只留还可能挨得上的几发（两段最远相隔 hitAt + 0.75 s）
-		const keep = t - ( this.hitAt + 0.75 + this.separation + 1 );
-		while ( this.granted.length && this.granted[ 0 ] < keep ) this.granted.shift();
+		const last = this.granted[ this.granted.length - 1 ];
+		if ( last && t < last.t - 1e-6 ) this.granted.length = 0;
+
+	}
+
+	admits( t, hitAt = this.hitAt ) {
+
+		this._rewind( t );
+		const others = [];
+		for ( const g of this.granted ) others.push( ...g.spans );
+		return ! crowded( meteorFlashSpans( t, hitAt ), others, this.cap, this.separation );
+
+	}
+
+	grant( t, hitAt = this.hitAt ) {
+
+		this._rewind( t );
+		this.granted.push( { t, spans: meteorFlashSpans( t, hitAt ) } );
+		// 只留还可能和以后的段挤进同一个窗的（最晚一段的止 >= t − separation）
+		while ( this.granted.length && Math.max( ...this.granted[ 0 ].spans.map( ( s ) => s[ 1 ] ) ) < t - this.separation - 1e-9 ) this.granted.shift();
 
 	}
 
@@ -301,6 +352,17 @@ export class MeteorFlashGate {
 		this.granted.length = 0;
 
 	}
+
+}
+
+const gates = new WeakMap();
+
+/** 按 director 共享的闪光闸（同一个 director 里的所有施法者共用；不跨 director）。 */
+export function meteorFlashGate( owner ) {
+
+	let g = gates.get( owner );
+	if ( ! g ) gates.set( owner, g = new MeteorFlashGate() );
+	return g;
 
 }
 
@@ -317,6 +379,73 @@ export function requestFlashUnits( request, units = METEOR_FLASH_UNITS ) {
 	}
 
 	return k;
+
+}
+
+/**
+ * 贴地层的叠放次序（ART-D6-FIX2 P1）：冲击地面（焦坑、熔缝、贴地环）和预警法阵都是 RENDER_ORDER.ground 上不写深度的平面，同一个 renderOrder 时
+ * three 按「离相机远近」排，连放时新一发的冲击地面常被前几发留下的焦坑、法阵盖住（贴地环看不见，只剩冲击壳读成一圈玻璃矮墙）。
+ * 改成按出场先后排：冲击地面在 band.impact 里、预警法阵在 band.telegraph 里（法阵是读招信息，总在冲击地面上面），各自越新越靠上。
+ * 出场时按 director 上的出场序号把在场的同类按先后重排一遍（相对次序不变，序号只增不减；同一次重放同样的序号 → 同样的画面）。
+ */
+export const GROUND_STACK = Object.freeze( { impact: Object.freeze( [ 0, 0.45 ] ), telegraph: Object.freeze( [ 0.5, 0.95 ] ), step: 0.05 } );
+const groundSeqs = new WeakMap();
+
+/** 下一个出场序号（按 director 各自计数，不跨实验室 / 游戏里的不同 director 共享）。 */
+export function nextGroundSeq( owner ) {
+
+	const n = ( groundSeqs.get( owner ) || 0 ) + 1;
+	groundSeqs.set( owner, n );
+	return n;
+
+}
+
+/** n 个同类贴地层（按出场先后，旧 → 新）的 renderOrder 偏移：band 起点起每个 step，超出 band 的都压在 band 终点。 */
+export function groundStackOffsets( n, band, step = GROUND_STACK.step ) {
+
+	const out = [];
+	for ( let i = 0; i < n; i ++ ) out.push( Math.min( band[ 1 ], band[ 0 ] + i * step ) );
+	return out;
+
+}
+
+/** 把 director 里在场的 kind 类贴地层按出场序号重排 renderOrder（base = RENDER_ORDER.ground）。实例上要有 groundKind、groundSeq、groundMesh。 */
+export function restackGround( director, kind, base ) {
+
+	const list = director._all.filter( ( i ) => i.groundKind === kind && i.slot && i.slot.active && i.groundMesh ).sort( ( a, b ) => a.groundSeq - b.groundSeq );
+	const off = groundStackOffsets( list.length, GROUND_STACK[ kind ] );
+	list.forEach( ( inst, k ) => {
+
+		inst.groundMesh.renderOrder = base + off[ k ];
+
+	} );
+	return list.length;
+
+}
+
+/**
+ * 爆炸面片的边长与火的亮度倍率（ART-D6-FIX2 P1 / P2；t 从命中起，k 放行系数，grow 关掉时不长）：
+ *   size  命中那一刻 = blast.size（爆炸的火团和陨石火团头一样大），growT 秒里 easeOutCubic 长到 blast.grow（参考仓成品的爆炸约是火团的 3 倍）；
+ *   gain  命中那一刻 1 + boost（火从火团头的亮度起步：blast.gain × (1 + boost) >= 火团头 head.gain1），按 boostTau 指数回落，
+ *         再按 (size0 / 当前 size)^dim 随长大变暗（越散越凉，亮核不随面积涨，近景高亮不超线）—— 对 t 单调不增，命中之后不会再亮一次。
+ * 原来（ART-D6-FIX）命中那一帧火团头收掉、爆炸从 lead 0.12 s 起播：火只有火团头的一半亮（0.56 对 1.25）、跟随光同时熄掉，
+ * 命中那一帧是整段最暗的一帧（近景 seed 1 平均亮度 −12%、高亮 1.23% → 0.05%），之后 +3–+6 帧爆炸长起来又亮一次 → 单发近景读 2 次闪光。
+ */
+export function blastEnvelope( t, k = 1, grow = true, B = METEOR_IMPACT.blast ) {
+
+	const g = grow ? easeOutCubic( Math.max( 0, t ) / B.growT ) : 0;
+	const size = B.size + ( B.grow - B.size ) * g;
+	const gain = ( 1 + B.boost * k * Math.exp( - Math.max( 0, t ) / B.boostTau ) ) * Math.pow( B.size / size, B.dim );
+	return { size, gain };
+
+}
+
+/** 按弧长揭示的「在不在」（0..1，x 是这一点的弧长比例 0..1，reveal 揭示比例）：软边 soft 放在 reveal 之外 —— reveal = 1 时 x = 1 处也是 1（整圈合拢，没有缺口）。
+ *  M12 着色器里外圈、内双圈、六芒星、符文带都按这个式子（ART-D6-FIX2 P2：原来 1 − smoothstep(reveal − soft, reveal, x)，合拢处留约 4.3° 缺口）。 */
+export function revealOn( x, reveal, soft ) {
+
+	const e1 = reveal * ( 1 + soft ), e0 = e1 - soft;
+	return 1 - smooth01( ( x - e0 ) / ( e1 - e0 ) );
 
 }
 
@@ -412,7 +541,7 @@ export const METEOR_GROUND = Object.freeze( {
 export const METEOR_TIERS = Object.freeze( {
 	high: Object.freeze( { compute: true, debris: true, shell: true, dust: true, embers: true, rocks: 12, rockScale: 0.75, blastScale: 1, crackTex: 256 } ),
 	med: Object.freeze( { compute: false, debris: true, shell: false, dust: false, embers: true, rocks: 9, rockScale: 0.7, blastScale: 1, crackTex: 256 } ),
-	low: Object.freeze( { compute: false, debris: false, shell: false, dust: false, embers: false, tail: false, rocks: 5, rockScale: 0.5, blastScale: 0.8, crackTex: 128, smoke: 0.55, smokeOut: 0.5 } )
+	low: Object.freeze( { compute: false, debris: false, shell: false, dust: false, embers: false, tail: false, rocks: 5, rockScale: 0.5, blastScale: 0.8, blastGrow: false, crackTex: 128, smoke: 0.55, smokeOut: 0.5 } )
 } );
 export const meteorTier = ( tier ) => METEOR_TIERS[ tier ] || METEOR_TIERS.high;
 

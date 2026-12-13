@@ -11,6 +11,7 @@
   compute_compare             compute 击飞 vs quarks 爆散（high WebGPU / high WebGL2 回退，飞散中段）
   ART-D6-FIX 加的关键帧条：countdown_end（预兆收尾：笔画收拢、外圈留到命中前一帧）、impact_close_fine / impact_mid_fine（命中前后逐帧：
   陨石着地、爆炸从接触点长出来、贴地气浪）、aftermath（余韵）、rapid_noon_close / rapid_dark_mid（连放：暗画的弱化版、烟量）
+  ART-D6-FIX2 加的关键帧条：rapid_wall_s7、hit_window_high / med / low、ring_closed、fizzle / fizzle_noon_mid、low_head、noon_rapid_haze（见 fix2_groups）
 用法：
   python tests/browser/d6_shots.py --out <仓外目录> --preset accept
   python tests/browser/d6_shots.py --out <仓外目录> --groups <json>
@@ -65,10 +66,42 @@ def accept_groups() -> list[dict]:
         {"name": "impact_mid_fine", "qs": BASE, "times": fine, "labels": fine_l, "cols": 4, "cell": 0.5},
         {"name": "aftermath", "qs": BASE, "times": [2.2, 2.5, 2.8, 3.2, 3.5, F(217)], "labels": ["cracks", "smoke", "settle", "cool", "fade", "after end"],
          "cols": 3, "cell": 0.5},
-        {"name": "rapid_noon_close", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.4&bg=noon&cam=close", "times": [1.2, 1.65, 2.4, 2.8, 3.2, 5.3],
-         "labels": ["a", "b full hit", "c dim", "d dim", "e dim", "f next full"], "cols": 3, "cell": 0.5},
-        {"name": "rapid_dark_mid", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.3", "times": [1.2, 1.65, 2.4, 2.8, 3.2, 5.3],
-         "labels": ["a", "b full hit", "c dim", "d dim", "e dim", "f next full"], "cols": 3, "cell": 0.5},
+        # ART-D6-FIX2：闪光闸改成按段数限，gap 0.4 放行第 0 / 2.4 / 4.8 s 施放的、gap 0.3 放行第 0 / 2.1 / 4.2 s 施放的（命中在施放后 1.617 s）
+        {"name": "rapid_noon_close", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.4&bg=noon&cam=close", "times": [1.2, 1.65, 2.4, 2.8, 4.05, 5.3],
+         "labels": ["a", "b full hit", "c dim", "d dim", "e next full hit", "f dim"], "cols": 3, "cell": 0.5},
+        {"name": "rapid_dark_mid", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.3", "times": [1.2, 1.65, 2.4, 2.8, 3.75, 5.3],
+         "labels": ["a", "b full hit", "c dim", "d dim", "e next full hit", "f dim"], "cols": 3, "cell": 0.5},
+    ]
+    g += fix2_groups()
+    return g
+
+
+def fix2_groups() -> list[dict]:
+    """ART-D6-FIX2 加的关键帧条：
+    rapid_wall_s7     连放旧焦坑上落新一发（复审证据 w_rapid_s7_noonclose 的 5.233–5.400 s）：新一发的贴地环在旧焦坑、暗法阵上面，冲击壳是贴地尘喷不是玻璃墙
+    hit_window_tiers  三档近景命中前后逐帧（−1f / 命中 / +1f / +3f）：命中那一帧不比前一帧暗、火团不缩
+    ring_closed       预警外圈、内双圈画完（近景 / 中景）：整圈合拢，没有缺口、接缝
+    fizzle            被闪光闸拒掉的暗火一发（暗场近景、正午中景）：暗火 + 烟柱，不只是一小团褐烟
+    low_head          low 档陨石入场（没有火尾）：火团头顺着速度拉长、烟迹够密，读得出方向
+    noon_rapid_haze   正午连放 2.8–3.2 s 全画面：左上不再罩一层蓝灰雾"""
+    rw = "fx=D6&seed=7&hud=0&paused=1&gap=0.4&bg=noon&cam=close"
+    g = [{"name": "rapid_wall_s7", "qs": rw, "times": [5.2333, 5.25, 5.2667, 5.2833, 5.3, 5.4],
+          "labels": ["5.233", "5.250", "5.267", "5.283", "5.300", "5.400"], "cols": 3, "cell": 0.5}]
+    hw = [F(96), F(97), F(98), F(100)]
+    for tier in ("high", "med", "low"):
+        g.append({"name": f"hit_window_{tier}", "qs": BASE + f"&tier={tier}&cam=close", "times": hw, "labels": ["-1f", "hit", "+1f", "+3f"],
+                  "cols": 4, "cell": 0.5})
+    g += [
+        {"name": "ring_closed", "qs": BASE + "&cam=close", "times": [F(30), F(48), F(72)], "labels": ["ring closed", "inner closed", "countdown"],
+         "cols": 3, "cell": 0.5},
+        {"name": "fizzle", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.4&cam=close", "times": [2.05, 2.25, 2.6, 3.0],
+         "labels": ["dim hit", "+0.25 s", "+0.6 s", "+1.0 s"], "cols": 4, "cell": 0.5},
+        {"name": "fizzle_noon_mid", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.4&bg=noon", "times": [2.05, 2.25, 2.6, 3.0],
+         "labels": ["dim hit", "+0.25 s", "+0.6 s", "+1.0 s"], "cols": 4, "cell": 0.5},
+        {"name": "low_head", "qs": BASE + "&tier=low&cam=close", "times": [F(70), F(84), F(90), F(95)], "labels": ["in sky", "nearer", "near", "-2f"],
+         "cols": 4, "cell": 0.5},
+        {"name": "noon_rapid_haze", "qs": "fx=D6&seed=7&hud=0&paused=1&gap=0.4&bg=noon", "times": [2.8, 3.0, 3.2], "labels": ["2.8", "3.0", "3.2"],
+         "cols": 3, "cell": 0.5},
     ]
     return g
 

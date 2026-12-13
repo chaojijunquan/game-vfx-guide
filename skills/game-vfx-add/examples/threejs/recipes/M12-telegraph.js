@@ -18,7 +18,8 @@ import { RENDER_ORDER } from '../shade-core.js';
 import { atlasTexture } from '../atlas.js';
 import { sceneLit } from './shield-core.js';
 import {
-	SIGIL, METEOR_BEATS, WARN_RED, WARN_DARK, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, sigilCollapse, approachGlow, warnReadableAt, lineFold, requestFlashUnits
+	SIGIL, METEOR_BEATS, WARN_RED, WARN_DARK, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, sigilCollapse, approachGlow, warnReadableAt, lineFold, requestFlashUnits,
+	nextGroundSeq, restackGround, meteorFlashGate
 } from './meteor-core.js';
 
 export { SIGIL, ringReveal, strokeReveal, countdown, ringPulse, sigilFade, sigilCollapse, approachGlow, warnReadableAt, lineFold };
@@ -117,7 +118,8 @@ function sigilMaterial( U, noise ) {
 	// —— 外圈（预警红）：两支笔从 a0 往两边画，在对面合拢；两侧暗衬
 	const dRing = abs( r.sub( R ) );
 	const angDist = abs( wrapPi( ang.sub( U.a0 ) ) ).div( Math.PI ); // 0 = 下笔处、1 = 对面
-	const ringOn = float( 1 ).sub( smoothstep( U.ring.sub( 0.012 ), U.ring, angDist ) );
+	// 揭示前沿的软边放在揭示比例「之外」（ART-D6-FIX2 P2：原来 1 − smoothstep(ring − 0.012, ring, d)，ring = 1 时 d = 1 处仍是 0，合拢点留约 4.3° 的缺口）
+	const ringOn = float( 1 ).sub( smoothstep( U.ring.mul( 1.012 ).sub( 0.012 ), U.ring.mul( 1.012 ), angDist ) );
 	const ringHw = float( SIGIL.ring.halfWidth ).mul( float( 1 ).sub( col.mul( 0.45 ) ) );
 	const ringLine = aaLine( dRing, ringHw );
 	const ringDark = float( 1 ).sub( smoothstep( ringHw, ringHw.add( 0.09 ), dRing ) ).mul( ringOn ).mul( float( 1 ).sub( col.mul( 0.6 ) ) );
@@ -128,7 +130,7 @@ function sigilMaterial( U, noise ) {
 	const sw = SIGIL.strokes.halfWidth;
 	// 内双圈：一支笔顺时针画一圈（从 a0 + π 起）
 	const s1 = fract( ang.sub( U.a0 ).sub( Math.PI ).div( TAU ).add( 1 ) );
-	const innerOn = float( 1 ).sub( smoothstep( U.inner.sub( 0.01 ), U.inner, s1 ) );
+	const innerOn = float( 1 ).sub( smoothstep( U.inner.mul( 1.01 ).sub( 0.01 ), U.inner.mul( 1.01 ), s1 ) ); // 同外圈：画完时首尾接上，没有接缝
 	const dIn = min( abs( r.sub( GE.inner * R ) ), abs( r.sub( GE.innerB * R ) ) );
 	const inner = aaLine( dIn, sw );
 	const innerTip = float( 1 ).sub( smoothstep( 0, 0.05, U.inner.sub( s1 ) ) ).mul( innerOn ).mul( step( U.inner, 0.999 ) );
@@ -143,7 +145,7 @@ function sigilMaterial( U, noise ) {
 		const A = vec2( Math.cos( a0 ) * RH, Math.sin( a0 ) * RH ), B = vec2( Math.cos( a1 ) * RH, Math.sin( a1 ) * RH );
 		const sg = segment( ph, A, B );
 		const rv = clamp( U.hex.mul( 6 ).sub( i ), 0, 1 );
-		const on = float( 1 ).sub( smoothstep( rv.sub( 0.02 ), rv, sg.h ) ).mul( step( 0.001, rv ) );
+		const on = float( 1 ).sub( smoothstep( rv.mul( 1.02 ).sub( 0.02 ), rv.mul( 1.02 ), sg.h ) ).mul( step( 0.001, rv ) );
 		const ln = aaLine( sg.d, sw * 0.85 );
 		hexCov = max( hexCov, ln.cov.mul( on ) );
 		hexTip = max( hexTip, float( 1 ).sub( smoothstep( 0, 0.08, rv.sub( sg.h ) ) ).mul( on ).mul( ln.cov ).mul( step( rv, 0.999 ) ) );
@@ -180,7 +182,7 @@ function sigilMaterial( U, noise ) {
 	const dRune = min( min( min( dV, dH ), min( dD, dO ) ), dP );
 	const bandD = min( abs( r.sub( rIn - 0.03 ) ), abs( r.sub( rOut + 0.03 ) ) );
 	const runeOn = clamp( U.runes.mul( GE.runes ).sub( cellR ), 0, 1 ).mul( step( abs( gy ), band * 0.7 ) );
-	const runeBandOn = float( 1 ).sub( smoothstep( U.runes.sub( 0.01 ), U.runes, fract( angR.div( TAU ).add( 2 ) ) ) );
+	const runeBandOn = float( 1 ).sub( smoothstep( U.runes.mul( 1.01 ).sub( 0.01 ), U.runes.mul( 1.01 ), fract( angR.div( TAU ).add( 2 ) ) ) );
 	const rune = aaLine( dRune, sw * 0.75 );
 	const runeBand = aaLine( bandD, sw * 0.55 );
 	// 圈心小环
@@ -231,6 +233,10 @@ export class TelegraphInstance extends VFXInstance {
 		g.rotateX( - Math.PI / 2 );
 		this.plane = this.addMesh( new Mesh( g, sigilMaterial( this.U, atlasTexture( 'tiles' ) ) ), 0.55 );
 		this.plane.renderOrder = RENDER_ORDER.ground;
+		// 贴地层叠放（ART-D6-FIX2 P1）：按出场先后排在 GROUND_STACK.telegraph 里，总在冲击地面（焦坑、贴地环）上面
+		this.groundKind = 'telegraph';
+		this.groundMesh = this.plane;
+		this.groundSeq = 0;
 		this.center = null;
 		this.hitAt = METEOR_BEATS.hit;
 		this.glowK = 1;
@@ -255,8 +261,12 @@ export class TelegraphInstance extends VFXInstance {
 
 	/**
 	 * params：{ position（圈心，世界坐标；y 取地面）, floorY = 0, hitAt = METEOR_BEATS.hit（从出场起多少秒砸下来：倒计时推到外圈、法阵收掉的时刻）,
-	 *   flashUnits = 1（出场申请几份闪光额度，全给才放行）, flash?（直接给放行系数 0..1：不再申请 —— 示范的闪光闸拒掉的那发传 0，暗画、不占 Director 的额度）}
+	 *   flashUnits = 1（出场申请几份闪光额度，全给才放行）, flash?（直接给放行系数 0..1：不再申请，暗画、不占 Director 的额度）,
+	 *   gate?（闪光闸：flashUnits > 1（接 C13 陨石的整招）时缺省自动用 meteorFlashGate(director) —— 同一个 director 里所有施法者共用一个闸；
+	 *          传 null 才不过闸。没过闸的整招直接暗画（flash 0），不去 Director 申请）}
 	 * 实例在施放那一刻出场（rise），命中后 SIGIL.burn 秒回收。
+	 * 光敏（ART-D6-FIX2 P2）：接 C13 陨石时必须过闪光闸，只靠 Director 的 1 秒窗限流挡不住（它按「申请那一刻」记，冲击 1.6 s 后才亮，
+	 *   上一发的冲击和下一发的法阵会落进同一个 1 秒窗；返修前实测 4 次 / 秒）。这里缺省就接上，游戏代码照常 spawn 即可。
 	 */
 	start( p ) {
 
@@ -271,12 +281,28 @@ export class TelegraphInstance extends VFXInstance {
 		// 法阵笔画一画出来就是一次明暗跳变（近景金线一大片）：出场申请闪光额度（flashUnits 份，全给才算放行）；被限流时（连放）用暗色画 ——
 		// 位置、范围、倒计时照样读得出，只是不发亮。D6 一发整招在这里一次申请 1 + METEOR_FLASH_UNITS 份，陨石、冲击沿用这一发的放行系数
 		// （分开申请会出现「法阵亮了、陨石被拒」或法阵把额度占光、后面的陨石全哑的情况）
-		this.flash = typeof p.flash === 'number' ? Math.min( 1, Math.max( 0, p.flash ) ) : requestFlashUnits( ( x ) => this.director.requestFlash( x ), p.flashUnits ?? 1 );
+		const units = p.flashUnits ?? 1, now = this.director.time;
+		const gate = p.gate !== undefined ? p.gate : ( units > 1 ? meteorFlashGate( this.director ) : null );
+		this.gated = false;
+		if ( typeof p.flash === 'number' ) this.flash = Math.min( 1, Math.max( 0, p.flash ) );
+		else if ( gate && ! gate.admits( now, this.hitAt ) ) {
+
+			this.flash = 0;
+			this.gated = true;
+
+		} else {
+
+			this.flash = requestFlashUnits( ( x ) => this.director.requestFlash( x ), units );
+			if ( gate && this.flash > 0 ) gate.grant( now, this.hitAt );
+
+		}
 		this.U.lum.value = this.flash > 0 ? 1 : SIGIL.dim;
 		this.U.a0.value = this.rng.range( 0, Math.PI * 2 );
 		this.spin0 = this.rng.range( 0, Math.PI * 2 );
 		const amb = this.director.ambientLight( 0.5 );
 		this.U.lit.value = sceneLit( amb.lum );
+		this.groundSeq = nextGroundSeq( this.director );
+		restackGround( this.director, 'telegraph', RENDER_ORDER.ground );
 		this.plane.position.set( this.center.x, this.floorY + 0.015 * S, this.center.z );
 		this.plane.scale.setScalar( S );
 		this.plane.visible = true;
@@ -318,7 +344,8 @@ export class TelegraphInstance extends VFXInstance {
 		return {
 			center: this.center ? this.center.toArray() : null, t: +this.t.toFixed( 4 ), ring: +U.ring.value.toFixed( 4 ), inner: +U.inner.value.toFixed( 4 ),
 			hex: +U.hex.value.toFixed( 4 ), ticks: +U.ticks.value.toFixed( 4 ), runes: +U.runes.value.toFixed( 4 ), cd: +U.cd.value.toFixed( 4 ),
-			fade: +U.fade.value.toFixed( 4 ), collapse: +U.collapse.value.toFixed( 4 ), glow: +U.glow.value.toFixed( 4 ), readable: U.ring.value >= SIGIL.ring.readable, hitAt: this.hitAt, flash: this.flash
+			fade: +U.fade.value.toFixed( 4 ), collapse: +U.collapse.value.toFixed( 4 ), glow: +U.glow.value.toFixed( 4 ), readable: U.ring.value >= SIGIL.ring.readable, hitAt: this.hitAt, flash: this.flash,
+			gated: this.gated
 		};
 
 	}
