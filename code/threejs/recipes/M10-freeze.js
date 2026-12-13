@@ -17,12 +17,13 @@
 import { Mesh, PlaneGeometry, OctahedronGeometry, MeshBasicNodeMaterial, MeshToonNodeMaterial, FrontSide, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor,
 	Matrix4, Vector3, Quaternion, Euler, Color } from 'three/webgpu';
 import {
-	uniform, texture, positionGeometry, normalGeometry, positionWorld, normalView, positionViewDirection, vec2, vec3, float, abs, pow, clamp, mix, smoothstep, step, color, vertexColor,
+	uniform, texture, positionGeometry, normalGeometry, positionWorld, normalView, normalWorld, positionViewDirection, vec2, vec3, float, abs, pow, clamp, mix, smoothstep, step, color, vertexColor,
 	normalize, max, min, floor, fract, hash, dot, uv, length, sin
 } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
 import { RENDER_ORDER } from '../shade-core.js';
 import { atlasTexture } from '../atlas.js';
+import { deriveSeed } from '../rng.js';
 import { PALETTE } from '../palette.js';
 import { radialTexture } from '../textures.js';
 import { rateSystem, additiveMaterial, gradient, curveKeys, SphereEmitter } from './K01-quarks.js';
@@ -47,13 +48,14 @@ const premult = ( m ) => {
 
 /**
  * 画法参数（看图定，暂定）：
- *   body   角色身上：tint 冰色压多少（0..1，保留一点本色）、iceColor 冰色、crack 裂纹宽（贴图 G 通道 < crack）、crackGain 裂纹提亮、edge 前沿亮边自发光
+ *   body   角色身上：tint 冰色压多少（0..1，保留一点本色）、iceColor 冰色、crack 裂纹宽（贴图 G 通道 < crack）、crackGain 裂纹提亮、edge 前沿亮边自发光、
+ *          soloJitter low 档（没有冰壳）本体切面的法线打乱量
  *   shell  冰壳：alpha 基础不透明度、fres 轮廓白的不透明度、facet 切面格子（每米几格）与法线打乱量、parallax 两层视差裂纹离表面多深（米）、
  *          bands 三档受光的分界、edgeHdr 霜线亮度
  *   grain / patch / shard 见 FREEZE 与各处注释（冷雾粒子试过：脚下叠到 6–8 层，overdraw 超预算，去掉了，脚下的冷感靠霜斑）
  */
 export const FREEZE_LOOK = Object.freeze( {
-	body: { tint: 0.88, iceColor: 0x5fb2e8, deepColor: 0x1d4a96, crack: 0.055, crackGain: 0.4, edge: 0.9 },
+	body: { tint: 0.88, iceColor: 0x5fb2e8, deepColor: 0x1d4a96, crack: 0.055, crackGain: 0.4, edge: 0.9, soloJitter: 0.7 },
 	shell: { alpha: 0.42, fres: 0.45, facet: 9, jitter: 0.85, parallax: [ 0.045, 0.09 ], bands: [ 0.5, 0.8 ], edgeHdr: 1.55, glint: 2.2 }
 } );
 
@@ -85,7 +87,7 @@ function freezeKey( noise, U, p = positionGeometry, n = normalize( normalGeometr
 	const keep = smoothstep( U.thaw.mul( 1.3 ).sub( 0.15 ), U.thaw.mul( 1.3 ).sub( 0.09 ), nb );
 	const ice = smoothstep( - 0.004, 0.004, d ).mul( keep );
 	const crack = float( 1 ).sub( smoothstep( 0.015, L.body.crack, nz.g ) );
-	return { d, ice, hN, crack, keep, nb };
+	return { d, ice, hN, crack, keep, nb, nz };
 
 }
 
@@ -113,16 +115,33 @@ export function freezeMaterial( { geometry = null, bounds = null, color: baseHex
 	// 冰里的身体：本色只留一点（× 0.06，暖光下不发紫）、整体压进冰蓝；越靠下越深（冰厚）
 	const lum = dot( albedo, vec3( 0.3, 0.55, 0.15 ) );
 	const iced = mix( color( B.deepColor ), color( B.iceColor ), clamp( lum.mul( 1.6 ).add( k.hN.mul( 0.35 ) ), 0, 1 ) ).mul( 0.8 ).add( albedo.mul( 0.06 ) );
-	// solo = 1：没有冰壳盖在外面（low 档），本体自己更冷一点（受光压低、冷光提高：暖色火光照上去也读成冰，不发紫）
-	const body = mix( albedo, iced.mul( float( 1 ).sub( U.solo.mul( 0.3 ) ) ), k.ice.mul( U.solo.mul( 1 - B.tint ).add( B.tint ) ) );
-	m.colorNode = mix( body, color( 0xf4fbff ), k.crack.mul( k.ice ).mul( B.crackGain ) );
+	const body = mix( albedo, iced, k.ice.mul( B.tint ) );
+	// solo = 1：没有冰壳盖在外面（low 档），本体自己画出冰 —— 按小格子打乱法线的切面（受光三档，亮面朝主光）、
+	// 菲涅尔白轮廓（边上白、中间深 → 读成有厚度的透明冰）、顶光方向的小亮斑、白裂纹线；各部件按本色明暗分出深浅（帽子、围巾还读得出）。
+	// 只多几次 hash 与点乘，没有多画一层（low 档的 overdraw 不变）
+	const cell = floor( positionGeometry.mul( L.shell.facet ) );
+	const hc = hash( cell.x.mul( 7.13 ).add( cell.y.mul( 157.1 ) ).add( cell.z.mul( 113.7 ) ) );
+	const hd = vec3( hash( hc.mul( 91.3 ) ), hash( hc.mul( 37.9 ).add( 3.1 ) ), hash( hc.mul( 17.3 ).add( 7.7 ) ) ).sub( 0.5 );
+	const nF = normalize( normalize( normalWorld ).add( hd.mul( B.soloJitter ) ) );
+	const sunDot = dot( nF, vec3( SUN.x, SUN.y, SUN.z ) );
+	const lam = sunDot.mul( 0.5 ).add( 0.5 );
+	const band = mix( mix( float( 0.55 ), float( 0.9 ), step( 0.45, lam ) ), float( 1.22 ), step( 0.78, lam ) );
+	const crackS = float( 1 ).sub( smoothstep( 0.03, 0.085, k.nz.g ) ); // 裂纹比冰壳那层粗一点（没有冰壳的视差裂纹，靠它读出「冰」）
+	const fresS = pow( float( 1 ).sub( abs( dot( normalize( normalView ), normalize( positionViewDirection ) ) ) ), 1.8 );
+	const rimS = smoothstep( 0.32, 0.55, fresS );
+	const specS = smoothstep( 0.9, 0.93, sunDot );
+	const soloIce = mix( iced.mul( band ).mul( mix( float( 0.78 ), float( 1.08 ), fresS ) ), color( 0xeaf8ff ), rimS.mul( 0.55 ) );
+	const soloBody = mix( albedo, soloIce, k.ice );
+	m.colorNode = mix( mix( body, soloBody, U.solo ), color( 0xf4fbff ), mix( k.crack.mul( B.crackGain ), crackS.mul( 0.7 ), U.solo ).mul( k.ice ) );
 	// 前沿亮边（自发光；不进 bloom：角色材质不挂特效 MRT）：前沿上方 edge 高度内由白到冰蓝；解冻时裂开的边亮一下
-	const band = float( 1 ).sub( smoothstep( 0, FREEZE.edge, k.d ) ).mul( step( 0, k.d ) ).mul( step( U.amount, 0.999 ) ).mul( k.keep );
+	const front = float( 1 ).sub( smoothstep( 0, FREEZE.edge, k.d ) ).mul( step( 0, k.d ) ).mul( step( U.amount, 0.999 ) ).mul( k.keep );
 	const thawEdge = smoothstep( U.thaw.mul( 1.3 ).sub( 0.15 ), U.thaw.mul( 1.3 ).sub( 0.02 ), k.nb ).sub( k.keep ).max( 0 ).mul( step( 0.001, U.thaw ) );
-	m.emissiveNode = mix( color( ICE.main ), color( ICE.core ), band ).mul( band.add( thawEdge.mul( 0.6 ) ).mul( B.edge ).mul( U.flash.mul( 0.7 ).add( 0.3 ) ) )
+	m.emissiveNode = mix( color( ICE.main ), color( ICE.core ), front ).mul( front.add( thawEdge.mul( 0.6 ) ).mul( B.edge ).mul( U.flash.mul( 0.7 ).add( 0.3 ) ) )
 		.mul( smoothstep( - 0.05, 0.0, k.d ) )
 		// 冰自己透一点冷光（火把的暖光照上去也还是冰蓝，不发粉）
-		.add( color( 0x2f7fd0 ).mul( k.ice.mul( float( 0.3 ).add( k.hN.mul( 0.08 ) ).add( U.solo.mul( 0.3 ) ) ) ) );
+		.add( color( 0x2f7fd0 ).mul( k.ice.mul( float( 0.3 ).add( k.hN.mul( 0.08 ) ) ) ) )
+		// low 档：切面、白轮廓、亮斑、裂纹自己发一点光（暖色火光、正午的白光照上去都还读得出冰的结构）
+		.add( soloIce.mul( 0.22 ).add( color( 0xf2fbff ).mul( rimS.mul( 0.3 ).add( specS.mul( 0.75 ) ).add( crackS.mul( 0.22 ) ) ) ).mul( k.ice ).mul( U.solo ) );
 	m.userData.freeze = U;
 	m.name = 'freeze:body';
 	return m;
@@ -287,7 +306,7 @@ export class FreezeInstance extends VFXInstance {
 	}
 
 	/**
-	 * params：{ target（用 freezeMaterial 的网格）, thawAt = D8_BEATS.thaw（解冻时刻，秒，从出场起）, floorY = 0 }
+	 * params：{ target（用 freezeMaterial 的网格）, thawAt = D8_BEATS.thaw（解冻时刻，秒，从出场起）, floorY = 0, key?（随机量取哪一份，见下）}
 	 * 目标此刻已经冻了一部分（重复释放）时从那个高度接着冻（进度按 freezeAmount 反解出起始时刻）。
 	 */
 	start( p ) {
@@ -296,6 +315,8 @@ export class FreezeInstance extends VFXInstance {
 		if ( ! tgt || ! tgt.material || ! tgt.material.userData.freeze ) throw new Error( 'freezeDef spawn：target 要是用 freezeMaterial 的网格' );
 		this.target = tgt;
 		this.TU = tgt.material.userData.freeze;
+		// key：这次冰冻的随机量（霜粒、碎冰）取哪一份；给了就不按出生序号（演示每轮传同一个 → 整轮循环逐像素相同）
+		if ( p.key !== undefined && p.key !== null ) this.rng.reset( deriveSeed( this.director.seed, this.def.id + ':key', p.key ) );
 		this.floorY = p.floorY ?? 0;
 		this.thawAt = p.thawAt ?? D8_BEATS.thaw;
 		// 接着冻：已经冻到的进度（解冻中的话按还剩多少冰折算）

@@ -2089,14 +2089,19 @@ D8_QS = "fx=D8&seed=7&paused=1&hud=0"
 D8_CYCLE_S = 5.0
 D8_SIM_S = 8.2  # 光敏读数每组 >= 8 s（任务书：多种子 × 多间隔 × 近景 / 中景 / 正午）
 D8_BRIGHT_LIMIT_PCT = 8.0
-D8_OD_LIMIT = {"high": 4, "med": 4, "low": 2}  # 任务书：overdraw 第 N 高 high / med <= 5、low <= 3，且每项至少留 1 层余量
+D8_OD_LIMIT = {"high": 4, "med": 3, "low": 2}  # 按脚本 PC 分档上限（high 5 / med 4 / low 3）各留 1 层余量（ART-D8-FIX：med 原来写成 4，等于上限、没有余量）
+D8_MAX_CONCURRENT = 4  # 同屏特效上限（vfx_budget_check.py pc / high max_concurrent_effects）：火把排、冰冻、拾取、悬停各 1 个实例
 D8_FREEZE_S = (0.85, 0.95)  # 冻到头顶的时长（设计书 0.9 s）
 D8_BREATH_HZ_MAX = 1.0
 D8_OUTLINE_PX = 2.0
 D8_OUTLINE_TOL = 0.6  # 描边宽度（中位数）离 2 px 的容差；三个距离之间的差也 <= 这个数
-D8_EMITTERS = {"high": {"freeze": 1, "torch": 0, "pickup": 0, "guide": 0, "gemfx": 0, "hover": 0},
-               "med": {"freeze": 1, "torch": 0, "pickup": 0, "guide": 0, "gemfx": 0, "hover": 0},
-               "low": {"freeze": 1, "torch": 0, "pickup": 0, "guide": 0, "gemfx": 0, "hover": 0}}
+D8_EMITTERS = {"high": {"freeze": 1, "torch": 0, "pickup": 0, "hover": 0},
+               "med": {"freeze": 1, "torch": 0, "pickup": 0, "hover": 0},
+               "low": {"freeze": 1, "torch": 0, "pickup": 0, "hover": 0}}
+# 共享代码的已知 console 警告（不是 D8 的，归 code/threejs/post.js 的 bloom × three r18x WebGLTimestampQueryPool）：WebGL2 后端步进时，管线输出那次
+# QuadMesh 渲染里 BloomNode.updateBefore 又嵌套渲染了一次，外层计时查询还没结束又 beginQuery（D6-FIX 查实，p2-notes §15.9；本节 §17 复核了 D8 的调用栈
+# 与 P05 对照模式下的出现次数）。D8 的检查断言 console 除这一条之外没有 error / warning —— 不当「偶发」白名单用：出现几次照实记在 shared_console 里。
+D8_SHARED_CONSOLE = ("beginQuery: a query is already active for target",)
 D8_TONGUES = {"high": 3, "med": 3, "low": 1}
 D8_MOBILE_NOTE = ("手机用 low 档（没有 bloom；火苗 × 0.3 → 每支 1 条、关星点光晕（火星、宝石星点、爆星星点都不画）；"
                   "可交互高亮只留反向外壳描边（轮廓光关、P05 对照退回外壳）；碎冰 5 块）。")
@@ -2107,10 +2112,12 @@ D8_FLASH_CASES = (("noon-mid", "&bg=noon", 3), ("noon-close", "&bg=noon&cam=clos
 D8_GOLDEN_TIMES = (0.45, 1.2, 2.08, 3.3, 4.0)
 # 全段金标（WebGPU，?fx=D8&seed=7&paused=1&hud=0，__lab.seek 到各时刻读回）：冻到一半、悬停描边 / 冻住、拾取爆星、解冻碎冰、宝石冒出。画面有意改动时重录并在这里写明原因。
 D8_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.45": ("728aa08a", 1.3536), "1.2": ("a2a358da", 1.869), "2.08": ("6bc5c7b3", 1.9206), "3.3": ("cec269d8", 1.8256), "4": ("a59731a6", 1.5869),
-}  # 2026-12-12 ART-D8 初录
+    "0.45": ("2680df54", 1.0932), "1.2": ("d66cb4db", 1.4676), "2.08": ("b369de5f", 1.4513), "3.3": ("cef2b06f", 1.4269), "4": ("38cff996", 1.1312),
+}  # 2026-12-12 ART-D8 初录；同日 ART-D8-FIX 重录（有意改画面：火苗抗锯齿与色阶、淡烟、宝箱描边冷青与外形代理、爆星星芒、引导线一条画两层、冰冻与爆星每轮同一份随机量）
 D8_PARITY_TIMES = (1.2, 3.3)
-D8_LOOP_PAIRS = ((0.3, 5.3), (1.9, 6.9), (4.8, 9.8), (1.05, 3.55))  # 循环首尾帧：t 与 t + 5 s（一轮）、t + 2.5 s（火把周期，也是两次呼吸）；避开悬停 0.15 s 淡入淡出（按帧积分，差一步就不同）
+D8_LOOP_PAIRS = ((0.3, 5.3), (1.9, 6.9), (4.8, 9.8), (1.05, 3.55))  # ?d8=loops 循环首尾帧：t 与 t + 5 s（一轮）、t + 2.5 s（火把周期，也是两次呼吸）；避开悬停 0.15 s 淡入淡出（按帧积分，差一步就不同）
+# 默认模式整轮循环（冰冻、拾取、引导线、悬停、火把全在）：t 与 t + 5 s。冻住过程（0.3）、拾取爆星（2.1）、解冻碎冰（3.3）、悬停关前（4.3）、轮末（4.95）
+D8_LOOP_PAIRS_DEFAULT = ((0.3, 5.3), (2.1, 7.1), (3.3, 8.3), (4.3, 9.3), (4.95, 9.95))
 
 # 闪光读数峰值出现的时刻（FlashMeter.peakT：读数时钟，秒；没有闪光时 null）—— 有闪光时用来对是哪一拍
 JS_D8_FLASH_AT = "() => { const f = __lab.meter && __lab.meter.flash; return f && f.peakFlashes > 0 ? { peakT: f.peakT, sampleT: __lab.readings().sampleT, simT: __lab.director.time } : null; }"
@@ -2121,14 +2128,17 @@ JS_D8_RUN = """async (o) => {
   __lab.seek(0);
   const lights0 = []; __lab.director.scene.traverse((x) => { if (x.isLight) lights0.push(x.type); });
   const st = { full: -1, frontOk: true, frontMono: true, lastFront: -1, thaw: -1, freezeEnd: -1, pickup: -1, pickupEnd: -1, rim: [], hullOn: 0,
-    torchYawOnly: true, torchAnchor: null, tongues: null, sparks: null, lightsUsed: 0, lightMin: 1e9, lightMax: 0, maxEmit: {}, conc: 0, guideMax: 0, shards: 0, br: [] };
+    torchYawOnly: true, torchAnchor: null, torches: 0, tongues: null, sparks: null, lightsUsed: 0, lightMin: 1e9, lightMax: 0, maxEmit: {}, conc: 0, guideMax: 0, shards: 0, br: [],
+    perId: {} };
   for (let s = 1; s <= o.steps; s++) {
     await __vfx.step(1);
     st.conc = Math.max(st.conc, d.kernel.activeCount);
     const insp = __vfx.demo();
+    const live = {};
     for (const inst of d._all) {
       if (!inst.slot || !inst.slot.active) continue;
       const id = inst.def.id;
+      live[id] = (live[id] || 0) + 1;
       st.maxEmit[id] = Math.max(st.maxEmit[id] || 0, inst.systems.length);
       if (id === 'freeze') {
         const a = inst.U.amount.value, f = a * 1.25 - 0.12;
@@ -2138,17 +2148,21 @@ JS_D8_RUN = """async (o) => {
         if (st.thaw < 0 && inst.phase === 'thaw') st.thaw = s;
         st.shards = Math.max(st.shards, inst.shardN || 0);
       } else if (id === 'torch') {
-        if (Math.abs(inst.flame.rotation.x) > 1e-9 || Math.abs(inst.flame.rotation.z) > 1e-9) st.torchYawOnly = false;
-        if (st.torchAnchor === null) { inst.flame.geometry.computeBoundingBox(); st.torchAnchor = +inst.flame.geometry.boundingBox.min.y.toFixed(6); }
-        st.tongues = inst.U.tongues.value; st.sparks = inst.sparks.visible;
-        if (inst.light) { st.lightMin = Math.min(st.lightMin, inst.light.intensity); st.lightMax = Math.max(st.lightMax, inst.light.intensity); }
+        st.torches = Math.max(st.torches, inst.n);
+        for (let i = 0; i < inst.n; i++) {
+          const T = inst.torches[i];
+          if (Math.abs(T.flame.rotation.x) > 1e-9 || Math.abs(T.flame.rotation.z) > 1e-9) st.torchYawOnly = false;
+          if (st.torchAnchor === null) { T.flame.geometry.computeBoundingBox(); st.torchAnchor = +T.flame.geometry.boundingBox.min.y.toFixed(6); }
+          st.tongues = T.U.tongues.value; st.sparks = T.sparks.visible;
+          if (T.light) { st.lightMin = Math.min(st.lightMin, T.light.intensity); st.lightMax = Math.max(st.lightMax, T.light.intensity); }
+        }
       } else if (id === 'pickup') {
-        if (st.pickup < 0) st.pickup = s;
-      } else if (id === 'guide') {
-        st.guideMax = Math.max(st.guideMax, inst.U.alpha.value);
+        if (st.pickup < 0 && inst.picks > 0) st.pickup = s;
+        if (st.pickup > 0 && st.pickupEnd < 0 && !inst.burstOn) st.pickupEnd = s;
+        st.guideMax = Math.max(st.guideMax, inst.GU.alpha.value);
       }
     }
-    if (st.pickup > 0 && st.pickupEnd < 0 && !d._all.some((i) => i.def.id === 'pickup' && i.slot && i.slot.active)) st.pickupEnd = s;
+    for (const [id, n] of Object.entries(live)) st.perId[id] = Math.max(st.perId[id] || 0, n);
     if (st.thaw > 0 && st.freezeEnd < 0 && !d._all.some((i) => i.def.id === 'freeze' && i.slot && i.slot.active)) st.freezeEnd = s;
     st.rim.push(insp.chestRim);
     const hv = insp.hoverFx[0]; if (hv && hv.hull) st.hullOn++;
@@ -2166,7 +2180,7 @@ JS_D8_RUN = """async (o) => {
   const lint = (id) => { const m = d.layerManifest(id); return m ? { lint: m.lint.map((x) => x.code), roles: [...new Set(m.layers.map((l) => l.role))] } : null; };
   const insp = __vfx.demo();
   return Object.assign(st, { lights0: lights0.length, lights1: lights1.length, lightsInPool: insp.lights, flashes: insp.flashes, freezes: insp.freezes, pickups: insp.pickups,
-    lint: { freeze: lint('freeze'), torch: lint('torch'), pickup: lint('pickup'), guide: lint('guide'), gemfx: lint('gemfx'), hover: lint('hover') },
+    lint: { freeze: lint('freeze'), torch: lint('torch'), pickup: lint('pickup'), hover: lint('hover') },
     tier: d.tier, backend: __lab.backend, bloom: !!__lab.pipeOptions().bloom, casts: __vfx.casts() });
 }"""
 
@@ -2274,9 +2288,16 @@ JS_D8_POST = """async (o) => {
 }"""
 
 
+def _d8_shared_console(console: list) -> tuple[list, list]:
+    """把 console 分成（共享代码的已知警告 D8_SHARED_CONSOLE，其余）。其余的必须为空。"""
+    shared = [c for c in console if any(k in c.get("text", "") for k in D8_SHARED_CONSOLE)]
+    return shared, [c for c in console if c not in shared]
+
+
 def _d8_run_ok(r: dict, tier: str) -> tuple[bool, dict]:
     """JS_D8_RUN 的结果按档位判：0.9 s 冻到头顶（front = amount × 1.25 − 0.12、只往上爬）、解冻与碎冰、火把只绕 y 轴且锚点在底边、火苗数（low × 0.3）、
-    星点光晕 low 关、固定 4 盏光池（场景灯数整段不变）、光池闪动幅度、呼吸 <= 1 Hz、拾取一次、引导线、发射器数、层清单无问题。"""
+    星点光晕 low 关、一排 4 支火把是 1 个实例、固定 4 盏光池（场景灯数整段不变）、光池闪动幅度、呼吸 <= 1 Hz、拾取一次、引导线、发射器数、
+    同屏特效 <= D8_MAX_CONCURRENT 且每个预设只有 1 个实例、层清单无问题。"""
     full_s = r["full"] / 60 if r["full"] > 0 else None
     lim = {"freeze": {"dark": False}}
     em = {k: r["maxEmit"].get(k, 0) for k in D8_EMITTERS[tier]}
@@ -2284,7 +2305,8 @@ def _d8_run_ok(r: dict, tier: str) -> tuple[bool, dict]:
              "freeze_end_s": r["freezeEnd"] / 60 if r["freezeEnd"] > 0 else None, "shards": r["shards"], "torch_yaw_only": r["torchYawOnly"], "torch_anchor_y": r["torchAnchor"],
              "tongues": r["tongues"], "torch_sparks": r["sparks"], "lights_used": r["lightsUsed"], "lights_scene": [r["lights0"], r["lights1"]], "light_range": [r["lightMin"], r["lightMax"]],
              "breath_hz": r["breathHz"], "breath_peaks": r["breathPeaks"], "breath_gaps_steps": r["breathGaps"], "rim_max": r["rimMax"], "hull_on_steps": r["hullOn"], "pickup_s": r["pickup"] / 60 if r["pickup"] > 0 else None,
-             "guide_max": r["guideMax"], "emitters": em, "want_emitters": D8_EMITTERS[tier], "lint": r["lint"], "casts": r["casts"]}
+             "guide_max": r["guideMax"], "emitters": em, "want_emitters": D8_EMITTERS[tier], "lint": r["lint"], "casts": r["casts"],
+             "concurrent_effects": r["conc"], "instances_per_preset": r["perId"], "torches_in_row": r["torches"]}
     shards_want = {"high": 14, "med": 10, "low": 5}[tier]
     flick = (r["lightMax"] / r["lightMin"]) if r["lightMin"] > 0 else None
     facts["light_flicker_ratio"] = flick
@@ -2293,7 +2315,8 @@ def _d8_run_ok(r: dict, tier: str) -> tuple[bool, dict]:
           and r["torchYawOnly"] and r["torchAnchor"] is not None and abs(r["torchAnchor"]) < 1e-6 and r["tongues"] == D8_TONGUES[tier] and r["sparks"] == (tier != "low")
           and r["lightsUsed"] == 4 and r["lightsInPool"] == 4 and r["lights0"] == r["lights1"] and flick is not None and flick <= 1.3
           and r["breathHz"] is not None and 0 < r["breathHz"] <= D8_BREATH_HZ_MAX and (r["rimMax"] > 0) == (tier != "low") and r["hullOn"] > 0
-          and r["pickup"] > 0 and abs(r["pickup"] / 60 - 2.0) <= 2 / 60 and r["guideMax"] > 0.99 and em == D8_EMITTERS[tier]
+          and r["pickup"] > 0 and abs(r["pickup"] / 60 - 2.0) <= 2 / 60 and r["pickupEnd"] > r["pickup"] and r["guideMax"] > 0.99 and em == D8_EMITTERS[tier]
+          and r["conc"] <= D8_MAX_CONCURRENT and r["torches"] == 4 and all(v == 1 for v in r["perId"].values())
           and all(v is not None and v["lint"] == [] for v in r["lint"].values())
           and len(r["lint"]["freeze"]["roles"]) >= 5 and len(r["lint"]["torch"]["roles"]) >= 5 and len(r["lint"]["pickup"]["roles"]) >= 5
           and r["bloom"] == (tier != "low") and r["casts"] == 1)
@@ -2315,8 +2338,9 @@ def run_d8(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             info_ = lab.open(f"fx=D8&tier=high&meter=full&seed=1{fq(be)}")
             page.wait_for_timeout(1200)
             actual = page.evaluate("() => __vfx.actual()")
-            ok = actual["demo"] == "D8" and actual["cam"] is None and info_["backend"] == ("WebGPU" if be == "webgpu" else "WebGL2") and not lab.console
-            results.append(check(f"17-d8-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], cam=actual["cam"], console=list(lab.console)))
+            shared, other = _d8_shared_console(lab.console)
+            ok = actual["demo"] == "D8" and actual["cam"] is None and info_["backend"] == ("WebGPU" if be == "webgpu" else "WebGL2") and not other
+            results.append(check(f"17-d8-load-{be}", ok, method, backend=info_["backend"], demo=actual["demo"], cam=actual["cam"], console=other, shared_console=shared))
         guarded(f"17-d8-load-{be}", load)
 
     budgets, budgets_close, overdraw, overdraw_close, readings, readings_close = {}, {}, {}, {}, {}, {}
@@ -2372,10 +2396,9 @@ def run_d8(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             lab.open("fx=D8&tier=high&seed=1&paused=1&once=1&evidence=1&hud=0&meter=off&forceWebGL=1")
             r = page.evaluate(JS_D8_RUN, {"steps": 300})
             ok, facts = _d8_run_ok(r, "high")
-            # three.js WebGL2 后端偶发的计时查询警告（p2-notes §15.7 记过，D6 也见过，复跑不再出现；不是本示范的错误）单列出来，不算 console 问题
-            known = [c for c in lab.console if "beginQuery: a query is already active" in c["text"]]
-            other = [c for c in lab.console if c not in known]
-            results.append(check("17-d8-run-high-webgl", ok and not other, method, console=other, known_flaky_console=known, facts=facts))
+            # 断言：除共享代码的那一条已知警告（D8_SHARED_CONSOLE，归 post.js bloom × three WebGLTimestampQueryPool，§17）之外 console 干净
+            shared, other = _d8_shared_console(lab.console)
+            results.append(check("17-d8-run-high-webgl", ok and not other, method, console=other, shared_console=shared, shared_count=len(shared), facts=facts))
         guarded("17-d8-run-high-webgl", structure_gl)
 
     # 描边：近 / 中 / 远三个距离，悬停常开，只留外壳画一帧读 MRT（high 档，有 emissive 附件）；low 档中景另量一次（没有 bloom，只量宽度）
@@ -2403,17 +2426,34 @@ def run_d8(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     if on("post"):
         guarded("17-d8-post-outline", post_check)
 
-    # 循环无接缝：?d8=loops（只留火把与宝箱悬停），t 与 t + 5 s、t 与 t + 2.5 s 的整帧读回逐像素相同（哈希相同）
+    # 循环无接缝（全分辨率逐像素）：默认模式整轮（冰冻、拾取、引导线、悬停、火把全在）t 与 t + 5 s；?d8=loops（只留火把与宝箱悬停）t 与 t + 5 s、t + 2.5 s。
+    # 比的是画布截图的 PNG 原样字节（同一个编码器：字节相同 ⇔ 像素相同；不是 256 × 144 的缩图哈希）；不同时另用 Pillow 数出变了多少像素、在哪
     def loop_check():
-        lab.open(f"fx=D8&seed=7&paused=1&hud=0&d8=loops{fq(primary)}")
+        import hashlib
+        canvas = page.locator("#view canvas")
+        def grab(t):
+            page.evaluate("async (t) => { __lab.seek(t); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }", t)
+            return canvas.screenshot()
+        def px_diff(pa, pb):
+            try:
+                from PIL import Image, ImageChops
+            except ImportError:
+                return {"pillow": False}
+            A, B = Image.open(io.BytesIO(pa)).convert("RGB"), Image.open(io.BytesIO(pb)).convert("RGB")
+            L = ImageChops.difference(A, B).convert("L")
+            return {"changed_px": sum(1 for v in L.getdata() if v), "bbox": L.getbbox(), "max": max(L.getdata())}
         pairs = []
-        for a, b in D8_LOOP_PAIRS:
-            ca = page.evaluate(JS_D4_SEEK_CAPTURE, {"ts": [a], "prefix": "d8-loop-"})[0]
-            cb = page.evaluate(JS_D4_SEEK_CAPTURE, {"ts": [b], "prefix": "d8-loop-"})[0]
-            c = lab.compare(f"d8-loop-{a}", f"d8-loop-{b}")
-            pairs.append({"a": a, "b": b, "hashA": ca["hash"], "hashB": cb["hash"], "compare": c})
-        page.evaluate(JS_DROP_CAPS, "d8-loop-")
-        ok = all(p["hashA"] == p["hashB"] for p in pairs) and not lab.console
+        for mode, q, plist in (("default", "", D8_LOOP_PAIRS_DEFAULT), ("loops", "&d8=loops", D8_LOOP_PAIRS)):
+            lab.open(f"fx=D8&seed=7&paused=1&hud=0{q}{fq(primary)}")
+            for a, b in plist:
+                pa, pb = grab(a), grab(b)
+                ha, hb = hashlib.sha256(pa).hexdigest()[:16], hashlib.sha256(pb).hexdigest()[:16]
+                size = page.evaluate("() => { const c = document.querySelector('#view canvas'); return [c.width, c.height]; }")
+                rec = {"mode": mode, "a": a, "b": b, "hashA": ha, "hashB": hb, "same": ha == hb, "fullRes": True, "canvas": size}
+                if ha != hb:
+                    rec["diff"] = px_diff(pa, pb)
+                pairs.append(rec)
+        ok = all(p["same"] for p in pairs) and any(p["mode"] == "default" for p in pairs) and not lab.console
         out["d8_loop"] = pairs
         results.append(check("17-d8-loop-seamless", ok, method, pairs=pairs, console=list(lab.console)))
     if on("loop"):
@@ -2452,8 +2492,9 @@ def run_d8(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                 gb = lab.capture(f"d8-par-gl-{t}")
                 c = lab.compare(f"d8-par-gpu-{t}", f"d8-par-gl-{t}")
                 page.evaluate(JS_DROP_CAPS, "d8-par-")
-                ok = "error" not in c and c["meanAbsDiff"] <= RED["parity_mad"] and c["brightPctDiff"] <= RED["parity_bright_pp"] and not lab.console
-                results.append(check(f"17-d8-parity-t{t}", ok, method, compare=c, console=list(lab.console)))
+                shared, other = _d8_shared_console(lab.console)
+                ok = "error" not in c and c["meanAbsDiff"] <= RED["parity_mad"] and c["brightPctDiff"] <= RED["parity_bright_pp"] and not other
+                results.append(check(f"17-d8-parity-t{t}", ok, method, compare=c, console=other, shared_console=shared))
             guarded(f"17-d8-parity-t{t}", parity)
     else:
         results.append(check("17-d8-parity", None, method, reason="需要两种后端都可用"))
@@ -2486,8 +2527,13 @@ def run_d8(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                                 for t in ("high", "med", "low")},
             "overdraw_close": {t: {name: _od_row(v, t) for name, v in p.items()} for t, p in peaks_close.items()},
             "overdraw_limit_with_margin": D8_OD_LIMIT,
+            # 同一阈值下的热区（层数超过 3 / 4 / 5 层的像素占屏比，整段最大）：overdraw_hot_area 按本档上限取阈值（high 5、med 4），两档直接比会差好几倍
+            "overdraw_hot_pct_by_threshold": {t: {name: {"mid": ((peaks_mid.get(t) or {}).get(name) or {}).get("hotPct"),
+                                                         "close": ((peaks_close.get(t) or {}).get(name) or {}).get("hotPct")}
+                                                  for name in ("D8-freeze", "scene")} for t in ("high", "med", "low")},
             "budget_note": ("post_passes 按「项」算：选择性 bloom（high / med）+ 扰动采样（high / med 的 distortion 通道，本示范不用）；记在火把组上。"
-                            "draw_calls 只数特效；冻住的角色、宝箱、宝石、火把架是场景物体。火把组的 4 盏光池（C11）是场景里固定的 4 盏点光，不算 draw call"),
+                            "draw_calls 只数特效；冻住的角色、宝箱、宝石、火把架是场景物体。火把组的 4 盏光池（C11）是场景里固定的 4 盏点光，不算 draw call。"
+                            "同屏特效：火把排（一个实例画 4 支）、冰冻、拾取（宝石光晕 + 引导线 + 爆星一个实例）、悬停，各 1 个，峰值 4（上限 4）"),
         }
         shape = {}
         for t, b in budgets.items():
@@ -2507,6 +2553,7 @@ def run_d8(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
                     and all(v["bright"] is not None and v["bright"] <= D8_BRIGHT_LIMIT_PCT for v in shape.values())
                     and all(all(x is not None and x <= D8_OD_LIMIT[t] for x in v["overdraw"].values()) for t, v in shape.items())
                     and len(peaks_close) == 3 and len(peaks_mid) == 3
+                    and (doc.get("scene") or {}).get("peak_concurrent_effects", 99) <= D8_MAX_CONCURRENT
                     and all(v["flashes"].get("D8-freeze") == [0] and v["flashes"].get("D8-pickup") == [2000] and v["flashes"].get("D8-torch") == []
                             and v["flashes"].get("D8-hover") == [] for v in shape.values())
                     and all((v["flashes_per_s"] or 0) == 0 for v in shape.values())

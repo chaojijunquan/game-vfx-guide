@@ -21,7 +21,7 @@ import { Mesh, Scene, MeshBasicNodeMaterial, MeshToonNodeMaterial, NodeMaterial,
 	CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor, Vector2, Vector3, Vector4, Box3, Color, DataTexture, RGBAFormat, UnsignedByteType } from 'three/webgpu';
 import {
 	uniform, vec2, vec3, vec4, float, color, mix, pow, abs, dot, normalize, normalView, positionViewDirection, positionGeometry, normalGeometry, cameraProjectionMatrix,
-	modelViewMatrix, screenSize, screenUV, texture, clamp, vertexColor, smoothstep
+	modelViewMatrix, screenSize, screenUV, texture, clamp, vertexColor, smoothstep, max
 } from 'three/tsl';
 import { outline } from 'three/addons/tsl/display/OutlineNode.js';
 import { VFXInstance, PRIORITY } from '../director.js';
@@ -50,8 +50,22 @@ export function hoverMaterial( { color: hex = 0xffffff, vertexColors = false, ri
 
 }
 
-/** 外壳用的几何：只留位置、按位置合并重合顶点（量化到 0.1 mm）、算平滑法线（棱角处不裂开）。返回新的索引几何（调用方负责释放）。 */
-export function hullGeometry( geometry ) {
+/**
+ * 外壳用的几何：只留位置、按位置合并重合顶点（量化到 0.1 mm）、算平滑法线（棱角处不裂开）。返回新的索引几何（调用方负责释放）。
+ * keepNormals = true：几何自己带了外推方向（normal 属性，例如按圆角盒场给的），只拷位置与法线、不合并不重算 ——
+ * 几块拼起来的物体（箱子 + 包边）合并顶点后按面积平均的法线会偏（正面大、侧面小 → 竖棱的法线偏向正面，推出去不到 2 px）。
+ */
+export function hullGeometry( geometry, { keepNormals = false } = {} ) {
+
+	if ( keepNormals && geometry.attributes.normal ) {
+
+		const g = new BufferGeometry();
+		g.setAttribute( 'position', geometry.attributes.position.clone() );
+		g.setAttribute( 'normal', geometry.attributes.normal.clone() );
+		if ( geometry.index ) g.setIndex( geometry.index.clone() );
+		return g;
+
+	}
 
 	const src = geometry.attributes.position, idx = geometry.index;
 	const n = idx ? idx.count : src.count;
@@ -146,9 +160,21 @@ export class PostOutline {
 		const s = renderer.getDrawingBufferSize( this._size );
 		if ( this.rt.width !== s.x || this.rt.height !== s.y ) this.rt.setSize( s.x, s.y );
 		const prev = renderer.getRenderTarget();
-		renderer.setRenderTarget( this.rt );
-		this.quad.render( renderer );
-		renderer.setRenderTarget( prev );
+		// WebGL2 后端：outline() 节点在这趟四边形渲染里（updateBefore）又嵌套渲染几趟（遮罩、降采样、模糊……），外层的计时查询还没结束又 beginQuery，
+		// 浏览器报「beginQuery: a query is already active for target」（和 post.js bloom 的那条共享警告同一个机理，p2-notes §17）。对照模式这一趟不计时
+		const be = renderer.backend, gl = !! ( be && be.isWebGLBackend ), tt = gl ? be.trackTimestamp : false;
+		if ( gl ) be.trackTimestamp = false;
+		try {
+
+			renderer.setRenderTarget( this.rt );
+			this.quad.render( renderer );
+
+		} finally {
+
+			renderer.setRenderTarget( prev );
+			if ( gl ) be.trackTimestamp = tt;
+
+		}
 
 	}
 
@@ -173,7 +199,11 @@ function overlayMaterial( U, texNode ) {
 	m.blendDst = OneMinusSrcAlphaFactor;
 	const p = positionGeometry.xy.add( 0.5 ); // PlaneGeometry(1, 1)：−0.5..0.5 → 0..1
 	m.vertexNode = vec4( mix( U.rect.xy, U.rect.zw, p ), 0, 1 );
-	const s = texNode.sample( screenUV );
+	// 往里、往外各扩 1.5 px（5 个采样取最大）：outline() 在半分辨率上算、再模糊，描边内沿和物体轮廓之间常空出一个像素，
+	// 暗地面从缝里透出来，读成一条断续的黑线（宝箱底边最明显）
+	const o = vec2( 1.5 ).div( screenSize );
+	const tap = ( dx, dy ) => texNode.sample( screenUV.add( o.mul( vec2( dx, dy ) ) ) );
+	const s = max( max( max( tap( 0, 0 ), tap( 1, 0 ) ), max( tap( - 1, 0 ), tap( 0, 1 ) ) ), tap( 0, - 1 ) );
 	m.colorNode = s.rgb;
 	m.opacityNode = s.a;
 	m.name = 'vfx:hover:post-outline';
@@ -190,7 +220,7 @@ export class HoverInstance extends VFXInstance {
 		super( director, def );
 		if ( ! def.geometry ) throw new Error( 'hoverDef：要给 geometry（被选中物体的几何）' );
 		this.U = { px: uniform( HOVER.px ), k: uniform( 0 ), col: uniform( new Color( HOVER.color ) ), rect: uniform( new Vector4( - 1, - 1, 1, 1 ) ) };
-		this.hull = this.addMesh( new Mesh( hullGeometry( def.geometry ), hullMaterial( this.U ) ), 0 );
+		this.hull = this.addMesh( new Mesh( hullGeometry( def.geometry, { keepNormals: def.hullNormals === 'given' } ), hullMaterial( this.U ) ), 0 );
 		this.hull.matrixAutoUpdate = false;
 		this.texNode = texture( PLACEHOLDER );
 		const og = new PlaneGeometry( 1, 1 );
@@ -241,7 +271,9 @@ export class HoverInstance extends VFXInstance {
 
 		this.t += dt.ambient;
 		this.level = hoverStep( this.level, !! this.state.on, dt.ambient );
-		const b = breath( this.t );
+		// 呼吸按周期折回、对齐到 2^-20 周期的格子：t 是一步步加出来的，t 与 t + 整数个周期差 1e-15 量级，对齐后写进 uniform 的值完全相同（循环首尾帧逐像素相同）
+		const per = 1 / HOVER.breathHz, x = this.t / per;
+		const b = breath( Math.round( ( x - Math.floor( x ) ) * 1048576 ) / 1048576 * per );
 		const lv = this.level;
 		const low = this.director.tier === 'low';
 		this.TU.rim.value = low ? 0 : lv * ( HOVER.rim[ 0 ] + ( HOVER.rim[ 1 ] - HOVER.rim[ 0 ] ) * b );
@@ -319,11 +351,14 @@ export const HOVER_LAYER_LIST = Object.freeze( [
 	{ id: 'post', role: 'core', start: 0, life: 1 / HOVER.breathHz, blend: 'premult', hdr: 1, parts: 'overlay' }
 ] );
 
-/** 高亮预设（N15）：geometry = 被选中物体的几何（外壳按它建）。priority status；不申请闪光（常亮 + <= 1 Hz 呼吸，不是闪）。 */
-export function hoverDef( { id = 'hover', geometry, maxPool = 2, preload = 1 } = {} ) {
+/**
+ * 高亮预设（N15）：geometry = 被选中物体的几何（外壳按它建）；hullNormals = 'smooth'（缺省：合并顶点算平滑法线）| 'given'（用几何自带的外推方向）。
+ * priority status；不申请闪光（常亮 + <= 1 Hz 呼吸，不是闪）。
+ */
+export function hoverDef( { id = 'hover', geometry, hullNormals = 'smooth', maxPool = 2, preload = 1 } = {} ) {
 
 	return {
-		id, priority: PRIORITY.status, maxPool, preload, geometry,
+		id, priority: PRIORITY.status, maxPool, preload, geometry, hullNormals,
 		layerList: HOVER_LAYER_LIST,
 		layerLint: { fragment: true },
 		budget: { maxParticles: 0 },

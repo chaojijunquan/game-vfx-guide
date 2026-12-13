@@ -6,7 +6,7 @@
 //   C11 场景循环：rollshade loopLights（MIT，G2 R9）—— 所有循环共用固定 4 盏点光，光源数永远不变（变了所有材质要重编译）
 //   M08 / M14 火苗：three.js webgpu_tsl_vfx_flames（MIT，G4 R8 / R14）—— 公告板只绕 y 轴朝向、锚点在底边，噪声往上滚、step 硬边分档；
 //       星点光晕 0.05 / d − 0.1（drei Sparkles，MIT）
-//   M11 爆星：tslfx impact（MIT，G4 R10）—— 白环半径 t^0.5 + 星片从中心飞出
+//   M11 爆星：tslfx impact（MIT，G4 R10）—— 半径 t^0.5 往外冲 + 星片从中心飞出（这里不画白环：近景读成徽章，改成往外散的星芒）
 //   M06 反向外壳描边：drei Outlines（MIT，G4 R6）的 screenspace 写法 —— 外壳顶点在裁剪空间沿法线投影方向挪「像素宽 × 2 / 屏幕尺寸 × w」，任何距离都是同样的像素宽
 //   M17 菲涅尔轮廓光：pow(1 − |n · v|, p)，p = 3，选中时 <= 1 Hz 呼吸（G4 R3）
 // 循环无接缝：火把、呼吸、星点都只用「周期的整数倍」的频率（TORCH.period、HOVER.breathHz × D8_CYCLE 是整数），t 与 t + 周期的画面逐像素相同。
@@ -173,31 +173,31 @@ export function sparkleFalloff( d ) {
 // ---------------------------------------------------------------------------
 
 /**
- * 拾取参数：burst 爆星（life 秒；ring 白环半径（面片半宽的比例）与 t^0.5；stars 星片数、飞多远；size 面片边长米）；
- * gem 宝石（悬浮高、上下浮动幅度与周期，周期整除 D8_CYCLE）；pop 重新冒出（outBack 0.3 s）；
+ * 拾取参数：burst 爆星（life 秒；rays 星芒：几道、寿命、头部跑多远（面片半宽的比例，t^0.5）、长、宽；star 中心四角星；
+ * stars 星片数、飞多远；size 面片边长米）；gem 宝石（悬浮高、上下浮动幅度与周期，周期整除 D8_CYCLE）；pop 重新冒出（outBack 0.3 s）；
  * guide 引导线（像素宽、暗衬宽、虚线长 / 空、流速：每秒走多少米）；sparkles 宝石周围的星点（low 档关）
  */
 export const PICKUP = Object.freeze( {
-	burst: { life: 0.55, size: 1.15, ring: { radius: 0.62, life: 0.32, width: 0.05 }, star: { life: 0.12, size: 0.2 }, stars: 7, travel: 0.78, sparkles: 14 },
+	burst: { life: 0.6, size: 1.4, rays: { count: 8, life: 0.28, radius: 0.8, len: 0.32, width: 0.026 }, star: { life: 0.12, size: 0.16 }, stars: 7, travel: 0.62, sparkles: 14 },
 	gem: { height: 0.55, bob: 0.06, bobPeriod: 1.25, spin: TAU / 2.5 },
 	pop: { life: 0.3 },
 	guide: { px: 3, underPx: 7, dash: 0.16, gap: 0.12, speed: 0.7, lift: 0.04, fadeIn: 0.25, fadeOut: 0.2 },
 	sparkles: { count: 8, radius: 0.34 }
 } );
 
-/** 爆星白环半径（面片半宽的比例）：radius × (0.25 + 0.75 x^0.5)，x = t / ring.life（从小半径起，不是一张实心圆片）。 */
-export function burstRing( t, P = PICKUP ) {
+/** 星芒头部离中心多远（面片半宽的比例）：radius × (0.2 + 0.8 x^0.5)，x = t / rays.life（从中心附近往外冲，先快后慢）。 */
+export function burstRay( t, P = PICKUP ) {
 
-	const R = P.burst.ring;
-	return R.radius * ( 0.25 + 0.75 * Math.sqrt( clamp01( t / R.life ) ) );
+	const R = P.burst.rays;
+	return R.radius * ( 0.2 + 0.8 * Math.sqrt( clamp01( t / R.life ) ) );
 
 }
 
-/** 星片 i 的出生参数（rng：() => 0..1）：方向角、速度倍率、大小、自转。 */
+/** 星片 i 的出生参数（rng：() => 0..1）：方向角（大致均分、各自偏开）、速度倍率（快慢差一倍多：不排成一圈）、大小、自转、往上抛多少。 */
 export function burstStarSeed( i, rng, n = PICKUP.burst.stars ) {
 
 	const base = ( i + 0.5 ) / n * TAU;
-	return { ang: base + ( rng() - 0.5 ) * 0.55, speed: 0.72 + rng() * 0.5, size: 0.6 + rng() * 0.55, spin: ( rng() - 0.5 ) * 7, lift: 0.1 + rng() * 0.25 };
+	return { ang: base + ( rng() - 0.5 ) * 0.8, speed: 0.5 + rng() * 0.75, size: 0.6 + rng() * 0.55, spin: ( rng() - 0.5 ) * 7, lift: 0.15 + rng() * 0.4 };
 
 }
 
@@ -241,10 +241,10 @@ export function guideAlpha( t, B = D8_BEATS, P = PICKUP ) {
 
 /**
  * 高亮参数：px 反向外壳描边的像素宽（自定 2 px）；rimPower 菲涅尔幂（p = 3）；breathHz 呼吸频率（<= 1 Hz；× D8_CYCLE 是整数）；
- * rim 轮廓光强度的呼吸上下限；ramp 悬停开 / 关的淡入淡出（秒）；color 描边色（S2：饱和的暖黄）；rimColor 轮廓光色
+ * rim 轮廓光强度的呼吸上下限；ramp 悬停开 / 关的淡入淡出（秒）；color 描边色（冷青白：和宝箱的金色包边、暖色火光都拉开；暖黄会和金边融在一起）；rimColor 轮廓光色
  */
 export const HOVER = Object.freeze( {
-	px: 2, rimPower: 3, breathHz: 0.8, rim: [ 0.5, 0.95 ], hull: [ 0.86, 1.0 ], ramp: 0.15, color: 0xffc928, rimColor: 0xffd77a
+	px: 2, rimPower: 3, breathHz: 0.8, rim: [ 0.5, 0.95 ], hull: [ 0.86, 1.0 ], ramp: 0.15, color: 0x3fd4ff, rimColor: 0xffd77a
 } );
 
 /** 呼吸（0..1）：0.5 − 0.5 cos(2π f t)，f = breathHz。 */

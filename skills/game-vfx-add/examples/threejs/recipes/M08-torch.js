@@ -1,20 +1,22 @@
 // M08 / M14 / C11 —— 卡通火把（N6 · S2 卡通 · fire）：公告板火苗（只绕 y 轴朝向、锚点在底边）+ 星点光晕 + 固定 4 盏光池
 //
-// 思路出自 three.js webgpu_tsl_vfx_flames（MIT，G4 R8 / R14）—— 噪声往上滚、按高度收窄、step 硬边分档；星点光晕 0.05 / d − 0.1（drei Sparkles，MIT）；
+// 思路出自 three.js webgpu_tsl_vfx_flames（MIT，G4 R8 / R14）—— 噪声往上滚、按高度收窄、分档上色；星点光晕 0.05 / d − 0.1（drei Sparkles，MIT）；
 // 光池出自 rollshade loopLights（MIT，G2 R9）—— 场景里所有循环共用固定 4 盏点光（LoopLightPool），光源数永远不变（变了所有材质要重编译）。
 // 自己写成 TSL，没有照搬代码。参数与纯函数在 world-core.js（TORCH、torchFlicker、loopPhase、LoopLightSlots）。
-// 一支火把（torchDef 的一个实例）：
+// 一个实例 = 一排火把（torchDef 的 spawn 参数 positions：几支火把的火把头；同屏只算 1 个特效，光池照样每支借一盏）。每支火把：
 //   flame    一张公告板：绕 y 轴转向相机、锚点在底边（火把头），一个着色器里画 3 条火苗（主苗 + 两侧小苗；low 档 × 0.3 → 只画主苗）
-//            + 火苗上方的暗烟舌。卡通火：噪声先分 4 级（块面感），再按 4 档硬边上色（暗红勾边 / 橙 / 黄 / 近白芯），苗尖被噪声一块块切开；
-//            暗红勾边在正午也把火从亮背景上分出来。maskNode 丢掉看不见的片元（overdraw 只数画出来的像素）。
+//            + 火苗上方一缕淡烟。卡通火：四档色（暗红勾边 / 橙 / 黄 / 近白芯），档与档之间按 fwidth 抗锯齿（一个像素宽的过渡，没有台阶）；
+//            白芯只占火苗面积的两成上下（底部一小团），色阶层次读得出。暗红勾边在正午也把火从亮背景上分出来。
+//            淡烟：低频分形噪声（贴图 R 通道）做软边、往上收窄的柔和舌形，越高越淡（不用裂纹通道、不用硬切）。
+//            maskNode 丢掉看不见的片元（overdraw 只数画出来的像素）。
 //   sparks   星点光晕：几颗小火星从火苗里往上飘、左右摆、越高越小越淡（实例化 Sprite，一次绘制；位置全在着色器里按相位算）；low 档关
-//   light    光池：从 LoopLightPool 借一盏点光（借不到就不点），按两条正弦闪动（±7%、±4%），正午收到 35%
+//   light    光池：每支火把从 LoopLightPool 借一盏点光（借不到就不点），按两条正弦闪动（±7%、±4%），正午收到 35%
 // 循环无接缝：所有动画只用 loopPhase(t)（t ÷ TORCH.period 的小数部分）和它的整数倍频率，t 与 t + period 的画面逐像素相同（lab_check 首尾帧比对）。
 // 光敏：火把是常驻的环境光源，不申请闪光；闪动幅度小、频率低（最快 7 圈 / 2.5 s = 2.8 Hz、±4%），不构成闪光。
 // GPU 资源：每个实例自己的面片几何、材质、uniform（dispose 释放）；光池的灯归 LoopLightPool（场景持有）。
 import { Mesh, PlaneGeometry, MeshBasicNodeMaterial, SpriteNodeMaterial, Sprite, PointLight, DoubleSide, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor,
 	AdditiveBlending, Vector3, Color } from 'three/webgpu';
-import { uniform, uv, vec2, vec3, vec4, float, texture, smoothstep, step, mix, max, min, abs, pow, sin, cos, floor, fract, hash, color, instanceIndex, length, clamp } from 'three/tsl';
+import { uniform, uv, vec2, vec3, vec4, float, texture, smoothstep, step, mix, max, min, abs, pow, sin, cos, floor, fract, hash, color, instanceIndex, length, clamp, fwidth } from 'three/tsl';
 import { VFXInstance, PRIORITY } from '../director.js';
 import { RENDER_ORDER } from '../shade-core.js';
 import { atlasTexture } from '../atlas.js';
@@ -43,25 +45,25 @@ const over = ( acc, c, k ) => ( { rgb: c.mul( k ).add( acc.rgb.mul( float( 1 ).s
 
 /**
  * 画法参数（看图定，暂定）：
- *   colors  四档：line 暗红勾边、outer 外焰、main 中焰、core 芯（sRGB）；hdr 各档亮度倍率（芯 1.6 进一点 bloom，外焰 < 1）
- *   steps   四档的阈值（火苗场 f 的值：> 0 外焰、> s1 中焰、> s2 黄、> s3 芯）；lineW 勾边宽（场的单位）
- *   quant   噪声分几级（块面感）；tongues 三条火苗的 [x 偏移, 宽, 高, 相位]（火苗面片的比例）
- *   smoke   暗烟舌：从 y0 起往上，透明度、颜色
+ *   colors  四档：line 暗红勾边、outer 外焰、main 中焰、yellow 黄、core 芯（sRGB）；hdr 各档亮度倍率（芯 1.3 进一点 bloom，外焰 < 1）
+ *   steps   三个分界（火苗场 f 的值：> 0 外焰、> s0 中焰、> s1 黄、> s2 芯；芯只占火苗面积两成上下）；lineW 勾边宽（场的单位）
+ *   tongues 三条火苗的 [x 偏移, 宽, 高, 相位]（火苗面片的比例）；edgeNoise 噪声啃边的强度
+ *   smoke   淡烟：从苗尖下方 y0（火苗高的比例）起往上，宽（面片 uv）、透明度、颜色（暗场 / 正午）
  */
 export const TORCH_LOOK = Object.freeze( {
-	colors: { line: 0x4a1206, outer: 0xd23a12, main: 0xff8a1f, yellow: 0xffd24a, core: 0xfff3c4 },
-	hdr: { outer: 0.8, main: 0.88, yellow: 1.15, core: 1.6 },
-	steps: [ 0.05, 0.17, 0.34 ], lineW: 0.05, quant: 5,
+	colors: { line: 0x4a1206, outer: 0xd23a12, main: 0xff7a1a, yellow: 0xffc23a, core: 0xfff1c0 },
+	hdr: { outer: 0.82, main: 0.9, yellow: 1.0, core: 1.3 },
+	steps: [ 0.08, 0.23, 0.48 ], lineW: 0.05, edgeNoise: 0.75,
 	tongues: [ [ 0, 1, 1, 0 ], [ - 0.2, 0.62, 0.62, 0.37 ], [ 0.21, 0.58, 0.55, 0.71 ] ],
-	smoke: { y0: 0.5, alpha: 0.42, color: 0x2a201c },
-	quad: { w: 0.5, h: 1.05 } // 面片（米）：底边 = 火把头；上面 0.4 留给暗烟舌
+	smoke: { y0: 0.78, width: 0.15, alpha: 0.26, color: 0x3b302b, noon: 0x6f6660 },
+	quad: { w: 0.5, h: 1.05 } // 面片（米）：底边 = 火把头；上面 0.4 留给淡烟
 } );
 
 const TL = TORCH_LOOK;
 
 /**
  * 火苗面片材质（预乘）。U：phase（0..1 周期相位）、tongues（画几条：1 或 3）、lit（场景亮度 0..1）、seed（每支火把的噪声偏移）。
- * 面片 uv：x 0..1（左 → 右）、y 0..1（底 → 顶）；火苗占下面 flame.height / quad.h，上面是暗烟舌。
+ * 面片 uv：x 0..1（左 → 右）、y 0..1（底 → 顶）；火苗占下面 flame.height / quad.h，上面是淡烟。
  */
 function flameMaterial( U, noise ) {
 
@@ -70,7 +72,7 @@ function flameMaterial( U, noise ) {
 	const H = TORCH.flame.height / TL.quad.h, W = TORCH.flame.width / TL.quad.w;
 	const ph = U.phase;
 	const [ sc0, sc1 ] = TORCH.scroll;
-	// 一条火苗的场 f（> 0 = 火里，越往里越大）：底宽顶尖的水滴形，摆动、噪声切边
+	// 一条火苗的场 f（> 0 = 火里，越往里越大）：底宽顶尖的水滴形，摆动、噪声啃边（连续的噪声，不分级：边是平滑的曲线）
 	const tongue = ( [ ox, sw, sh, p0 ] ) => {
 
 		const yy = q.y.div( H * sh ); // 0 底 → 1 苗尖
@@ -81,11 +83,12 @@ function flameMaterial( U, noise ) {
 		const mx = q.x.mul( TL.quad.w ), my = q.y.mul( TL.quad.h );
 		const n1 = texture( noise, vec2( mx.mul( 1.6 ).add( U.seed ).add( p0 ), my.mul( 0.9 ).sub( ph.mul( sc0 ) ) ) ).level( 0 ).r;
 		const n2 = texture( noise, vec2( mx.mul( 3.1 ).sub( U.seed ).add( p0 * 2 ), my.mul( 1.7 ).sub( ph.mul( sc1 ) ).add( 0.5 ) ) ).level( 0 ).r;
-		const n = floor( n1.mul( 0.65 ).add( n2.mul( 0.35 ) ).mul( TL.quant ) ).div( TL.quant ); // 分级：块面
+		const n = n1.mul( 0.65 ).add( n2.mul( 0.35 ) );
 		// 噪声只啃边（乘在 prof 上，苗尖以上 prof = 0 → 不会冒出悬空的碎条）
 		const body = prof.sub( abs( xx ).mul( prof.max( 0.05 ).mul( 0.9 ).add( 0.1 ) ) );
-		return body.add( n.sub( 0.5 ).mul( prof.mul( 0.9 ).add( 0.02 ) ).mul( yy.mul( 0.8 ).add( 0.3 ) ) ).sub( yy.mul( 0.05 ) )
-			.mul( step( 0, yy ) ).sub( step( 1, yy ) );
+		// 苗尖以上连续地压到负值（不用 step 硬切：场 f 一跳变，fwidth 会在那一行画出一条横线）
+		return body.add( n.sub( 0.5 ).mul( prof.mul( 0.9 ).add( 0.02 ) ).mul( yy.mul( 0.8 ).add( 0.3 ) ).mul( TL.edgeNoise ) ).sub( yy.mul( 0.05 ) )
+			.sub( yy.sub( 1 ).max( 0 ).mul( 2 ) );
 
 	};
 
@@ -93,20 +96,25 @@ function flameMaterial( U, noise ) {
 	const f2 = max( tongue( TL.tongues[ 1 ] ), tongue( TL.tongues[ 2 ] ) );
 	f = max( f, f2.mul( step( 1.5, U.tongues ) ).sub( float( 1 ).sub( step( 1.5, U.tongues ) ) ) );
 	const S = TL.steps, C = TL.colors, HD = TL.hdr;
-	const inF = step( 0, f );
-	// 暗烟舌：苗尖往上一段，噪声往上滚、越高越淡
-	const sy = q.y.sub( H * TL.smoke.y0 ).div( 1 - H * TL.smoke.y0 );
-	const sn = texture( noise, vec2( q.x.mul( 1.3 ).add( U.seed.mul( 1.7 ) ), q.y.mul( 0.8 ).sub( ph.mul( sc0 ) ) ) ).level( 0 ).g;
-	const sw = float( 0.2 ).add( sy.mul( 0.18 ) );
-	const smokeK = step( abs( q.x.sub( 0.5 ).sub( sin( ph.mul( TAU ).add( sy.mul( 3 ) ) ).mul( 0.06 ).mul( sy ) ) ), sw.mul( sn.mul( 0.7 ).add( 0.45 ) ) )
-		.mul( smoothstep( 0, 0.15, sy ) ).mul( float( 1 ).sub( smoothstep( 0.45, 1, sy ) ) ).mul( step( sn, 0.75 ) );
+	// 抗锯齿：每个分界按 f 在屏幕上一个像素的变化量做 smoothstep（卡通的硬边，但没有台阶）
+	const aa = fwidth( f ).max( 1e-4 ).mul( 0.75 );
+	const edge = ( e ) => smoothstep( float( e ).sub( aa ), float( e ).add( aa ), f );
+	const inF = edge( 0 );
+	// 淡烟：苗尖下方起，一条往上收窄、左右轻摆的柔和舌形；低频分形噪声（R 通道）只让边缘起伏、浓淡变化，边是软的
+	const sy = q.y.sub( H * TL.smoke.y0 ).div( 1 - H * TL.smoke.y0 ); // 0 起点 → 1 面片顶
+	const sn = texture( noise, vec2( q.x.mul( 0.55 ).add( U.seed.mul( 1.7 ) ), q.y.mul( 0.45 ).sub( ph ) ) ).level( 0 ).r; // 每周期往上滚 1 圈（整数 → 无接缝）
+	const sway = sin( ph.mul( TAU ).add( sy.mul( 2.4 ) ) ).mul( 0.045 ).mul( sy );
+	const sw = float( TL.smoke.width ).mul( float( 1 ).sub( sy.mul( 0.65 ) ) ).mul( sn.mul( 0.5 ).add( 0.75 ) );
+	const sdx = abs( q.x.sub( 0.5 ).sub( sway ) );
+	const smokeK = float( 1 ).sub( smoothstep( sw.mul( 0.35 ), sw, sdx ) )
+		.mul( smoothstep( 0, 0.18, sy ) ).mul( float( 1 ).sub( smoothstep( 0.3, 1, sy ) ) ).mul( sn.mul( 0.6 ).add( 0.4 ) ).mul( step( 0, sy ) );
 	let acc = { rgb: vec3( 0, 0, 0 ), a: float( 0 ) };
-	acc = over( acc, color( TL.smoke.color ), smokeK.mul( TL.smoke.alpha ).mul( mix( float( 0.75 ), float( 1 ), U.lit ) ) );
+	acc = over( acc, mix( color( TL.smoke.color ), color( TL.smoke.noon ), U.lit ), smokeK.mul( TL.smoke.alpha ) );
 	// 勾边（暗红）→ 外焰 → 中焰 → 黄 → 芯
-	const line = step( - TL.lineW, f ).mul( float( 1 ).sub( inF ) ).mul( step( 0.02, q.y ) );
+	const line = edge( - TL.lineW ).mul( float( 1 ).sub( inF ) ).mul( smoothstep( 0.0, 0.03, q.y ) );
 	acc = over( acc, color( C.line ), line.mul( mix( float( 0.6 ), float( 0.9 ), U.lit ) ) );
-	const band = mix( mix( mix( color( C.outer ).mul( HD.outer ), color( C.main ).mul( HD.main ), step( S[ 0 ], f ) ), color( C.yellow ).mul( HD.yellow ), step( S[ 1 ], f ) ),
-		color( C.core ).mul( HD.core ), step( S[ 2 ], f ) );
+	const band = mix( mix( mix( color( C.outer ).mul( HD.outer ), color( C.main ).mul( HD.main ), edge( S[ 0 ] ) ), color( C.yellow ).mul( HD.yellow ), edge( S[ 1 ] ) ),
+		color( C.core ).mul( HD.core ), edge( S[ 2 ] ) );
 	acc = over( acc, band, inF.mul( 0.94 ) );
 	m.colorNode = acc.rgb;
 	m.opacityNode = acc.a.min( 1 );
@@ -137,6 +145,7 @@ function sparkMaterial( U, count ) {
 	const fade = smoothstep( 0, 0.12, k ).mul( float( 1 ).sub( smoothstep( 0.6, 1, k ) ) ).mul( U.on );
 	m.colorNode = mix( color( FIRE.main ), color( 0xffe7a0 ), glow.min( 1 ) ).mul( glow ).mul( fade ).mul( mix( float( 1 ), float( 0.7 ), U.lit ) );
 	m.opacityNode = glow.min( 1 ).mul( fade );
+	m.maskNode = glow.mul( fade ).greaterThan( 0.004 );
 	m.name = 'vfx:torch:sparks';
 	m.userData.count = count;
 	return m;
@@ -196,44 +205,79 @@ export class LoopLightPool {
 
 const _v = new Vector3();
 
+/** 相位对齐到 2^-20 的格子（0..1，1 折回 0）。 */
+export function snapPhase( x ) {
+
+	const k = Math.round( x * 1048576 ) / 1048576;
+	return k >= 1 ? 0 : k;
+
+}
+
+/**
+ * 一排火把（一个实例）。def.count = 几支（缺省 4，= 光池大小）。部件按支编号：flame0..、sparks0..（每支一张火苗面片 + 一批火星）。
+ * 每支自己一套 uniform（this.U[i]：phase / tongues / lit / seed / on / scale）与材质；光池每支借一盏（借不到那支就不点灯）。
+ */
 export class TorchInstance extends VFXInstance {
 
 	constructor( director, def ) {
 
 		super( director, def );
 		this.pool = def.pool || null;
+		this.count = def.count || TORCH.pool;
 		const noise = atlasTexture( 'dissolve_noise' );
-		this.U = { phase: uniform( 0 ), tongues: uniform( 3 ), lit: uniform( 0 ), seed: uniform( 0 ), on: uniform( 1 ), scale: uniform( 1 ) };
-		const g = new PlaneGeometry( TL.quad.w, TL.quad.h );
-		g.translate( 0, TL.quad.h / 2, 0 ); // 锚点在底边
-		this.flame = this.addMesh( new Mesh( g, flameMaterial( this.U, noise ) ), 0.55 );
-		this.flame.renderOrder = RENDER_ORDER.body;
-		const n = TORCH.sparks.count;
-		const sp = new Sprite( sparkMaterial( this.U, n ) );
-		sp.count = n;
-		this.sparks = this.addMesh( sp, 0.7 );
-		this.sparks.renderOrder = RENDER_ORDER.sparks;
-		this.light = null;
+		this.U = [];
+		this.flames = {};
+		this.sparks = {};
+		this.torches = [];
+		for ( let i = 0; i < this.count; i ++ ) {
+
+			const U = { phase: uniform( 0 ), tongues: uniform( 3 ), lit: uniform( 0 ), seed: uniform( 0 ), on: uniform( 1 ), scale: uniform( 1 ) };
+			const g = new PlaneGeometry( TL.quad.w, TL.quad.h );
+			g.translate( 0, TL.quad.h / 2, 0 ); // 锚点在底边
+			const flame = this.addMesh( new Mesh( g, flameMaterial( U, noise ) ), 0.55 );
+			flame.renderOrder = RENDER_ORDER.body;
+			const n = TORCH.sparks.count;
+			const sp = new Sprite( sparkMaterial( U, n ) );
+			sp.count = n;
+			const sparks = this.addMesh( sp, 0.7 );
+			sparks.renderOrder = RENDER_ORDER.sparks;
+			this.U.push( U );
+			this.flames[ 'flame' + i ] = flame;
+			this.sparks[ 'sparks' + i ] = sparks;
+			this.torches.push( { U, flame, sparks, base: new Vector3(), phase0: 0, light: null, key: { torch: i } } );
+
+		}
 
 	}
 
-	/** params：{ position（火把头，火苗底边的世界坐标）, phase = 0（0..1，各支火把错开）, seed = 0（噪声偏移）} */
+	/** params：{ positions（每支火把头 = 火苗底边的世界坐标，最多 count 支）, phases = [0…]（0..1，各支错开）, seeds = [0…]（噪声偏移）} */
 	start( p ) {
 
-		this.base = p.position.clone();
+		const pos = p.positions || ( p.position ? [ p.position ] : [] );
 		this.t = 0;
-		this.phase0 = p.phase ?? 0;
-		this.U.seed.value = p.seed ?? 0;
-		this.U.scale.value = this.scale;
-		this.flame.position.copy( this.base );
-		this.flame.scale.setScalar( this.scale );
-		this.flame.visible = true;
-		this.sparks.position.copy( this.base );
+		this.n = Math.min( this.count, pos.length );
 		const amb = this.director.ambientLight( 0.5 );
 		this.lit = sceneLit( amb.lum );
-		this.U.lit.value = this.lit;
-		this.light = this.pool ? this.pool.acquire( this ) : null;
-		if ( this.light ) this.light.position.copy( this.base ).add( _v.set( 0, 0.3 * this.scale, 0 ) );
+		for ( let i = 0; i < this.count; i ++ ) {
+
+			const T = this.torches[ i ];
+			const on = i < this.n;
+			T.flame.visible = on;
+			T.sparks.visible = on;
+			if ( ! on ) continue;
+			T.base.copy( pos[ i ] );
+			T.phase0 = ( p.phases && p.phases[ i ] ) ?? 0;
+			T.U.seed.value = ( p.seeds && p.seeds[ i ] ) ?? i * 0.173;
+			T.U.scale.value = this.scale;
+			T.U.lit.value = this.lit;
+			T.flame.position.copy( T.base );
+			T.flame.scale.setScalar( this.scale );
+			T.sparks.position.copy( T.base );
+			T.light = this.pool ? this.pool.acquire( T.key ) : null;
+			if ( T.light ) T.light.position.copy( T.base ).add( _v.set( 0, 0.3 * this.scale, 0 ) );
+
+		}
+
 		this.onTier( this.director.tier );
 		this.update( ZERO_DT );
 
@@ -242,28 +286,37 @@ export class TorchInstance extends VFXInstance {
 	onTier( tier ) {
 
 		this.tier = tier;
-		this.U.tongues.value = torchTongues( tier );
-		this.U.on.value = tier === 'low' ? 0 : 1;
-		this.sparks.visible = tier !== 'low' && !! this.base;
+		for ( const T of this.torches ) {
+
+			T.U.tongues.value = torchTongues( tier );
+			T.U.on.value = tier === 'low' ? 0 : 1;
+
+		}
 
 	}
 
 	update( dt ) {
 
 		this.t += dt.ambient;
-		// 相位按周期折回（不累积成大数）：t 与 t + period 完全相同
-		const ph = loopPhase( this.t + this.phase0 * TORCH.period );
-		this.U.phase.value = ph;
-		// 只绕 y 轴转向相机
 		const cam = this.director.camera.position;
-		this.flame.rotation.set( 0, Math.atan2( cam.x - this.base.x, cam.z - this.base.z ), 0 );
-		this.sparks.visible = this.tier !== 'low';
-		if ( this.light ) {
+		const L = TORCH.light;
+		for ( let i = 0; i < this.n; i ++ ) {
 
-			const L = TORCH.light;
-			const k = torchFlicker( ph * TORCH.period, this.phase0 );
-			this.light.intensity = L.intensity * k * ( 1 - this.lit * ( 1 - L.noon ) ) * this.scale * this.scale;
-			this.light.distance = L.distance * this.scale;
+			const T = this.torches[ i ];
+			// 相位按周期折回（不累积成大数），再对齐到 2^-20 的格子：t 是一步步加出来的，t 与 t + period 的小数部分差 1e-15 量级，
+			// 写进 uniform 后偶尔差一个最低位、整帧差 1 个像素（lab_check 全分辨率首尾帧比对会抓到）；对齐后两者完全相同
+			const ph = snapPhase( loopPhase( this.t + T.phase0 * TORCH.period ) );
+			T.U.phase.value = ph;
+			// 只绕 y 轴转向相机
+			T.flame.rotation.set( 0, Math.atan2( cam.x - T.base.x, cam.z - T.base.z ), 0 );
+			T.sparks.visible = this.tier !== 'low';
+			if ( T.light ) {
+
+				const k = torchFlicker( ph * TORCH.period, T.phase0 );
+				T.light.intensity = L.intensity * k * ( 1 - this.lit * ( 1 - L.noon ) ) * this.scale * this.scale;
+				T.light.distance = L.distance * this.scale;
+
+			}
 
 		}
 
@@ -273,35 +326,53 @@ export class TorchInstance extends VFXInstance {
 
 	onHide() {
 
-		if ( this.pool ) this.pool.release( this );
-		this.light = null;
+		for ( const T of this.torches ) {
+
+			if ( this.pool ) this.pool.release( T.key );
+			T.light = null;
+
+		}
 
 	}
 
-	/** 检查用：相位、火苗数、光池那盏灯的强度。 */
+	/** 检查用：几支、每支的相位 / 火苗数 / 火星 / 光池那盏灯的强度、只绕 y 轴、锚点（面片几何的最低点）。 */
 	inspect() {
 
-		return { phase: +this.U.phase.value.toFixed( 5 ), tongues: this.U.tongues.value, sparks: this.sparks.visible, light: this.light ? +this.light.intensity.toFixed( 4 ) : null, emitters: this.systems.length };
+		const list = this.torches.slice( 0, this.n ).map( ( T ) => ( {
+			phase: +T.U.phase.value.toFixed( 5 ), tongues: T.U.tongues.value, sparks: T.sparks.visible, light: T.light ? +T.light.intensity.toFixed( 4 ) : null,
+			yawOnly: T.flame.rotation.x === 0 && T.flame.rotation.z === 0
+		} ) );
+		return { torches: this.n, tongues: list.length ? list[ 0 ].tongues : null, sparks: list.length ? list[ 0 ].sparks : false, list, emitters: this.systems.length };
 
 	}
 
 }
 
-/** 层清单（循环特效，出场 = 0）。hdr：芯 1.6、黄 1.25、星点 1.6（0.05 / d − 0.1 封顶）、勾边与烟 0。 */
-export const TORCH_LAYER_LIST = Object.freeze( [
-	{ id: 'core', role: 'core', start: 0, life: TORCH.period, blend: 'premult', hdr: TL.hdr.core, parts: 'flame' },
-	{ id: 'flame', role: 'body', start: 0, life: TORCH.period, blend: 'premult', hdr: TL.hdr.yellow, parts: 'flame' },
-	{ id: 'smoke', role: 'smoke', start: 0.05, life: TORCH.period, blend: 'premult', hdr: 0, parts: 'flame' },
-	{ id: 'sparks', role: 'sparks', start: 0.1, life: TORCH.period, blend: 'additive', hdr: 1.6, parts: 'sparks' },
-	{ id: 'light', role: 'light', start: 0, life: TORCH.period, blend: 'none', hdr: 0 }
-] );
+/** 层清单（循环特效，出场 = 0；n 支火把的部件都认领）。hdr：芯 1.3、黄 1.0、星点 1.6（0.05 / d − 0.1 封顶）、勾边与烟 0。 */
+export function torchLayerList( n = TORCH.pool ) {
 
-/** 火把预设（N6 循环）：pool = LoopLightPool（固定 4 盏光池）。priority ambient；不申请闪光。 */
-export function torchDef( { id = 'torch', pool = null, maxPool = 4, preload = 4 } = {} ) {
+	const flames = Array.from( { length: n }, ( _, i ) => 'flame' + i ), sparks = Array.from( { length: n }, ( _, i ) => 'sparks' + i );
+	return Object.freeze( [
+		{ id: 'core', role: 'core', start: 0, life: TORCH.period, blend: 'premult', hdr: TL.hdr.core, parts: flames },
+		{ id: 'flame', role: 'body', start: 0, life: TORCH.period, blend: 'premult', hdr: TL.hdr.yellow, parts: flames },
+		{ id: 'smoke', role: 'smoke', start: 0.05, life: TORCH.period, blend: 'premult', hdr: 0, parts: flames },
+		{ id: 'sparks', role: 'sparks', start: 0.1, life: TORCH.period, blend: 'additive', hdr: 1.6, parts: sparks },
+		{ id: 'light', role: 'light', start: 0, life: TORCH.period, blend: 'none', hdr: 0 }
+	] );
+
+}
+
+export const TORCH_LAYER_LIST = torchLayerList();
+
+/**
+ * 火把预设（N6 循环）：一个实例画一排 count 支（缺省 4）；pool = LoopLightPool（固定 4 盏光池，每支借一盏）。priority ambient；不申请闪光。
+ * spawn( id, { positions: [火把头…], phases, seeds } )。
+ */
+export function torchDef( { id = 'torch', pool = null, count = TORCH.pool, maxPool = 1, preload = 1 } = {} ) {
 
 	return {
-		id, priority: PRIORITY.ambient, maxPool, preload, pool,
-		layerList: TORCH_LAYER_LIST,
+		id, priority: PRIORITY.ambient, maxPool, preload, pool, count,
+		layerList: torchLayerList( count ),
 		layerLint: { dark: true },
 		budget: { maxParticles: 0 },
 		timeline: { first: 0, last: TORCH.period, end: TORCH.period },

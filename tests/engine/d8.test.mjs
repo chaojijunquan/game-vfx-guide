@@ -1,9 +1,10 @@
 // D8「冰冻 + 火把 + 拾取 + 可交互高亮」（ART-D8）的纯函数与实例测试：
 //   冰冻 0.9 s 从脚冻到头顶（front = amount × 1.25 − 0.12、单调）、节拍表都在一轮 5 s 里；火苗数 low × 0.3、光池闪动按周期循环、
-//   固定 4 盏光池借满不扩容；呼吸 <= 1 Hz 且整除一轮（首尾帧相同）；反向外壳描边在任何深度都挪恒定 2 px；爆星环与引导线淡入淡出；连放间隔夹取；
+//   固定 4 盏光池借满不扩容；呼吸 <= 1 Hz 且整除一轮（首尾帧相同）；反向外壳描边在任何深度都挪恒定 2 px；爆星星芒往外冲、星片快慢拉开、引导线淡入淡出；连放间隔夹取；
 //   真建实例（Node 里的 VFXDirector，three / three.quarks 走 demo/vendor）：每个实例自己的 GPU 资源、重复冰冻从已冻到的高度接着爬、
-//   闪光被限流时冰冻 / 拾取放行 0、low 档火苗 1 条且不出火星、光池场景灯数不变、高亮描边网格不进 bloom（自发光权重 0）；
-//   示范清单里 D8 已启用；d8.budget.json 的硬读数。
+//   闪光被限流时冰冻 / 拾取放行 0、一排火把一个实例（4 支借满 4 盏光）、low 档火苗 1 条且不出火星、光池场景灯数不变、
+//   同一个 key 的冰冻 / 爆星随机量相同（整轮循环逐像素相同的前提）、高亮描边网格不进 bloom（自发光权重 0）；
+//   示范清单里 D8 已启用；d8.budget.json 的硬读数（同屏特效 <= 4、overdraw 余量）。
 //
 // 运行：node --test "tests/engine/*.test.mjs"
 import test from 'node:test';
@@ -166,18 +167,21 @@ test( '反向外壳描边：任何深度（clip.w）、任何法线方向、任�
 
 } );
 
-test( '拾取：爆星环从小半径起往外、只增不减；星片飞出后收小；引导线 0.35 s 淡入、拾取后 0.2 s 收掉；宝石重新冒出 outBack 落回 1；连放间隔夹到 [0.25, 2]', () => {
+test( '拾取：爆星星芒从中心附近往外冲、只增不减；星片快慢拉开（不排成一圈）、飞出后收小；引导线 0.35 s 淡入、拾取后 0.2 s 收掉；宝石重新冒出 outBack 落回 1；连放间隔夹到 [0.25, 2]', () => {
 
 	let prev = 0;
 	for ( let t = 0; t <= 0.4; t += 0.01 ) {
 
-		const r = W.burstRing( t );
+		const r = W.burstRay( t );
 		assert.ok( r >= prev - 1e-12 );
 		prev = r;
 
 	}
 
-	assert.ok( W.burstRing( 0 ) > 0 && near( W.burstRing( 1 ), W.PICKUP.burst.ring.radius ) );
+	assert.ok( W.burstRay( 0 ) > 0 && near( W.burstRay( 1 ), W.PICKUP.burst.rays.radius ) );
+	assert.equal( W.PICKUP.burst.ring, undefined, '不画白环（近景读成徽章）' );
+	const lo = W.burstStarSeed( 0, () => 0 ), hi = W.burstStarSeed( 0, () => 0.999 );
+	assert.ok( hi.speed / lo.speed >= 2, `星片快慢差 ${hi.speed / lo.speed}` );
 	const seed = W.burstStarSeed( 0, () => 0.5 );
 	assert.ok( W.burstStarPose( seed, 0.5 ).r > W.burstStarPose( seed, 0.1 ).r );
 	assert.ok( W.burstStarPose( seed, 1 ).s <= 1e-9 );
@@ -223,7 +227,6 @@ async function makeDirector( tier = 'high' ) {
 	d.register( M10.freezeDef( { id: 'freeze', geometry: geo } ) );
 	d.register( M08.torchDef( { id: 'torch', pool } ) );
 	d.register( M14.pickupDef( { id: 'pickup' } ) );
-	d.register( M14.guideLineDef( { id: 'guide' } ) );
 	d.register( M06.hoverDef( { id: 'hover', geometry: new THREE.BoxGeometry( 0.7, 0.5, 0.5 ) } ) );
 	const target = new THREE.Mesh( geo, M10.freezeMaterial( { geometry: geo } ) );
 	target.position.set( 4, 0, 0 );
@@ -266,8 +269,9 @@ test( '实例：冰冻 0.9 s 冻满、按时解冻；重复冰冻从已冻到的
 	// 限流：这 1 秒的名额用完后冰冻、拾取都放行 0
 	for ( let i = 0; i < 3; i ++ ) d.requestFlash( 1 );
 	const f3 = instOf( d, d.spawn( 'freeze', { target, floorY: 0 } ) );
-	const p3 = instOf( d, d.spawn( 'pickup', { position: new THREE.Vector3( 4.5, 0.55, 0 ), floorY: 0 } ) );
+	const p3 = instOf( d, d.spawn( 'pickup', { base: new THREE.Vector3( 4.5, 0.55, 0 ), floorY: 0 } ) );
 	assert.equal( f3.flash, 0 );
+	assert.equal( p3.pick( new THREE.Vector3( 4.5, 0.55, 0 ) ), 0 );
 	assert.equal( p3.flash, 0 );
 
 } );
@@ -280,13 +284,15 @@ test( '实例：每个实例自己的 GPU 资源（材质、uniform、几何）�
 	assert.notEqual( a.U.amount, b.U.amount );
 	assert.notEqual( a.patch.material, b.patch.material );
 	const t1 = new M08.TorchInstance( d, d.defs.get( 'torch' ) ), t2 = new M08.TorchInstance( d, d.defs.get( 'torch' ) );
-	assert.notEqual( t1.flame.material, t2.flame.material );
-	assert.notEqual( t1.U.phase, t2.U.phase );
+	assert.notEqual( t1.flames.flame0.material, t2.flames.flame0.material );
+	assert.notEqual( t1.flames.flame0.material, t1.flames.flame1.material, '一排里每支火把各自一份材质' );
+	assert.notEqual( t1.U[ 0 ].phase, t2.U[ 0 ].phase );
 	const p1 = new M14.PickupInstance( d, d.defs.get( 'pickup' ) ), p2 = new M14.PickupInstance( d, d.defs.get( 'pickup' ) );
 	assert.notEqual( p1.U, p2.U );
-	const g1 = new M14.GuideLineInstance( d, d.defs.get( 'guide' ) ), g2 = new M14.GuideLineInstance( d, d.defs.get( 'guide' ) );
-	assert.notEqual( g1.line.material, g2.line.material );
-	assert.notEqual( g1.line.geometry, g2.line.geometry );
+	assert.notEqual( p1.quad.material, p2.quad.material );
+	assert.notEqual( p1.guideLine.material, p2.guideLine.material );
+	assert.notEqual( p1.guideLine.geometry, p2.guideLine.geometry );
+	assert.notEqual( p1.auraPool.material, p2.auraPool.material );
 	const h1 = new M06.HoverInstance( d, d.defs.get( 'hover' ) ), h2 = new M06.HoverInstance( d, d.defs.get( 'hover' ) );
 	assert.notEqual( h1.hull.material, h2.hull.material );
 	assert.notEqual( h1.hull.geometry, h2.hull.geometry );
@@ -302,7 +308,39 @@ test( '实例：每个实例自己的 GPU 资源（材质、uniform、几何）�
 
 } );
 
-test( '实例：火把只绕 y 轴转、锚点在底边；low 档火苗 1 条、不出火星；4 支火把借满 4 盏光、场景灯数整段不变', async () => {
+test( '实例：同一个 key 的冰冻与爆星取同一份随机量（整轮循环逐像素相同的前提）；不给 key 按出生序号 / 拾取次数', async () => {
+
+	const { d, target } = await makeDirector( 'high' );
+	const seq = ( key ) => {
+
+		const h = d.spawn( 'freeze', { target, floorY: 0, key } );
+		const f = instOf( d, h );
+		const s = f.rng.seed;
+		h.kill();
+		target.material.userData.freeze.amount.value = 0;
+		return s;
+
+	};
+
+	const a = seq( 0 ), b = seq( 0 ), c = seq( null ), e = seq( null );
+	assert.equal( a, b );
+	assert.notEqual( c, e );
+	assert.notEqual( a, c );
+	const p = instOf( d, d.spawn( 'pickup', { base: new THREE.Vector3( 4.5, 0.55, 0 ), floorY: 0 } ) );
+	const pos = new THREE.Vector3( 4.5, 0.55, 0 );
+	p.pick( pos, { key: 0 } );
+	const s0 = JSON.stringify( p.seeds ), u0 = p.U.seed.value;
+	for ( let k = 0; k < 60; k ++ ) d.tick( 1 / 60 );
+	p.pick( pos, { key: 0 } );
+	assert.equal( JSON.stringify( p.seeds ), s0 );
+	assert.equal( p.U.seed.value, u0 );
+	p.pick( pos );
+	assert.notEqual( JSON.stringify( p.seeds ), s0 );
+	assert.equal( d.layerManifest( 'pickup' ).lint.length, 0 );
+
+} );
+
+test( '实例：一排 4 支火把是 1 个实例；只绕 y 轴转、锚点在底边；low 档火苗 1 条、不出火星；4 支借满 4 盏光、场景灯数整段不变', async () => {
 
 	for ( const tier of [ 'high', 'low' ] ) {
 
@@ -316,23 +354,29 @@ test( '实例：火把只绕 y 轴转、锚点在底边；low 档火苗 1 条、
 		};
 
 		const n0 = count();
-		const hs = [ 0, 1, 2, 3 ].map( ( i ) => d.spawn( 'torch', { position: new THREE.Vector3( i, 1.2, - 2 ), phase: i * 0.25 } ) );
+		const positions = [ 0, 1, 2, 3 ].map( ( i ) => new THREE.Vector3( i, 1.2, - 2 ) );
+		const h = d.spawn( 'torch', { positions, phases: [ 0, 0.25, 0.5, 0.75 ] } );
 		for ( let k = 0; k < 90; k ++ ) d.tick( 1 / 60 );
+		assert.equal( d.kernel.activeCount, 1, '一排火把只占 1 个特效' );
 		assert.equal( pool.used, 4 );
 		assert.equal( count(), n0 );
-		for ( const h of hs ) {
+		const t = instOf( d, h );
+		assert.equal( t.inspect().torches, 4 );
+		for ( let i = 0; i < 4; i ++ ) {
 
-			const t = instOf( d, h );
-			assert.equal( t.flame.rotation.x, 0 );
-			assert.equal( t.flame.rotation.z, 0 );
-			t.flame.geometry.computeBoundingBox();
-			assert.ok( near( t.flame.geometry.boundingBox.min.y, 0, 1e-6 ), `锚点在底边 ${t.flame.geometry.boundingBox.min.y}` );
-			assert.equal( t.U.tongues.value, tier === 'low' ? 1 : 3 );
-			assert.equal( t.sparks.visible, tier !== 'low' );
+			const f = t.flames[ 'flame' + i ];
+			assert.equal( f.rotation.x, 0 );
+			assert.equal( f.rotation.z, 0 );
+			f.geometry.computeBoundingBox();
+			assert.ok( near( f.geometry.boundingBox.min.y, 0, 1e-6 ), `锚点在底边 ${f.geometry.boundingBox.min.y}` );
+			assert.ok( f.position.distanceTo( positions[ i ] ) < 1e-9 );
+			assert.equal( t.U[ i ].tongues.value, tier === 'low' ? 1 : 3 );
+			assert.equal( t.sparks[ 'sparks' + i ].visible, tier !== 'low' );
 
 		}
 
-		for ( const h of hs ) h.kill();
+		assert.equal( d.layerManifest( 'torch' ).lint.length, 0 );
+		h.kill();
 		d.tick( 1 / 60 );
 		assert.equal( pool.used, 0 );
 		assert.equal( count(), n0 );
@@ -383,7 +427,7 @@ test( '示范清单：D8 已启用，导出与 D1–D6 同一形状', async () =
 
 } );
 
-test( 'd8.budget.json：高亮 <= 8%、闪光 0（含正午、连放、多种子）、overdraw 每项比 PC 档上限至少留 1 层（high / med <= 4、low <= 2）、描边恒定 2 px 且不进 bloom、循环首尾帧相同、闪光时刻：冰冻 0、拾取 2000', () => {
+test( 'd8.budget.json：同屏特效 <= 4、高亮 <= 8%、闪光 0（含正午、连放、多种子）、overdraw 每项比 PC 档上限至少留 1 层（high <= 4、med <= 3、low <= 2）、描边恒定 2 px 且不进 bloom、循环首尾帧全分辨率相同、闪光时刻：冰冻 0、拾取 2000', () => {
 
 	const f = join( ROOT, 'demo', 'engine', 'demos', 'd8.budget.json' );
 	assert.ok( existsSync( f ), 'd8.budget.json 已导出' );
@@ -406,7 +450,8 @@ test( 'd8.budget.json：高亮 <= 8%、闪光 0（含正午、连放、多种子
 	}
 
 	assert.ok( seeds.size >= 3, '多种子' );
-	const lim = { high: 4, med: 4, low: 2 };
+	assert.ok( b.scene.peak_concurrent_effects <= 4, `同屏特效 ${b.scene.peak_concurrent_effects}` );
+	const lim = { high: 4, med: 3, low: 2 };
 	for ( const t of [ 'high', 'med', 'low' ] ) {
 
 		assert.ok( m.scene_overdraw_layers[ t ] <= lim[ t ], `scene overdraw ${t}` );
@@ -423,7 +468,8 @@ test( 'd8.budget.json：高亮 <= 8%、闪光 0（含正午、连放、多种子
 
 	}
 
-	assert.ok( m.loop.length >= 3 && m.loop.every( ( p ) => p.hashA === p.hashB ) );
+	assert.ok( m.loop.length >= 6 && m.loop.every( ( p ) => p.same === true && p.fullRes === true ) );
+	assert.ok( m.loop.some( ( p ) => p.mode === 'default' ) && m.loop.some( ( p ) => p.mode === 'loops' ) );
 	const fx = Object.fromEntries( b.effects.map( ( e ) => [ e.id, e ] ) );
 	assert.deepEqual( fx[ 'D8-freeze' ].flash_times_ms, [ 0 ] );
 	assert.deepEqual( fx[ 'D8-pickup' ].flash_times_ms, [ 2000 ] );
