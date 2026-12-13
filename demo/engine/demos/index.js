@@ -1,4 +1,4 @@
-// 示范清单。D7、D8 先列出、禁用，P2c 实现（设计书 §3.2）。
+// 示范清单。D1–D8 都已实现、全部可选（设计书 §3.2；D7、D8 在 P2c 补齐）。
 import { D1 } from './d1.js';
 import { D2 } from './d2.js';
 import { D3 } from './d3.js';

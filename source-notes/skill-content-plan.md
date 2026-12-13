@@ -439,30 +439,33 @@ export class VFXDirector {
 | `gif09-tiers-high-med-low.gif` | 同一特效（D1）三档并排 | §3.3 |
 | `gif10-hitfeel-off-vs-on.gif` | 打击感 OFF / ON 对照，特效本体都成立 | `hitfeel=off` |
 | `gif11-reduced-flash-off-vs-on.gif` | 减闪模式对照（D2 或 D4） | §1.2 第 4 步 |
-| `gif12-hud-meters.gif` | HUD 读数特写：覆盖率、高亮屏占比、闪光 / 秒 | §3.4 |
+| `gif12-hud-meters.gif` | HUD 读数特写：覆盖率、高亮屏占比、闪光 / 秒（2026-12-13 落地：D4 精防，HUD 打开、实时播放边播边截，不走逐帧 seek——读数按墙钟采样，seek 会清峰值；`record_gifs.py hud`） | §3.4 |
 | `gif13-noon-readability.gif` | 同一组特效在 `bg=dark` 和 `bg=noon` 下左右对照（正午可读性） | V1 读图 |
-| `gif14-retro-ps1-toggle.gif` | 同一示范（D5 或 D8）在默认风格和 `retro=1`（S9）之间切换；冒烟项 S13 不过就不做（2026-12-08 冒烟实测：S13 通过但有限制，可以做，限制见 §3.5） | S9 |
+| ~~`gif14-retro-ps1-toggle.gif`~~ | **第二版（2D 像素线）再做**（2026-12-13 改）：原定同一示范（D5 或 D8）在默认风格和 `retro=1`（S9）之间切换；冒烟 S13 通过但有限制（§3.5），可实验室的 `retro=1` 本版没有实现，不为一张 GIF 去实现，本版不出 | S9 |
 | `lab-screenshot.png` | 实验室整页截图：示范列表、三档按钮、HUD 读数（门禁必需，静态图） | README |
 
 总量超过 20 MB 时先缩 gif10–gif14 的时长到 2.5 s。
 
 ### 6.2 示意图（`images/diagrams/{light,dark}/`，每张两版）
 
+2026-12-13 按实际出图改表：编号改成出图顺序（括号里是原编号），新增 fig08；数字都在 `source-notes/diagrams.html` 每张图的 note 里写了出处。
+
 | 文件名 | 内容 | 用在 |
 |---|---|---|
-| `fig01-vfx-matrix.png` | 三维坐标系总览：S × G × N 和 12 个常见组合 | README、brief |
-| `fig02-timeline-six-beats.png` | 六段时间结构与典型时长（小命中 / 普通 / 大招 / 刀光） | brief |
-| `fig03-layer-template.png` | 分层模板：核心 → 辉光 → 火花 → 烟 → 扭曲 → 贴花，各层寿命 | brief、add |
-| `fig04-element-palette.png` | 11 个元素色块 + 法阵几何 + 预警红 / 可弹白 | brief |
-| `fig05-vfx-director.png` | VFXDirector 架构：`hit` 事件 → Director → 池 / quarks / compute / 后处理 → 调速器 | add |
-| `fig06-post-chain.png` | 后处理链路：MRT output / emissive / distortion → bloom → UV 偏移合成 → 色差 → 暗角 | add |
-| `fig07-slash-ribbon.png` | 刀光带结构：双点采样、U = 年龄、三层、收尾三件套 | add |
-| `fig08-pixel-pipeline.png` | 像素管线：低分辨率 RT → MRT 双缓冲 → 色阶 + Bayer → 整数放大 → 1 px 描边 | add |
-| `fig09-rng-vfx-seeding.png` | `rng_vfx` 种子派生：系统 → 发射器 → 粒子；CPU mulberry32 / GPU 整数哈希 | add |
-| `fig10-degrade-ladder.png` | 降档阶梯和 100 / 60 / 30 | budget |
-| `fig11-redline-measure.png` | 红线怎么量：高亮屏占比、10° 视场 25%、1 秒滑窗、全屏同步亮跳 | eval |
-| `fig12-skill-flow.png` | 四技能流水和反向路由（含姊妹仓边界） | README |
-| `fig13-antipattern-strips.png` | 反例静态帧条：AP01–AP04 原样 vs 合规改写（合成帧，不用动图） | eval |
+| `fig01-skill-flow.png` | 四技能流水和反向路由（含姊妹仓边界）（原 fig12） | README、指南第 0 章 |
+| `fig02-timeline-six-beats.png` | 六段时间结构与典型时长（小命中 / 普通 / 大招 / 刀光） | brief、指南 §1.1 |
+| `fig03-layer-template.png` | 分层模板：核心 → 辉光 → 火花 → 烟 → 扭曲 → 地面，各层寿命 | brief、add、指南 §1.2 |
+| `fig04-element-palette.png` | 11 个元素色块 + 预警红 / 可弹白（法阵几何没画） | brief、指南 §1.3 |
+| `fig05-vfx-director.png` | VFXDirector 架构：`spawn` → Director → quarks 批 / 条带 / 网格 / 后处理，`hit` 事件 | add、指南第 3 章 |
+| `fig06-degrade-ladder.png` | 降档阶梯和三档发射乘子 1 / 0.6 / 0.3（原 fig10） | budget、指南第 5 章 |
+| `fig07-redline-measure.png` | 红线怎么量：高亮屏占比、10° 视场 25%、1 秒滑窗、全屏同步亮跳（原 fig11） | eval、指南第 6 章 |
+| `fig08-demo-coverage.png` | 八个示范覆盖哪些 N（本表原来没有，P4 新增） | 指南第 2 章 |
+| `fig09-vfx-matrix.png` | 三维坐标系总览：S × G × N 和 12 个常见组合（原 fig01） | README、指南第 2 章 |
+| `fig10-post-chain.png` | 后处理链路：MRT output / emissive / vfxMask / distortion → 扰动 → 冲击波 → 色差 → bloom 加回 → 压暗 → 暗角（原 fig06；顺序按 `post.js` 实际，UV 类在 bloom 之前） | README、指南 §4.4 |
+| `fig11-slash-ribbon.png` | 刀光带结构：双点采样、U = 年龄、D2 三层、收尾三件套（原 fig07） | 指南 §4.2 |
+| `fig12-pixel-pipeline.png` | 像素管线（D7 实际做法）：低分辨率渲染 → 色阶 + Bayer → 抖动透明 → 最近邻放大 + 深度边 → 时间步进；X02 双缓冲、X06 1 px 描边未做，图里单列（原 fig08） | 指南 §4.2 |
+| `fig13-rng-vfx-seeding.png` | `rng_vfx` 种子派生：系统 → 预设 → 出生序号；CPU mulberry32 / GPU TSL `hash`（原 fig09） | 指南第 3 章 |
+| `fig14-antipattern-strips.png` | 反例静态帧条：AP01、AP03、AP04 原样 vs 合规改写（合成帧，不用动图；AP02 与 AP01 同类略）（原 fig13） | 指南 §6.3 |
 
 ## 7 已拍板（「通天大仙」2026-12-08）
 

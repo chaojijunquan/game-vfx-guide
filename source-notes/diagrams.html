@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>game-vfx-guide 示意图源（render_diagrams.py 用）</title>
+<!-- 示意图单一来源：?fig=fig01&theme=light|dark。数字出处写在每张图的 note 里；改图只改这里，再跑 python source-notes/render_diagrams.py -->
+<style>
+  :root { --bg: #ffffff; --fg: #1b1f2e; --mut: #5d6478; --line: #c9cedd; --box: #f3f5fa; --acc: #c98a12; --ok: #2f8f4e; --bad: #c8323c; --hi: #3d6fd8; }
+  body.dark { --bg: #0f1220; --fg: #e6e8f2; --mut: #9aa3c7; --line: #39415f; --box: #191d33; --acc: #f3c969; --ok: #7fd88f; --bad: #ff6b6b; --hi: #7fa6ff; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; }
+  #fig { display: inline-block; padding: 22px 26px 18px; background: var(--bg); }
+  h2 { margin: 0 0 4px; font-size: 20px; }
+  .sub { color: var(--mut); font-size: 13px; margin: 0 0 12px; }
+  .note { color: var(--mut); font-size: 12px; margin-top: 8px; max-width: 1000px; }
+  svg text { fill: var(--fg); font-family: inherit; }
+  svg .mut { fill: var(--mut); }
+  svg .acc { fill: var(--acc); }
+  svg .box { fill: var(--box); stroke: var(--line); }
+  svg .ln { stroke: var(--line); fill: none; }
+  svg .arrow { stroke: var(--mut); fill: none; stroke-width: 1.6; marker-end: url(#ah); }
+  svg .arrowAcc { stroke: var(--acc); fill: none; stroke-width: 1.8; marker-end: url(#ahAcc); }
+</style>
+</head>
+<body>
+<div id="fig"></div>
+<script>
+const qs = new URLSearchParams(location.search);
+const theme = qs.get('theme') === 'dark' ? 'dark' : 'light';
+document.body.classList.toggle('dark', theme === 'dark');
+const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
+const lum = (h) => { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const defs = () => `<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${css('--mut')}"/></marker>
+  <marker id="ahAcc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${css('--acc')}"/></marker></defs>`;
+const T = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${o.size || 14}" ${o.cls ? `class="${o.cls}"` : ''} ${o.anchor ? `text-anchor="${o.anchor}"` : ''} ${o.weight ? `font-weight="${o.weight}"` : ''} ${o.fill ? `style="fill:${o.fill}"` : ''}>${esc(s)}</text>`;
+const box = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.r ?? 8}" class="box" ${o.stroke ? `style="stroke:${o.stroke};stroke-width:${o.sw || 2}"` : ''}/>`;
+const lines = (x, y, arr, o = {}) => arr.map((s, i) => T(x, y + i * (o.lh || 19), s, o)).join('');
+const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs()}${body}</svg>`;
+const fig = (title, sub, body, note) => `<h2>${esc(title)}</h2><p class="sub">${esc(sub)}</p>${body}${note ? `<p class="note">${esc(note)}</p>` : ''}`;
+
+const FIGS = {
+  // ---- fig01 四技能流水与边界 ----
+  fig01() {
+    const W = 1000, H = 440, acc = css('--acc');
+    const sk = [
+      ['game-vfx-brief', '定方案', ['S × G × N 坐标', '六段时间结构 · 分层', '红线自检 → 任务卡']],
+      ['game-vfx-add', '写代码', ['先找现成 → VFXDirector', '5 步接入 · 安全与降档', '导出 budget / 探针 JSON']],
+      ['game-vfx-budget', '定预算', ['三档 × 平台上限', 'vfx_budget_check.py', '降档阶梯 · 调速器']],
+      ['game-vfx-eval', '取证打分', ['vfx_probe.py 录屏取证', 'V1–V8 五分制 · 封顶', 'P0 / P1 / P2 清单']]
+    ];
+    let b = '';
+    sk.forEach(([n, role, ls], i) => {
+      const x = 20 + i * 245;
+      b += box(x, 40, 215, 150, { stroke: acc });
+      b += T(x + 14, 70, n, { size: 17, weight: 700 }) + T(x + 14, 94, role, { cls: 'acc', size: 14, weight: 700 });
+      b += lines(x + 14, 122, ls, { size: 13, cls: 'mut' });
+      if (i < 3) b += `<path class="arrowAcc" d="M${x + 217},115 L${x + 243},115"/>`;
+    });
+    b += `<path class="arrow" d="M887,192 C887,250 520,250 380,194"/>` + T(560, 262, 'P0 / P1 / P2 清单派回 add 或 budget 修', { cls: 'mut', size: 13, anchor: 'middle' });
+    const bd = [['顿帧 · 震屏 · 闪白时序', 'game-hit-feel-add'], ['2D 像素刀光 · 流派招式', 'game-action-*'], ['回合制战斗特效', 'game-turnbased-vfx'],
+      ['UI 焦点框 · 按钮动效', 'game-ui-add'], ['试玩总评的特效光敏项', 'game-playtest-eval']];
+    b += T(20, 310, '边界（各 SKILL.md 的 description 末句写反向路由）', { size: 14, weight: 700 });
+    bd.forEach(([a, c], i) => { const x = 20 + i * 196; b += box(x, 324, 182, 70, { r: 6 }) + T(x + 10, 350, a, { size: 13 }) + T(x + 10, 374, '→ ' + c, { size: 13, cls: 'acc' }); });
+    return fig('四个技能的流水与边界', 'brief 出任务卡 → add 施工 → budget 审计 → eval 取证打分；不归本仓的交给姊妹技能',
+      svg(W, H - 30, b), '流水与边界依据：source-notes/skill-content-plan.md §0.1、§1；各技能 description。');
+  },
+  // ---- fig02 六段时间结构 ----
+  fig02() {
+    const W = 1000, x0 = 170, sx = 150; // 每秒 150 px（示意比例）
+    const seg = { pre: '#8a7bd8', act: '#3d9ad8', hit: '#e0912a', aft: '#5bb37a', out: '#8f97a8' };
+    const rows = [
+      ['小命中', [['hit', 0, 0.25, '冲击 0.15–0.35 s'], ['aft', 0.25, 0.7, '余韵 ≤0.5 s']]],
+      ['普通技能', [['pre', 0, 0.45, '预兆 0.25–0.6 s'], ['hit', 0.45, 0.85, '冲击 0.3–0.5 s'], ['aft', 0.85, 1.9, '余韵 0.5–1.5 s']]],
+      ['重击和大招', [['pre', 0, 1.3, '预警 0.8–1.8 s'], ['hit', 1.3, 1.75, '冲击 0.3–0.55 s'], ['aft', 1.75, 5.2, '余韵 2–6 s（峰值约在总长 50% 处）']]],
+      ['刀光', [['act', 0, 0.2, '起手 0.08–0.4 s'], ['hit', 0.2, 0.35, '挥砍 0.05–0.24 s'], ['aft', 0.35, 0.65, '拖尾 0.18–0.4 s']]]
+    ];
+    let b = '';
+    for (let s = 0; s <= 5; s++) b += `<line class="ln" x1="${x0 + s * sx}" y1="30" x2="${x0 + s * sx}" y2="262" stroke-dasharray="3 4"/>` + T(x0 + s * sx, 22, `${s} s`, { size: 12, cls: 'mut', anchor: 'middle' });
+    rows.forEach(([name, ss], i) => {
+      const y = 44 + i * 56;
+      b += T(20, y + 22, name, { size: 15, weight: 700 });
+      for (const [k, a, z] of ss) b += `<rect x="${x0 + a * sx}" y="${y}" width="${Math.max(4, (z - a) * sx - 2)}" height="30" rx="4" style="fill:${seg[k]};opacity:0.85"/>`;
+      b += T(x0, y + 47, ss.map((q) => q[3]).filter(Boolean).join('  ·  '), { size: 12, cls: 'mut' });
+    });
+    const leg = [['pre', '预兆 / 蓄力'], ['act', '起手'], ['hit', '主体 + 冲击（命中前 1–2 帧最亮）'], ['aft', '余韵 + 消散（不线性淡出）']];
+    leg.forEach(([k, s], i) => { const x = 20 + [0, 160, 280, 560][i]; b += `<rect x="${x}" y="292" width="16" height="16" rx="3" style="fill:${seg[k]}"/>` + T(x + 24, 305, s, { size: 13 }); });
+    return fig('六段时间结构：预兆 → 起手 → 主体 → 冲击 → 余韵 → 消散', '四档默认时长（条长按区间中值示意）；规则一句话：永远不要匀速',
+      svg(W, 320, b), '数值：skills/game-vfx-brief/references/need-presets.md §3（出处 G2 §2.2）；运动规则 G1 §1.5。');
+  },
+  // ---- fig03 分层模板 ----
+  fig03() {
+    const W = 1000;
+    const L = [
+      ['核心 / 星芒', '最先、最短、最亮，可无深度测试', '≤0.16 s', '#f2d36b'],
+      ['辉光 / 瞬时光源', '钟形或指数包络，起势 ≤12–30 ms', '0.3–0.45 s', '#f0a03c'],
+      ['火花', '数量 70 × 力量，有重力、会弹跳', '0.06–1.5 s', '#e06a2c'],
+      ['烟 / 暗层', '给亮光反衬，默认要少；火在 60% 寿命转烟', '比火长', '#8b8f9c'],
+      ['扭曲', '只偏移 UV 不上色；屏幕冲击波幅度 0.03–0.06', '随冲击', '#6aa8d8'],
+      ['地面层', '环、贴花、裂纹、尘；离地近才出', '最长', '#a07a52']
+    ];
+    let b = '';
+    L.forEach(([n, d, t, c], i) => {
+      const y = 20 + i * 52;
+      b += `<rect x="20" y="${y}" width="14" height="40" rx="3" style="fill:${c}"/>` + T(46, y + 18, n, { size: 15, weight: 700 }) + T(46, y + 36, d, { size: 13, cls: 'mut' });
+      b += T(560, y + 26, t, { size: 14, cls: 'acc', weight: 700 });
+    });
+    b += box(680, 20, 300, 300) + T(696, 48, '规则 7：升档加层，不加亮', { size: 15, weight: 700 });
+    b += lines(696, 76, ['XSXB 精防比普通多开 4 层，', '亮度只升 15–35%。', '', '实验室 D1 命中排层：', '星芒 → 爆心 → 光晕 → 火团', '→ 火花 → 烟（晚 0.08 s）', '→ 地面环，layer_count 8。', '', 'D2 一刀：body 0.8 m（预乘）', '+ inner 0.5 m + gold 0.22 m（加法）；', 'low 档只画 body。'], { size: 13, lh: 21 });
+    return fig('分层模板：核心 → 辉光 → 火花 → 烟 → 扭曲 → 地面', '每个特效至少列出层名、寿命、混合方式、进不进 bloom',
+      svg(W, 340, b), '参考值：skills/game-vfx-brief/references/effect-anatomy.md §2（出处 G2 §2.3）；D1 / D2 分层：source-notes/p2-notes.md §3.1、§11.1，demo/engine/demos/d1.budget.json。');
+  },
+  // ---- fig04 元素色 ----
+  fig04() {
+    const E = [['fire', '#fff4d6', '#ff7a1a', '#b3200a', '#241a16'], ['ice', '#f2fbff', '#5cc8ff', '#1a4fd1', ''], ['thunder', '#f6f4ff', '#8f7bff', '#3a2bd8', ''],
+      ['wind', '#f4fff8', '#7dffc4', '#14a07a', ''], ['earth', '#fff0d0', '#d99a4e', '#6b3d17', '#3a2d22'], ['water', '#eafcff', '#3fb8ff', '#0b4fa0', ''],
+      ['light', '#ffffff', '#ffe17a', '#d18a1f', ''], ['dark', '#f0d8ff', '#9b3dff', '#2a0850', '#0d0612'], ['poison', '#d6f25a', '#6fae12', '#3a0b4a', '#11160a'],
+      ['arcane', '#fff0ff', '#ff5ce1', '#5b1fd6', ''], ['physical', '#f2f6ff', '#a9b8cc', '#4a5566', '#2c2c30']];
+    let b = '';
+    ['core', 'main', 'accent', 'smoke'].forEach((h, j) => { b += T(150 + j * 120 + 50, 22, h, { size: 13, cls: 'mut', anchor: 'middle' }); });
+    E.forEach(([n, ...cs], i) => {
+      const y = 32 + i * 34;
+      b += T(20, y + 21, n, { size: 15, weight: 700 });
+      cs.forEach((c, j) => {
+        const x = 150 + j * 120;
+        b += c ? `<rect x="${x}" y="${y}" width="100" height="28" rx="4" style="fill:${c};stroke:${css('--line')}"/>` + T(x + 50, y + 19, c, { size: 11, anchor: 'middle', fill: lum(c) > 0.45 ? '#222' : '#eee' })
+          : T(x + 50, y + 19, '无', { size: 12, cls: 'mut', anchor: 'middle' });
+      });
+    });
+    b += box(660, 32, 320, 200) + T(676, 60, '保留色', { size: 15, weight: 700 });
+    b += `<rect x="676" y="74" width="60" height="28" rx="4" style="fill:#ff3346"/>` + T(746, 93, '预警红 #ff3346（D6）', { size: 13 });
+    b += `<rect x="676" y="112" width="60" height="28" rx="4" style="fill:#f2fbff;stroke:${css('--line')}"/>` + T(746, 131, '可弹白：core 系冷白', { size: 13 });
+    b += lines(676, 166, ['预警红只表示「不可挡 / 危险」，', '与 fire accent 明度差 ≥30%；', '白光可弹、红光不可挡。'], { size: 12, cls: 'mut' });
+    b += box(660, 246, 320, 130) + T(676, 272, '用法', { size: 15, weight: 700 });
+    b += lines(676, 298, ['core 近白但带本色，不用纯白', 'smoke 只给火 / 土 / 暗 / 毒 / 物理', 'physical 不出法阵（武技零法阵）', '别名改写：void→dark、holy→light…'], { size: 12, cls: 'mut' });
+    return fig('11 个元素规范名与色值', 'core / main / accent / smoke 四槽；任务卡里元素只写规范名',
+      svg(1000, 410, b), '色值：source-notes/vfx-matrix.md §5（出自 tsuyatt/rollshade src/runtime/palette.ts:13-25，MIT）；预警红：p2-notes §15.1。');
+  },
+  // ---- fig05 VFXDirector ----
+  fig05() {
+    const acc = css('--acc');
+    let b = '';
+    b += box(20, 30, 200, 120) + T(36, 58, '游戏代码', { size: 16, weight: 700 }) + lines(36, 84, ['director.spawn(id, params)', 'director.tick(dt)', 'setTier / setSafety'], { size: 12, cls: 'mut' });
+    b += `<path class="arrowAcc" d="M222,90 L282,90"/>`;
+    b += box(284, 20, 430, 300, { stroke: acc }) + T(300, 48, 'VFXDirector（code/threejs/director.js）', { size: 16, weight: 700 });
+    const parts = [['对象池', '实例池 · 优先级淘汰 · maxActive'], ['rng_vfx', 'mulberry32 + FNV-1a 派生，不碰玩法随机数'], ['固定步 1/60', 'advance / step 可确定性重放'],
+      ['三档', '发射乘子 1 / 0.6 / 0.3 · tierMask'], ['安全', '减闪封顶 0.15 · 闪光 1 s 滑窗限流 · requestPulse'], ['调速器', 'governor.js 按帧耗时升降档'], ['光池', 'light() 固定数量，不扩容']];
+    parts.forEach(([a, c], i) => { const y = 64 + i * 36; b += T(300, y + 14, a, { size: 13, weight: 700, cls: 'acc' }) + T(410, y + 14, c, { size: 12 }); });
+    const outs = [['three.quarks 批', 'K01 粒子 · addSystem'], ['条带', '刀光 · 尾迹（strip-core）'], ['网格与贴花', 'addMesh · addInstanced'], ['post.js 管线', 'bloom · 扭曲 · 色差 · 压暗']];
+    outs.forEach(([a, c], i) => { const y = 24 + i * 76; b += `<path class="arrow" d="M716,${170} L776,${y + 30}"/>` + box(778, y, 202, 60) + T(792, y + 24, a, { size: 14, weight: 700 }) + T(792, y + 46, c, { size: 12, cls: 'mut' }); });
+    b += `<path class="arrow" d="M500,322 L500,360"/>` + box(284, 362, 430, 64) + T(300, 388, 'hit 事件 {point, power, index, role, dir, shake, hitStop}', { size: 13, weight: 700 });
+    b += T(300, 410, '伤害、音效、击退挂 hit；顿帧震屏只给建议值，执行归 game-hit-feel-add', { size: 12, cls: 'mut' });
+    b += box(20, 186, 200, 140) + T(36, 212, '交接物（Director API）', { size: 15, weight: 700 }) + lines(36, 236, ['stats() → 探针 JSON', 'footprint(id) · textures(id)', 'layerManifest(id)', '  → 拼预算 JSON 交审计', 'warmup() 预编译'], { size: 12, cls: 'mut', lh: 18 });
+    return fig('VFXDirector 架构', '所有特效从 spawn 进；所有玩法反应挂在 hit 事件上', svg(1000, 440, b),
+      '接口以实现为准：code/threejs/director.js、director-core.js、governor.js、post.js；说明见 source-notes/p2-notes.md §4、§6、§7。实验室的 __lab.budgetJson()（demo/engine/budget.js）是用这些接口拼预算 JSON 的示例，不属于 Director。');
+  },
+  // ---- fig06 降档阶梯 ----
+  fig06() {
+    const ok = css('--ok'), mut = css('--mut');
+    const S = [['不创建低优先级对象（tierMask）', 1], ['降 pixelRatio：2 / 1.5 / 1', 1], ['发射率 × 1 / 0.6 / 0.3，不补面积', 1], ['关软粒子（只有 high 开）', 1], ['距离 LOD', 0],
+      ['排序降频，烟改加法（sortEvery）', 1], ['屏外实例 pause()', 1], ['关 MRT 与 bloom（med 半分辨率，low 关）', 1], ['渲染比例每次 −0.05，下限 0.5', 0], ['锁 30 fps', 0]];
+    let b = '';
+    S.forEach(([s, done], i) => {
+      const y = 16 + i * 34, w = 520 - i * 22;
+      b += `<rect x="20" y="${y}" width="${w}" height="28" rx="4" style="fill:${done ? ok : mut};opacity:${done ? 0.28 : 0.15}"/>`;
+      b += T(30, y + 19, `${i + 1}. ${s}`, { size: 13 }) + T(30 + w - 8, y + 19, done ? '已实现' : '未实现', { size: 12, anchor: 'end', fill: done ? ok : mut });
+    });
+    b += T(20, 364, '↑ 省得多、画面损失小的在前', { size: 12, cls: 'mut' });
+    const bars = [['high', 1], ['med', 0.6], ['low', 0.3]];
+    b += box(600, 16, 380, 330) + T(616, 44, '发射乘子（TIER_MULT）', { size: 15, weight: 700 });
+    bars.forEach(([n, v], i) => { const y = 66 + i * 52; b += T(616, y + 22, n, { size: 14, weight: 700 }) + `<rect x="670" y="${y + 4}" width="${v * 260}" height="26" rx="4" style="fill:${css('--acc')};opacity:0.8"/>` + T(676 + v * 260, y + 23, `${Math.round(v * 100)}%`, { size: 13 }); });
+    b += lines(616, 222, ['审计上限另算（vfx_budget_check.py）：', '粒子、draw call、贴图、发射器取', 'med ≈ high × 0.75、low ≈ high × 0.5；', 'overdraw、pass、并发、帧耗时单列。', '上限 ≠ 乘子：留余量给 burst 波动。', '主体不按档削：刀光主弧、预警圈、', '命中核心三档都要读得出。'], { size: 12, cls: 'mut', lh: 18 });
+    return fig('降档阶梯与三档发射乘子', '超标先砍省得多的；切档只改 uniform、乘子、可见性，不重编译', svg(1000, 376, b),
+      '阶梯与实现状态：skills/game-vfx-budget/references/degrade-ladder.md；乘子：code/threejs/director-core.js TIER_MULT。');
+  },
+  // ---- fig07 红线怎么量 ----
+  fig07() {
+    const bad = css('--bad'), acc = css('--acc');
+    let b = '';
+    const P = [
+      ['高亮屏占比', '≤10%（推荐 <8%）', ['像素算「高亮」：Rec.601 ≥200，', '或 max(RGB) ≥240，', '或 max ≥200 且饱和度 >0.65。', '实验室只数特效像素（vfxMask），', 'HUD 超 8% 变黄、超 10% 变红。']],
+      ['每秒闪光', '≤3 次（1 s 闭区间滑窗）', ['一次跳变：相对亮度变化 ≥0.10，', '且较暗一侧 <0.80（WCAG 2.3.1）。', '10° 视场按整屏 11.1% 换算，', '窗口内跳变块 ≥25% 才算；', '一对相反跳变 = 1 次闪光。']],
+      ['全屏闪白', '禁止', ['实验室 HUD：≥80% 的块 100 ms 内', '同时变亮，Δ ≥0.10 → 全屏闪警报；', '0.03 ≤ Δ < 0.10 记弱提亮，1 s 内', '>3 次或减闪模式下出现 → 警报。', '录屏 vfx_probe：整屏高亮 ≥80%', '且 100 ms 内平均亮度陡升 ≥0.30。']]
+    ];
+    P.forEach(([h, v, ls], i) => {
+      const x = 20 + i * 330;
+      b += box(x, 20, 310, 222, { stroke: i === 2 ? bad : acc }) + T(x + 16, 50, h, { size: 17, weight: 700 }) + T(x + 16, 76, v, { size: 15, weight: 700, fill: i === 2 ? bad : acc });
+      b += lines(x + 16, 108, ls, { size: 13, lh: ls.length > 5 ? 21 : 24 });
+    });
+    b += T(20, 270, '工具：录屏用 skills/game-vfx-eval/scripts/vfx_probe.py；实验室 HUD 用 code/threejs/meters.js（高亮与闪光判据同值，全屏闪白两边量法不同）。', { size: 13, cls: 'mut' });
+    return fig('三条光敏红线怎么量', '红线不因档位放宽；脚本结论是候选，以拼图人工核对为准', svg(1000, 284, b),
+      '判据：高亮与闪光 = vfx_probe.py PROBE_DEFAULTS（meters.js PROBE_CONSTANTS 同名同值）；全屏闪白：实验室 = meters.js FullscreenGuard（PROBE_CONSTANTS 的 80% / 100 ms + LAB_CONSTANTS.pulse_min_delta 0.03），录屏 = vfx_probe.py FULLSCREEN_FLASH（fullscreen_bright_ratio 0.80 + fullscreen_steep_rise 0.30）；全屏弱提亮口径：source-notes/skill-content-plan.md §7 第 1 条（2026-12-08 拍板）。');
+  },
+  // ---- fig08 八个示范覆盖 ----
+  fig08() {
+    const D = [['D1', '火球投射 + 命中', 'S4', ['N2', 'N1']], ['D2', '三连刀光', 'S3', ['N5', 'N1']], ['D3', '溶解消失', 'S8', ['N9']], ['D4', '护盾受击', 'S6', ['N11']],
+      ['D5', '落地冲击波', 'S2', ['N3', 'N13', 'N1']], ['D6', '预警法阵 → 陨石', 'S4', ['N12', 'N3', 'N7']], ['D7', '像素冲刺斩', 'S1-c', ['N10', 'N5', 'N1']],
+      ['D8', '冰冻 + 火把 + 拾取 + 高亮', 'S2', ['N4', 'N6', 'N8', 'N15']]];
+    const N = ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12', 'N13', 'N14', 'N15'];
+    const x0 = 300, cw = 44;
+    let b = '';
+    N.forEach((n, j) => { b += T(x0 + j * cw + cw / 2, 24, n, { size: 12, anchor: 'middle', cls: n === 'N14' ? 'mut' : '' }); });
+    D.forEach(([id, name, s, ns], i) => {
+      const y = 34 + i * 35;
+      b += T(20, y + 22, id, { size: 15, weight: 700, cls: 'acc' }) + T(60, y + 22, name, { size: 13 }) + T(250, y + 22, s, { size: 12, cls: 'mut' });
+      N.forEach((n, j) => {
+        const cx = x0 + j * cw + cw / 2;
+        b += ns.includes(n) ? `<circle cx="${cx}" cy="${y + 17}" r="9" style="fill:${css('--acc')}"/>` : `<circle cx="${cx}" cy="${y + 17}" r="3" style="fill:${css('--line')}"/>`;
+      });
+    });
+    b += T(20, 340, 'N14 屏幕转场属红线高风险区，不做示范，只在 eval 反例库用静态帧条讲。风格覆盖 S1 S2 S3 S4 S6 S8。', { size: 12, cls: 'mut' });
+    return fig('八个示范特效覆盖哪些需要（N）', '每个示范都能在实验室 demo/vfx-lab.html 里切三档、看读数、导出预算 JSON', svg(1000, 354, b),
+      '依据：source-notes/skill-content-plan.md §3.2；各示范的 covers / style 字段（demo/engine/demos/d1.js–d8.js）。');
+  },
+  // ---- fig09 S × G × N 三维总览 ----
+  fig09() {
+    const acc = css('--acc'), bad = css('--bad');
+    const S = ['S1 像素 / 低分辨率', 'S2 卡通 / 风格化', 'S3 日式赛璐璐', 'S4 写实 / PBR', 'S5 东方水墨 / 仙侠', 'S6 科幻霓虹 / 赛博', 'S7 低多边形 / 极简', 'S8 暗黑 / 哥特', 'S9 PS1 复古低保真'];
+    const G = ['G1 动作 / ARPG', 'G2 魂类 / 斜俯视', 'G3 MOBA / 俯视多人', 'G4 射击 FPS / TPS', 'G5 回合 / 卡牌', 'G6 休闲 / 超休闲', 'G7 弹幕 / STG', 'G8 塔防 / RTS', 'G9 平台 / 横版'];
+    const N = ['N1 命中', 'N2 投射物', 'N3 AOE / 法阵', 'N4 状态', 'N5 刀光 / 拖尾', 'N6 环境循环', 'N7 大招', 'N8 拾取 / 升级', 'N9 死亡 / 溶解', 'N10 位移 / 残影',
+      'N11 格挡 / 护盾', 'N12 预警 / 读招', 'N13 地面反应场', 'N14 屏幕转场（红线高风险）', 'N15 选中 / 可交互高亮'];
+    const C = [['S2 × G3', '卡通 MOBA', 'M13 M12 M07 T2 M11'], ['S4 × G1', '写实 ARPG', 'C01 C02 C12 M04 M15 T1'], ['S4 × G4', '写实射击', 'K02 T2 M04 K06 M03'],
+      ['S8 × G2', '暗黑魂类', 'C07 M01 T6 M13 P12'], ['S1-a × G9', '像素横版', 'X01 X03 X04 X06 X07 X09'], ['S9 × G4', 'PS1 复古射击', 'P13 M14 K02 M15 T2'],
+      ['S3 × G1', '赛璐璐动作', 'T1 M11 M13 C03 P01S P02'], ['S5 × G1', '水墨动作', 'M01 M11 T1 M12 P16'], ['S6 × G7', '霓虹弹幕', 'K04 T4 T2 M13 P01S'],
+      ['S2 × G6', '卡通休闲', 'M11 M13 M14 P17'], ['S7 × G8', '极简塔防', 'M13 M11 M06 K07'], ['S3 × G5', '赛璐璐卡牌', 'C06 C04 M06 M01 P01S']];
+    let b = '';
+    const col = (x, w, head, sub, items, lh) => {
+      let s = box(x, 14, w, 62 + items.length * lh, { stroke: acc }) + T(x + 12, 38, head, { size: 15, weight: 700 }) + T(x + 12, 56, sub, { size: 12, cls: 'mut' });
+      items.forEach((t, i) => { s += T(x + 12, 82 + i * lh, t, { size: 13, fill: t.startsWith('N14') ? bad : '' }); });
+      return s;
+    };
+    b += col(20, 170, '风格 S', '画面怎么画（9 种）', S, 22);
+    b += col(202, 170, '游戏类型 G', '镜头、节奏、预算（9 种）', G, 22);
+    b += col(384, 210, '需要 N', '这一下要表达什么（15 种）', N, 22);
+    b += T(196, 160, '×', { size: 18, weight: 700, anchor: 'middle', cls: 'acc' }) + T(378, 160, '×', { size: 18, weight: 700, anchor: 'middle', cls: 'acc' });
+    b += box(612, 14, 368, 382) + T(626, 38, '12 个常见 S × G 组合 → 核心配方', { size: 15, weight: 700 });
+    C.forEach(([k, n, r], i) => {
+      const y = 64 + i * 27;
+      b += T(626, y, k, { size: 13, weight: 700, cls: 'acc' }) + T(706, y, n, { size: 13 }) + T(800, y, r, { size: 12, cls: 'mut' });
+    });
+    b += T(20, 424, '任务卡先定 S、G、N 三个坐标，再查 S × N 表（做法 + 配方 ID）和 G × N 表（优先级、强度、预算侧重）。', { size: 13, cls: 'mut' });
+    return fig('特效三维坐标系：风格 S × 游戏类型 G × 需要 N', 'S1 另分 a–d 四个子档；N14 只在 eval 反例库里讲，不做示范', svg(1000, 440, b),
+      '定义与组合：source-notes/vfx-matrix.md §1、§4；配方 ID 的出处登记在同文件 §6。');
+  },
+  // ---- fig10 后处理链路 ----
+  fig10() {
+    const acc = css('--acc'), ok = css('--ok');
+    let b = '';
+    b += box(20, 20, 220, 196, { stroke: acc }) + T(34, 46, '场景 pass（MRT）', { size: 15, weight: 700 });
+    const att = [['output', '正常颜色'], ['emissive', '特效材质 × 权重，bloom 输入'], ['vfxMask', '特效写 1，读数只数特效'], ['distortion', '扰动网格写采样偏移']];
+    att.forEach(([a, d], i) => { const y = 74 + i * 36; b += T(34, y, a, { size: 13, weight: 700, cls: 'acc' }) + T(34, y + 17, d, { size: 12, cls: 'mut' }); });
+    const st = [
+      ['① 扰动', 'distortion 偏移采样', '上限 720p 30 px · 减动 × 0.35'],
+      ['② 屏幕冲击波', 'P04，并进输出 shader', '总偏移 ≤ 0.06 屏高，最多 2 道'],
+      ['③ 色差脉冲', 'P02：R 往外、B 往里', '偏移 = 距中心 × 强度 × 0.06'],
+      ['④ 选择性 bloom', 'emissive 预夹 ≤ 9', '阈值 0.8（不得 < 0.6）· 强度 0.35'],
+      ['⑤ 压暗', '只压场景，特效像素不压', '强度 ≤ 0.35，辉光加在压暗之后'],
+      ['⑥ 暗角', 'P12，压在最后的颜色上', '内 0.5 → 外 1.45，默认 0.4']
+    ];
+    st.forEach(([h, a, c], i) => {
+      const x = 270 + (i % 3) * 240, y = 20 + Math.floor(i / 3) * 120;
+      b += box(x, y, 220, 96) + T(x + 12, y + 26, h, { size: 15, weight: 700 }) + T(x + 12, y + 50, a, { size: 13 }) + T(x + 12, y + 72, c, { size: 12, cls: 'mut' });
+      if (i % 3 < 2) b += `<path class="arrow" d="M${x + 222},${y + 48} L${x + 238},${y + 48}"/>`;
+    });
+    b += `<path class="arrowAcc" d="M242,118 L268,68"/>`;
+    b += `<path class="arrow" d="M860,118 C860,128 380,126 380,138"/>`;
+    b += `<path class="arrowAcc" d="M970,188 L970,250"/>` + T(964, 272, '画布', { size: 14, weight: 700, anchor: 'end' });
+    b += box(20, 290, 960, 84) + T(34, 316, '计数口径（budget）', { size: 15, weight: 700 });
+    b += lines(34, 340, ['bloom 按 1 个 pass 计（内部多次全屏绘制不拆开）；扰动 +1；冲击波、色差、压暗、暗角并进输出 shader，额外 pass 为 0。',
+      '实验室 low 档关 bloom、不开扰动（读数开着时仍保留 vfxMask，MRT 还在）；D7 改用 pixelationPass 管线，见像素管线图。'], { size: 13, lh: 20 });
+    return fig('后处理链路（post.js buildPipeline）', '一次场景 pass 出四路附件；UV 类效果都改场景色的采样坐标，辉光最后加回', svg(1000, 390, b),
+      '顺序与常数以实现为准：code/threejs/post.js（BLOOM_DEFAULTS、CHROMA_UV、SCREEN_WAVE_MAX、VIGNETTE_*）、distortion.js、director-core.js DIM_MAX；计数口径：设计书 §5.1。');
+  },
+  // ---- fig11 刀光带结构 ----
+  fig11() {
+    const acc = css('--acc');
+    let b = '';
+    // 左：双点采样示意（刀根 / 刀尖逐步采样 → 一列）
+    b += box(20, 20, 420, 300) + T(34, 46, '① 双点采样 → 条带', { size: 15, weight: 700 });
+    const cx = 214, cy = 304, r0 = 62, r1 = 178;
+    let cols = '';
+    for (let k = 0; k <= 10; k++) {
+      const a = Math.PI * (0.96 - k * 0.052);
+      const p0 = [cx + r0 * Math.cos(a), cy - r0 * Math.sin(a)], p1 = [cx + r1 * Math.cos(a), cy - r1 * Math.sin(a)];
+      cols += `<line x1="${p0[0].toFixed(1)}" y1="${p0[1].toFixed(1)}" x2="${p1[0].toFixed(1)}" y2="${p1[1].toFixed(1)}" style="stroke:${acc};stroke-width:1.2;opacity:${(0.25 + k * 0.07).toFixed(2)}"/>`;
+      cols += `<circle cx="${p0[0].toFixed(1)}" cy="${p0[1].toFixed(1)}" r="3" style="fill:${css('--mut')}"/><circle cx="${p1[0].toFixed(1)}" cy="${p1[1].toFixed(1)}" r="3" style="fill:${acc}"/>`;
+    }
+    b += cols;
+    b += T(30, 268, '最老', { size: 12, cls: 'mut' }) + T(250, 116, '最新', { size: 12, weight: 700 });
+    b += `<circle cx="300" cy="166" r="4" style="fill:${acc}"/>` + T(310, 171, '刀尖', { size: 13, cls: 'acc' });
+    b += `<circle cx="300" cy="190" r="4" style="fill:${css('--mut')}"/>` + T(310, 195, '刀根', { size: 13, cls: 'mut' });
+    b += lines(296, 226, ['每个固定步采一列', '进环形缓冲，向心', 'Catmull-Rom 细分', '8 / 5 / 3 段（三档）'], { size: 12, cls: 'mut', lh: 19 });
+    // 中：U = 年龄、V = 刀根 → 刀尖
+    b += box(456, 20, 250, 300) + T(470, 46, '② UV 与年龄', { size: 15, weight: 700 });
+    b += `<defs><linearGradient id="ageG" x1="0" x2="1"><stop offset="0" stop-color="${acc}" stop-opacity="1"/><stop offset="1" stop-color="${acc}" stop-opacity="0.08"/></linearGradient></defs>`;
+    b += `<rect x="476" y="70" width="210" height="80" rx="4" style="fill:url(#ageG);stroke:${css('--line')}"/>`;
+    b += T(476, 168, 'u = 年龄 a →', { size: 13, weight: 700 }) + T(686, 168, '1', { size: 12, cls: 'mut', anchor: 'end' }) + T(470, 84, 'v', { size: 12, cls: 'mut', anchor: 'end' });
+    b += lines(470, 196, ['a = (now − 出生时刻) / life', '透明度、宽度按 a 的折线', '颜色 mix(color, tail, a)', 'v：刀根 0 → 刀尖 1', '年龄按扫过的弧长分配，', '不按真实时间（否则整条同龄）'], { size: 12, lh: 19 });
+    // 右：三层 + 收尾
+    b += box(722, 20, 258, 300) + T(736, 46, '③ D2 三层', { size: 15, weight: 700 });
+    const L = [['body', '预乘', '0.8 m', '0.24 s', 'HDR 1.0'], ['inner', '加法', '0.5 m', '0.18 s', 'HDR 0.32'], ['gold', '加法', '0.22 m', '0.13 s', 'HDR 2.6']];
+    L.forEach(([n, bl, w, l, h], i) => { const y = 74 + i * 42; b += T(736, y, n, { size: 14, weight: 700, cls: 'acc' }) + T(790, y, `${bl} · ${w} · ${l}`, { size: 12 }) + T(790, y + 17, h + (i === 2 ? '（主要进 bloom）' : ''), { size: 12, cls: 'mut' }); });
+    b += T(736, 214, '收尾三件套（XSXB → D2）', { size: 13, weight: 700 });
+    b += lines(736, 236, ['延尾 0.08 s：照做', '头切 0.22 m → 月牙两头收尖', '0.4 起溶解 → 贴图逐行熄灭', '（年龄 0.07–0.93）'], { size: 12, cls: 'mut', lh: 19 });
+    b += T(20, 346, '只在攻击窗口采样（起手、收招不留痕）；顿帧时传 dt.sparks，dt = 0 不写点、不裁尾；单次刀光弧屏占 ≤ 5%；low 档只画 body。', { size: 13, cls: 'mut' });
+    return fig('刀光带结构（BladeRibbon）', '双点采样 → 细分条带 → 按年龄着色；D2 一刀三层，收尾三件套按本仓做法改写', svg(1000, 360, b),
+      '实现：code/threejs/ribbon.js、strip-core.js、recipes/T1-blade-slash.js；参数：skills/game-vfx-add/references/trails-and-slash.md §2–§4；收尾：source-notes/p2-notes.md §11.8。');
+  },
+  // ---- fig12 像素管线 ----
+  fig12() {
+    const acc = css('--acc'), mut = css('--mut');
+    const st = [
+      ['X01 低分辨率渲染', 'pixelationPass 替代场景 pass', '960×540 → 240×135（1/16）', 1],
+      ['X03 / X05 色阶 + Bayer', '材质里按亮度取 6 档色阶', 'floor(l·n + (b − 0.5)·0.55)', 1],
+      ['X04 抖动透明', '丢弃不混合，写深度不排序', '残影由密到疏（嵌套阈值）', 1],
+      ['整数放大 + 深度边', '最近邻放大，深度边压暗 0.4', '像素格对齐相机，不游动', 1],
+      ['X07 时间步进', '特效 30 fps、姿势 12 fps', 'floor(t · fps) / fps', 1]
+    ];
+    let b = '';
+    st.forEach(([h, a, c, done], i) => {
+      const x = 20 + i * 196;
+      b += box(x, 20, 180, 120, { stroke: acc }) + T(x + 10, 46, h, { size: 13, weight: 700 }) + T(x + 10, 72, a, { size: 11.5 }) + T(x + 10, 96, c, { size: 11, cls: 'mut' });
+      if (i < 4) b += `<path class="arrowAcc" d="M${x + 182},80 L${x + 194},80"/>`;
+    });
+    // 像素格示意：同一个圆在全分辨率与 1/4 分辨率
+    const g = 8, n = 14;
+    let grid = '';
+    for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) {
+      const dx = xx + 0.5 - n / 2, dy = yy + 0.5 - n / 2, d = Math.hypot(dx, dy) / (n / 2);
+      if (d < 0.95) { const l = 1 - d; const lv = Math.min(5, Math.floor(l * 6 + (((xx & 1) * 2 + (yy & 1)) / 4 - 0.5) * 0.55)); grid += `<rect x="${600 + xx * g}" y="${170 + yy * g}" width="${g}" height="${g}" style="fill:${acc};opacity:${(0.18 + lv * 0.16).toFixed(2)}"/>`; }
+    }
+    b += box(20, 160, 540, 140) + T(34, 186, '没做 / 不用的', { size: 15, weight: 700 });
+    b += lines(34, 212, ['X02 MRT 双缓冲（color + light）：D7 不开 bloom，发光按色阶画在颜色里', 'X06 1 px 描边：S1-c 不描边，用深度边压暗代替；X11 离线烘焙、X12 色相旋转未做',
+      'post.js 的 pixel 开关仍未实现，管线在配方 X01-pixel-pipeline.js 里', '后处理 pass 计 0（pixelationPass 替代场景 pass）'], { size: 12.5, lh: 21, fill: mut });
+    b += grid + `<circle cx="${600 + n * g / 2}" cy="${170 + n * g / 2}" r="${n * g / 2 - 4}" style="fill:none;stroke:${mut};stroke-dasharray:3 3"/>`;
+    b += lines(730, 196, ['色阶 6 档 + Bayer 抖动', '（示意：按 2×2 简化）', '', 'D7 实测：draw call 6 / 5 / 3', '高亮峰值 1.24%（中景）', 'overdraw 3 / 3 / 2'], { size: 12.5, lh: 19 });
+    return fig('像素管线（D7 · S1-c 3D 低分辨率）', '低分辨率渲染 → 色阶 + Bayer → 抖动透明 → 最近邻放大 → 时间步进', svg(1000, 316, b),
+      '常数：code/threejs/recipes/pixel-core.js PIXEL_STYLE、X01-pixel-pipeline.js、X03-pixel-ramp.js；做法与读数：skills/game-vfx-add/references/pixel-pipeline.md §2、§5。');
+  },
+  // ---- fig13 rng_vfx 种子派生 ----
+  fig13() {
+    const acc = css('--acc');
+    let b = '';
+    b += box(20, 30, 210, 90, { stroke: acc }) + T(34, 58, '系统种子 seed', { size: 15, weight: 700 }) + T(34, 82, '?seed= / director.reset(seed)', { size: 12, cls: 'mut' }) + T(34, 102, '玩法随机数一律不碰', { size: 12, cls: 'mut' });
+    b += `<path class="arrowAcc" d="M232,75 L282,75"/>`;
+    b += box(284, 30, 250, 90) + T(298, 58, 'hashSeed(seed, 预设 id)', { size: 14, weight: 700 }) + T(298, 82, 'FNV-1a 32 位，逐段带类型标记', { size: 12, cls: 'mut' }) + T(298, 102, '和分隔符（1 与 "1" 不撞）', { size: 12, cls: 'mut' });
+    b += `<path class="arrowAcc" d="M536,75 L586,75"/>`;
+    b += box(588, 30, 392, 90) + T(602, 58, 'deriveSeed(seed, 预设 id, 出生序号)', { size: 14, weight: 700 }) + T(602, 82, '= 实例种子：只取决于「谁、第几个」', { size: 12, cls: 'mut' }) + T(602, 102, '旁边多放、少放别的特效不影响它', { size: 12, cls: 'mut' });
+    b += `<path class="arrow" d="M720,122 L620,170"/><path class="arrow" d="M840,122 L860,170"/>`;
+    b += box(420, 172, 300, 150) + T(434, 198, 'CPU：mulberry32 流（VfxRng）', { size: 14, weight: 700 });
+    b += lines(434, 222, ['配方 start / update 与它自己的', 'quarks 系统都在这条流里跑：', 'withVfxRng(rng, fn) 回调期间替换', 'Math.random，结束（含抛异常）恢复', '建对象包 withNativeRandom(fn)'], { size: 12, lh: 19 });
+    b += box(736, 172, 244, 150) + T(750, 198, 'GPU：TSL hash', { size: 14, weight: 700 });
+    b += lines(750, 222, ['hash(颗号 + 种子 uniform)', 'K05 击飞：种子取自实例', '随机流；M08 火把星点同法', 'GPU compute 不保证', '跨设备一致'], { size: 12, lh: 19 });
+    b += box(20, 172, 384, 150) + T(34, 198, '复现口径', { size: 14, weight: 700 });
+    b += lines(34, 222, ['同 seed、同后端、同定义、同时间步才保证复现', '固定步 1/60：seek(t) 重置种子后按步重放', 'Director 自己的流：hashSeed(seed, "director")', '预热用 hashSeed(seed, "warmup")，不吃实例流', '例外：全局粒子上限触顶时按总量压发射率'], { size: 12, lh: 19 });
+    return fig('rng_vfx 种子派生：系统 → 预设 → 出生序号', '特效随机数单独一路；三级 FNV-1a 派生让每个实例的随机结果只看自己', svg(1000, 336, b),
+      '实现：code/threejs/rng.js（mulberry32、hashSeed、deriveSeed、withVfxRng、withNativeRandom）、director.js 的 spawn 与 reset；GPU 写法：recipes/K05-compute-knockback.js、M08-torch.js。');
+  },
+  // ---- fig14 反例静态帧条 ----
+  fig14() {
+    const bad = css('--bad'), ok = css('--ok');
+    // 每帧 96×54；颜色只做静态示意（合成帧，不是录屏）
+    const frame = (x, y, fill, extra = '') => `<rect x="${x}" y="${y}" width="96" height="54" rx="2" style="fill:${fill};stroke:${css('--line')}"/>${extra}`;
+    const stake = (x, y, c = '#6b6f80') => `<rect x="${x + 45}" y="${y + 16}" width="6" height="30" style="fill:${c}"/>`;
+    const burst = (x, y, r, c, o = 0.9) => `<circle cx="${x + 48}" cy="${y + 28}" r="${r}" style="fill:${c};opacity:${o}"/>`;
+    const ink = (x, y, r) => Array.from({ length: 8 }, (_, k) => { const a = k * Math.PI / 4 + 0.3; return `<line x1="${(x + 48 + 3 * Math.cos(a)).toFixed(1)}" y1="${(y + 28 + 3 * Math.sin(a)).toFixed(1)}" x2="${(x + 48 + r * Math.cos(a)).toFixed(1)}" y2="${(y + 28 + r * Math.sin(a)).toFixed(1)}" style="stroke:#8a90a8;stroke-width:2"/>`; }).join('');
+    const D = '#14182a';
+    const rows = [
+      ['AP01 全屏墨纸 2 帧 + 反色 2 帧', [D, '#0a0a0a', '#f4f1e8', '#e6e2d6'], '局部径向墨线，半径 ≤15% 屏宽', [0, 1, 2, 3].map((k) => ({ r: [0, 9, 13, 7][k], c: '' }))],
+      ['AP03 DOM 全屏蓝色叠层 alpha 0.6', [D, 'rgb(60,90,153)', 'rgb(60,90,153)', D], '删叠层，改地面闪 + 瞬时光源', [0, 1, 2, 3].map((k) => ({ r: [0, 12, 9, 4][k], c: '#6aa8ff' }))],
+      ['AP04 全屏 flash 0.35 + 反相 40 ms + 黑白 60 ms', ['rgb(80,80,80)', 'rgb(141,141,141)', 'rgb(175,175,175)', '#5a5a5a'], '命中点局部星芒；减闪封顶 0.15', [0, 1, 2, 3].map((k) => ({ r: [0, 8, 6, 3][k], c: '#ffd27a' }))]
+    ];
+    let b = T(20, 24, '原样（反例）', { size: 14, weight: 700, fill: bad }) + T(530, 24, '合规改写', { size: 14, weight: 700, fill: ok });
+    rows.forEach(([name, fills, fix, rw], i) => {
+      const y = 40 + i * 104;
+      b += T(20, y + 14, name, { size: 13, weight: 700 }) + T(530, y + 14, fix, { size: 13, weight: 700 });
+      fills.forEach((f, k) => { const x = 20 + k * 104; b += frame(x, y + 24, f, stake(x, y + 24)); });
+      rw.forEach((q, k) => { const x = 530 + k * 104; b += frame(x, y + 24, i === 2 ? 'rgb(80,80,80)' : D, stake(x, y + 24) + (q.r ? (i === 0 ? ink(x, y + 24, q.r) : burst(x, y + 24, q.r, q.c)) : '')); });
+      b += T(470, y + 56, '→', { size: 22, weight: 700, anchor: 'middle', cls: 'acc' });
+    });
+    b += T(20, 360, '帧条是按文字描述画的合成示意（每格一个时刻），不是原仓录屏；反例不做动图、不复播闪烁素材。', { size: 12, cls: 'mut' });
+    b += T(20, 380, 'AP03 只抬到约 (60, 90, 153)，vfx_probe 抓不到，要看实验室 FULLSCREEN_FLASH 警报或 mean_rel_lum 陡升；AP04 灰 80 底上被抬到约 141。', { size: 12, cls: 'mut' });
+    return fig('反例静态帧条：全屏闪类（AP01 · AP03 · AP04）', '整帧改色、全屏叠层一律 P0；改写成局部、降亮或减闪模式下关闭', svg(1000, 392, b),
+      '反例与改写：skills/game-vfx-eval/references/anti-pattern-gallery.md AP01–AP04；出处登记：source-notes/vfx-matrix.md §6.7。AP02 与 AP01 同类，略。');
+  }
+};
+
+const id = qs.get('fig') || 'fig01';
+document.getElementById('fig').innerHTML = (FIGS[id] || FIGS.fig01)();
+window.FIG_IDS = Object.keys(FIGS);
+window.FIG_READY = true;
+</script>
+</body>
+</html>

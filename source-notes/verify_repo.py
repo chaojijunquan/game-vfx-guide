@@ -372,7 +372,10 @@ def check_node_tests() -> None:
 
 
 BROWSER_CHECK = ROOT / "tests" / "browser" / "lab_check.py"
-BROWSER_TIMEOUT_S = 1800  # 实验室六项 + 引擎检查两种后端，本机约 6–8 分钟
+# 实验室六项 + 引擎检查两种后端。早期只有 D1–D6 时本机约 6–8 分钟，原来给 1800 s；
+# 八个示范（D7、D8 补齐）后全量 lab_check 本机实测约 47 分钟，1800 s 会中途超时误判 FAIL，
+# 所以放宽到 5400 s（90 分钟，约 2 倍余量）。只改超时，检查项和阈值都没动。
+BROWSER_TIMEOUT_S = 5400
 
 
 def check_browser() -> None:
