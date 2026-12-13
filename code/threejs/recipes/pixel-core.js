@@ -309,10 +309,12 @@ export function poseAt( t, windup = DASH.windup, fps = PIXEL_STYLE.poseFps ) {
 }
 
 /**
- * 木桩受击（N1 的受击反馈，示范里的木桩是场景物体）：命中那一刻起按 core 时钟（顿帧期间照走）往冲刺方向一顶、来回晃两下收住，
+ * 木桩受击（N1 的受击反馈，示范里的木桩是场景物体）：命中那一刻起按 core 时钟（顿帧期间照走）往冲刺方向一顶、来回慢摆两下收住，
  * 30 fps 步进；位移（米，木桩高 1.2 m 处）= amp·e^(−s / decay)·cos(2π·s / period)。只摇不闪色：没有亮度跳变，不占闪光额度。
+ * 复审 P2 收口：原来 amp 0.09 / period 0.1 / life 0.4 —— 一帧正一帧负的三帧抖动，又几乎全程被刀光盖住，画面上看不出来；
+ * 现在 0.13 m、每摆约 0.15 s（4–5 个 30 fps 步）、0.8 s 收住，刀光收完（命中后 core 时钟约 0.45 s）还剩 >= 0.03 m 的回摆。
  */
-export const STAKE_KICK = Object.freeze( { amp: 0.09, decay: 0.12, period: 0.1, life: 0.4, height: 1.2 } );
+export const STAKE_KICK = Object.freeze( { amp: 0.13, decay: 0.35, period: 0.3, life: 0.8, height: 1.2 } );
 
 export function stakeKick( a, K = STAKE_KICK ) {
 

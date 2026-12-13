@@ -2118,14 +2118,16 @@ D7_GOLDEN_TIMES = (0.3, 0.37, 0.4, 0.44, 0.48, 0.66, 0.8)
 # 画面有意改动时重录并在这里写明原因。ART-D7-FIX 重录：命中定格本体、取景、残影每步一个、挥出 outQuad、头放大加眼带、正午暗描边、暖色放射火花、只有 high 画扬尘。
 # ART-D7-FIX2 重录：挥刀晚落位半步（刀光与姿势同步，命中 14 / 30 s）、残影改 Bayer 抖动 + 三个冲刺姿势 + 脖子缝、长放射火花、抖动扬尘、
 # 刀光 trail 从尾往头降档、正午刀光换青色阶、中景前推取景、震屏建议 0.4。
+# 复审 P2 收口重录（FIX2 时 d2d246ac / fe9fe9c9 / a31342f9 / e8bb0147 / c842bd71 / 31402e14 / 52cd8b84）：扬尘改实心团 + 抖动边（0.3–0.48 的扬尘）、
+# 木桩受击改慢摆 0.13 m（0.48–0.8 的木桩）。残影正午不抬档只影响正午，不在金标里。
 D7_GOLDEN: dict[str, tuple[str, float]] = {
-    "0.3": ("d2d246ac", 0.708),
-    "0.37": ("fe9fe9c9", 0.3147),
-    "0.4": ("a31342f9", 0.51),
-    "0.44": ("e8bb0147", 0.6944),
-    "0.48": ("c842bd71", 1.2695),
-    "0.66": ("31402e14", 1.0959),
-    "0.8": ("52cd8b84", 0.5941),
+    "0.3": ("57e9e5f5", 0.708),
+    "0.37": ("5eabac21", 0.3147),
+    "0.4": ("efd666fe", 0.51),
+    "0.44": ("52f044d9", 0.6944),
+    "0.48": ("590100da", 1.2343),
+    "0.66": ("769f8570", 1.1041),
+    "0.8": ("b707ab59", 0.6022),
 }
 D7_PARITY_TIMES = (0.37, 0.62)
 # 像素格稳定性（相机平移，?pan=1）：焦点（木桩上 1 m）一带 ROI（宽 2·rx、高 2·ry 低分辨率像素，含木桩和它前后的地面）逐像素比 RGB，
@@ -2137,10 +2139,14 @@ D7_PAN = {"t0": 2.0, "frames": 48, "every": 1, "rx": 16, "ry": 22, "diff": 12, "
 # 闪光余量（ART-D7-FIX2）：只数「几次」量不出离门槛多远（复审：同一组合 6 次里 4 次读 2）。这里直接读闪光计数器里每个 10° 窗口
 # 「最近 50 ms 同向翻转的块数」的峰值（rise / fall），和它判一次跳变的门槛 need（64×36 块网格下 63）比，按招式阶段分开记：
 # 冲刺（0.18–0.39 s）、挥刀命中（0.39–0.75 s）、收招（0.75–2 s）。门槛：暗场（近景、中景、像素 off）冲刺段 <= need × 0.75 ——
-# 冲刺残影不构成跳变；正午近景、中景冲刺段 < need（正午里本体起跑 / 落位本身就占大头，见 p2-notes §16.2）。命中段允许过门槛（这一招唯一的那次闪光）。
+# 冲刺残影不构成跳变；正午各组冲刺段 < need（正午里本体起跑 / 落位本身就占大头，见 p2-notes §16.2）。命中段允许过门槛（这一招唯一的那次闪光）。
+# 复审 P2 收口：正午另加像素 off 近景、相机平移（?pan=1）近景两组（原来门槛外实测 60 / 51、63 / 62，后者顶到 need）。
 D7_MARGIN_CASES = (("dark-close", "&cam=close", 13), ("dark-mid", "", 13), ("off-close", "&cam=close&pixel=0", 13),
-                   ("noon-close", "&cam=close&bg=noon", 13), ("noon-mid", "&bg=noon", 13))
+                   ("noon-close", "&cam=close&bg=noon", 13), ("noon-mid", "&bg=noon", 13),
+                   ("noon-off-close", "&cam=close&bg=noon&pixel=0", 13), ("noon-pan-close", "&cam=close&bg=noon&pan=1", 13))
 D7_MARGIN_DASH_DARK = 0.75
+# 闪光读数（三档 × 中景 / 近景、闪光余量各组）同一 URL 量几遍：单次读数随采样相位在 0、1 之间翻（复审 P2），记每一遍、按最大的判和导出
+D7_REPEATS = 3
 D7_MARGIN_PHASES = {"dash": (0.18, 0.39), "slash_hit": (0.39, 0.75), "follow": (0.75, 2.0)}
 
 # 闪光余量：包一层闪光计数器的 feed，逐采样记 rise / fall（块数）与采样时刻对应的模拟时间；量完还原
@@ -2379,16 +2385,27 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     for tier in (("high", "med", "low") if on("tiers") or args.d7_budget_out else ()):
         def tiers(tier=tier):
             for cam, tag, store, bstore in (("", "", readings, budgets), ("&cam=close", "-close", readings_close, budgets_close)):
-                lab.open(f"fx=D7&tier={tier}&meter=full&seed=1{cam}{fq(primary)}")
-                r = page.evaluate(JS_WAIT_SIM, D7_CYCLE_SIM_S)
-                bloom = page.evaluate("() => !!__lab.pipeOptions().bloom")
-                ok = (r["peakBrightPct"] <= D7_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= D7_FLASH_NORMAL
-                      and r["alarms"] == 0 and r["meterSamples"] > 0 and not bloom and not lab.console)
-                store[tier] = {"peakBrightPct": r["peakBrightPct"], "peakFlashesPerS": r["peakFlashesPerS"], "alarms": r["alarms"]}
+                # 同一 URL 量 D7_REPEATS 遍取最大（复审 P2：单次读数随采样相位在 0、1 之间翻，预算文件里的数没法逐位复现）；
+                # 预算 JSON 取闪光读数最大的那一遍，samples 记每一遍的读数
+                reps, ok, bloom, best = [], True, False, None
+                for _ in range(D7_REPEATS):
+                    lab.open(f"fx=D7&tier={tier}&meter=full&seed=1{cam}{fq(primary)}")
+                    r = page.evaluate(JS_WAIT_SIM, D7_CYCLE_SIM_S)
+                    bloom = bloom or page.evaluate("() => !!__lab.pipeOptions().bloom")
+                    ok = ok and (r["peakBrightPct"] <= D7_BRIGHT_LIMIT_PCT and r["peakFlashesPerS"] <= D7_FLASH_NORMAL
+                                 and r["alarms"] == 0 and r["meterSamples"] > 0 and not lab.console)
+                    reps.append(r)
+                    if best is None or r["peakFlashesPerS"] > best[0]["peakFlashesPerS"]:
+                        best = (r, page.evaluate("() => __lab.budgetJson()") if args.d7_budget_out else None)
+                r = best[0]
+                ok = ok and not bloom
+                store[tier] = {"peakBrightPct": max(x["peakBrightPct"] for x in reps), "peakFlashesPerS": max(x["peakFlashesPerS"] for x in reps),
+                               "alarms": max(x["alarms"] for x in reps), "flash_samples": [x["peakFlashesPerS"] for x in reps],
+                               "bright_samples": [x["peakBrightPct"] for x in reps]}
                 results.append(check(f"16-d7-tier-{tier}{tag}", ok, method, bright_limit_pct=D7_BRIGHT_LIMIT_PCT, flash_limit=D7_FLASH_NORMAL, bloom=bloom,
-                                     console=list(lab.console), **r))
+                                     console=list(lab.console), flash_samples=store[tier]["flash_samples"], **r))
                 if args.d7_budget_out:
-                    bstore[tier] = page.evaluate("() => __lab.budgetJson()")
+                    bstore[tier] = best[1]
             if args.d7_budget_out:
                 for cam, store in (("", overdraw), ("&cam=close", overdraw_close)):
                     lab.open(f"fx=D7&tier={tier}&seed=1&meter=overdraw&paused=1&once=1&evidence=1&hud=0{cam}{fq(primary)}")
@@ -2420,14 +2437,25 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
     margins: dict = {}
     for tag, q, seed in (D7_MARGIN_CASES if on("margin") else ()):
         def margin(tag=tag, q=q, seed=seed):
-            lab.open(f"fx=D7&tier=high&meter=full&seed={seed}{q}{fq(primary)}")
-            r = page.evaluate(JS_D7_MARGIN, {"simT": D7_CYCLE_SIM_S, "cycle": 2.0, "skip": 0.1, "phases": {k: list(v) for k, v in D7_MARGIN_PHASES.items()}})
+            # 同一 URL 量 D7_REPEATS 遍，各阶段 rise / fall 取最大、flash 取最大（门槛按最坏的一遍判），samples 记每一遍
+            reps = []
+            for _ in range(D7_REPEATS):
+                lab.open(f"fx=D7&tier=high&meter=full&seed={seed}{q}{fq(primary)}")
+                reps.append(page.evaluate(JS_D7_MARGIN, {"simT": D7_CYCLE_SIM_S, "cycle": 2.0, "skip": 0.1, "phases": {k: list(v) for k, v in D7_MARGIN_PHASES.items()}}))
+            r = dict(reps[0])
+            r["phases"] = {k: {"rise": max(x["phases"][k]["rise"] for x in reps), "fall": max(x["phases"][k]["fall"] for x in reps),
+                               "samples": min(x["phases"][k]["samples"] for x in reps),
+                               "by_rep": [[x["phases"][k]["rise"], x["phases"][k]["fall"]] for x in reps]} for k in reps[0]["phases"]}
+            r["flash"] = max(x["flash"] for x in reps)
+            r["flash_samples"] = [x["flash"] for x in reps]
             need, dash = r["need"], r["phases"]["dash"]
             lim = need * (1.0 if tag.startswith("noon") else D7_MARGIN_DASH_DARK)
             peak = max(dash["rise"], dash["fall"])
             ok = dash["samples"] > 10 and (peak < lim if tag.startswith("noon") else peak <= lim) and r["flash"] <= D7_FLASH_NORMAL and not lab.console
-            margins[tag] = {"need": need, "dash_limit": round(lim, 1), **{k: {"rise": v["rise"], "fall": v["fall"]} for k, v in r["phases"].items()}, "flash": r["flash"]}
-            results.append(check(f"16-d7-margin-{tag}", ok, method, need=need, dash_limit=round(lim, 1), phases=r["phases"], flash=r["flash"], seed=r["seed"],
+            margins[tag] = {"need": need, "dash_limit": round(lim, 1), **{k: {"rise": v["rise"], "fall": v["fall"], "by_rep": v["by_rep"]} for k, v in r["phases"].items()},
+                            "flash": r["flash"], "flash_samples": r["flash_samples"]}
+            results.append(check(f"16-d7-margin-{tag}", ok, method, need=need, dash_limit=round(lim, 1), phases=r["phases"], flash=r["flash"],
+                                 flash_samples=r["flash_samples"], seed=r["seed"],
                                  console=list(lab.console)))
         guarded(f"16-d7-margin-{tag}", margin)
     out["d7_margins"] = margins
@@ -2557,7 +2585,9 @@ def run_d7(lab: "Lab", page, have: list[str], primary: str | None, fq, method: s
             "flash_note": ("整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；"
                            "被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.5 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [467]。"
                            "flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，近景暗场常规节奏另加种子 13 / 30 / 7 / 9 / 2、WebGL2、"
-                           "同一 URL 重跑，另加像素 off 与 low 档，每组模拟 8.2 s。flash_margin：闪光计数器里 10° 窗口同时翻转的块数峰值（按阶段），门槛 need"),
+                           "同一 URL 重跑，另加像素 off 与 low 档，每组模拟 8.2 s。flash_margin：闪光计数器里 10° 窗口同时翻转的块数峰值（按阶段），门槛 need。"
+                           f"闪光读数随采样相位在 0、1 之间翻（单次读数不能逐位复现）：readings（三档 × 中景 / 近景）与 flash_margin 每组同一 URL 量 {D7_REPEATS} 遍，"
+                           "记最大值（预算里的 peak_flashes_per_s 也取最大的那一遍），flash_samples / by_rep 是每一遍的读数；flash_cases 每组单次"),
             "flash_margin": out.get("d7_margins"),
             "n_windows_s": {k: list(v) for k, v in D7_WINDOWS.items()},
             "slash_s": D7_SLASH,

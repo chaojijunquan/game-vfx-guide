@@ -18,7 +18,7 @@
       "has_low_tier_fallback": true,
       "layer_count": 5,
       "layer_lint": [],
-      "bright_coverage_pct": 1.704,
+      "bright_coverage_pct": 1.706,
       "fullscreen_flash": false,
       "overdraw_layers": 3,
       "overdraw_hot_area": 0
@@ -28,8 +28,8 @@
     "peak_concurrent_effects": 1,
     "global_particles": 0,
     "frame_draw_calls": 14,
-    "gpu_frame_ms": 0.024,
-    "bright_coverage_pct": 1.704
+    "gpu_frame_ms": 0.025,
+    "bright_coverage_pct": 1.706
   },
   "accessibility": {
     "reduced_flash": true,
@@ -42,7 +42,7 @@
     "bg": "dark",
     "meter": "full",
     "meter_samples": 253,
-    "peak_flashes_per_s": 0,
+    "peak_flashes_per_s": 1,
     "fullscreen_alarms": 0,
     "draw_calls_frame": {
       "frame_peak": 14,
@@ -269,7 +269,7 @@
           "draw_calls_max": 11,
           "texture_kb": 0,
           "duration_ms": 1050,
-          "bright_coverage_pct": 1.704,
+          "bright_coverage_pct": 1.706,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0,
           "overdraw_cam": "close",
@@ -278,14 +278,14 @@
         "scene": {
           "global_particles": 0,
           "frame_draw_calls": 14,
-          "bright_coverage_pct": 1.704,
+          "bright_coverage_pct": 1.706,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0,
           "overdraw_cam": "close",
           "bright_cam": "close"
         },
-        "peak_flashes_per_s": 0
+        "peak_flashes_per_s": 1
       },
       "med": {
         "D7-dash": {
@@ -295,7 +295,7 @@
           "draw_calls_max": 11,
           "texture_kb": 0,
           "duration_ms": 1050,
-          "bright_coverage_pct": 1.609,
+          "bright_coverage_pct": 1.611,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0008,
           "overdraw_cam": "close",
@@ -304,7 +304,7 @@
         "scene": {
           "global_particles": 0,
           "frame_draw_calls": 12,
-          "bright_coverage_pct": 1.609,
+          "bright_coverage_pct": 1.611,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 3,
           "overdraw_hot_area": 0.0008,
@@ -321,7 +321,7 @@
           "draw_calls_max": 11,
           "texture_kb": 0,
           "duration_ms": 1050,
-          "bright_coverage_pct": 1.473,
+          "bright_coverage_pct": 1.462,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
           "overdraw_cam": "mid",
@@ -330,7 +330,7 @@
         "scene": {
           "global_particles": 0,
           "frame_draw_calls": 10,
-          "bright_coverage_pct": 1.473,
+          "bright_coverage_pct": 1.462,
           "peak_concurrent_effects": 1,
           "overdraw_layers": 2,
           "overdraw_hot_area": 0,
@@ -355,246 +355,306 @@
       "readings": {
         "mid": {
           "high": {
-            "peakBrightPct": 1.242,
-            "peakFlashesPerS": 0,
-            "alarms": 0
+            "peakBrightPct": 1.229,
+            "peakFlashesPerS": 1,
+            "alarms": 0,
+            "flash_samples": [
+              1,
+              1,
+              0
+            ],
+            "bright_samples": [
+              1.229,
+              1.229,
+              1.229
+            ]
           },
           "med": {
-            "peakBrightPct": 1.185,
+            "peakBrightPct": 1.172,
             "peakFlashesPerS": 0,
-            "alarms": 0
+            "alarms": 0,
+            "flash_samples": [
+              0,
+              0,
+              0
+            ],
+            "bright_samples": [
+              1.172,
+              1.172,
+              1.172
+            ]
           },
           "low": {
-            "peakBrightPct": 1.107,
+            "peakBrightPct": 1.09,
             "peakFlashesPerS": 0,
-            "alarms": 0
+            "alarms": 0,
+            "flash_samples": [
+              0,
+              0,
+              0
+            ],
+            "bright_samples": [
+              1.09,
+              1.09,
+              1.09
+            ]
           }
         },
         "close": {
           "high": {
-            "peakBrightPct": 1.704,
+            "peakBrightPct": 1.706,
             "peakFlashesPerS": 0,
-            "alarms": 0
+            "alarms": 0,
+            "flash_samples": [
+              0,
+              0,
+              0
+            ],
+            "bright_samples": [
+              1.706,
+              1.706,
+              1.706
+            ]
           },
           "med": {
-            "peakBrightPct": 1.609,
+            "peakBrightPct": 1.611,
             "peakFlashesPerS": 0,
-            "alarms": 0
+            "alarms": 0,
+            "flash_samples": [
+              0,
+              0,
+              0
+            ],
+            "bright_samples": [
+              1.611,
+              1.611,
+              1.611
+            ]
           },
           "low": {
-            "peakBrightPct": 1.473,
+            "peakBrightPct": 1.462,
             "peakFlashesPerS": 1,
-            "alarms": 0
+            "alarms": 0,
+            "flash_samples": [
+              1,
+              0,
+              1
+            ],
+            "bright_samples": [
+              1.462,
+              1.462,
+              1.462
+            ]
           }
         }
       },
       "flash_cases": {
         "s1-normal-close": {
-          "peakBrightPct": 1.704,
+          "peakBrightPct": 1.714,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-mid": {
-          "peakBrightPct": 1.308,
+          "peakBrightPct": 1.299,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-noon-close": {
-          "peakBrightPct": 2.892,
-          "peakFlashesPerS": 0,
+          "peakBrightPct": 1.959,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-normal-noon-mid": {
-          "peakBrightPct": 1.858,
+          "peakBrightPct": 1.313,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-close": {
-          "peakBrightPct": 2.496,
+          "peakBrightPct": 2.474,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-mid": {
-          "peakBrightPct": 1.701,
+          "peakBrightPct": 1.693,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-noon-close": {
-          "peakBrightPct": 4.563,
+          "peakBrightPct": 2.024,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.25-noon-mid": {
-          "peakBrightPct": 2.984,
+          "peakBrightPct": 1.457,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-close": {
-          "peakBrightPct": 2.07,
+          "peakBrightPct": 2.059,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-mid": {
-          "peakBrightPct": 1.465,
+          "peakBrightPct": 1.451,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-noon-close": {
-          "peakBrightPct": 3.144,
+          "peakBrightPct": 2.059,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s1-gap0.4-noon-mid": {
-          "peakBrightPct": 2.086,
+          "peakBrightPct": 1.375,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 1,
           "simT": 8.22
         },
         "s5-normal-close": {
-          "peakBrightPct": 1.82,
+          "peakBrightPct": 1.804,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-mid": {
-          "peakBrightPct": 1.394,
+          "peakBrightPct": 1.386,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-noon-close": {
-          "peakBrightPct": 2.889,
-          "peakFlashesPerS": 0,
+          "peakBrightPct": 1.991,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-normal-noon-mid": {
-          "peakBrightPct": 1.845,
+          "peakBrightPct": 1.389,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-close": {
-          "peakBrightPct": 2.55,
+          "peakBrightPct": 2.544,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-mid": {
-          "peakBrightPct": 1.704,
+          "peakBrightPct": 1.695,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-noon-close": {
-          "peakBrightPct": 4.546,
+          "peakBrightPct": 2.081,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.25-noon-mid": {
-          "peakBrightPct": 2.916,
+          "peakBrightPct": 1.392,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-close": {
-          "peakBrightPct": 2.048,
+          "peakBrightPct": 2.059,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-mid": {
-          "peakBrightPct": 1.514,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.5,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-noon-close": {
-          "peakBrightPct": 3.144,
+          "peakBrightPct": 2.075,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s5-gap0.4-noon-mid": {
-          "peakBrightPct": 2.105,
+          "peakBrightPct": 1.397,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 5,
           "simT": 8.22
         },
         "s13-normal-close": {
-          "peakBrightPct": 1.953,
+          "peakBrightPct": 1.937,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 13,
           "simT": 8.22
         },
         "s13-normal-close-rep2": {
-          "peakBrightPct": 1.953,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.937,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 13,
           "simT": 8.22
         },
         "s13-normal-close-gl": {
-          "peakBrightPct": 1.953,
+          "peakBrightPct": 1.937,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 13,
           "simT": 8.22
         },
         "s30-normal-close": {
-          "peakBrightPct": 1.845,
+          "peakBrightPct": 1.826,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 30,
           "simT": 8.22
         },
         "s30-normal-close-rep2": {
-          "peakBrightPct": 1.845,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.826,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 30,
           "simT": 8.22
         },
         "s7-normal-close": {
-          "peakBrightPct": 1.845,
-          "peakFlashesPerS": 0,
+          "peakBrightPct": 1.79,
+          "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 7,
           "simT": 8.22
@@ -607,77 +667,77 @@
           "simT": 8.22
         },
         "s2-normal-close-gl": {
-          "peakBrightPct": 1.82,
+          "peakBrightPct": 1.812,
           "peakFlashesPerS": 1,
           "alarms": 0,
           "seed": 2,
           "simT": 8.22
         },
         "s13-normal-close-noon": {
-          "peakBrightPct": 2.886,
+          "peakBrightPct": 2.051,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 13,
           "simT": 8.22
         },
         "s13-normal-close-off": {
-          "peakBrightPct": 1.904,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 1.883,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 13,
           "simT": 8.22
         },
         "s3-off-normal-close": {
-          "peakBrightPct": 1.739,
+          "peakBrightPct": 1.725,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-normal-mid": {
-          "peakBrightPct": 1.275,
+          "peakBrightPct": 1.278,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-normal-noon-close": {
-          "peakBrightPct": 2.072,
+          "peakBrightPct": 2.024,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-normal-noon-mid": {
-          "peakBrightPct": 1.375,
+          "peakBrightPct": 1.332,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-close": {
-          "peakBrightPct": 2.119,
-          "peakFlashesPerS": 1,
+          "peakBrightPct": 2.097,
+          "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-mid": {
-          "peakBrightPct": 1.451,
+          "peakBrightPct": 1.484,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-off-gap0.25-noon-close": {
-          "peakBrightPct": 2.078,
+          "peakBrightPct": 1.994,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
           "simT": 8.22
         },
         "s3-low-gap0.25-noon-close": {
-          "peakBrightPct": 4.291,
+          "peakBrightPct": 1.956,
           "peakFlashesPerS": 0,
           "alarms": 0,
           "seed": 3,
@@ -687,135 +747,498 @@
       "bright_by_cam": {
         "high": {
           "D7-dash": {
-            "mid": 1.242,
-            "close": 1.704
+            "mid": 1.229,
+            "close": 1.706
           },
           "flashes": {
-            "mid": 0,
+            "mid": 1,
             "close": 0
           },
           "scene": {
-            "mid": 1.242,
-            "close": 1.704
-          }
-        },
-        "med": {
-          "D7-dash": {
-            "mid": 1.185,
-            "close": 1.609
-          },
-          "flashes": {
-            "mid": 0,
-            "close": 0
-          },
-          "scene": {
-            "mid": 1.185,
-            "close": 1.609
+            "mid": 1.229,
+            "close": 1.706
           }
         },
         "low": {
           "D7-dash": {
-            "mid": 1.107,
-            "close": 1.473
+            "mid": 1.09,
+            "close": 1.462
           },
           "flashes": {
             "mid": 0,
             "close": 1
           },
           "scene": {
-            "mid": 1.107,
-            "close": 1.473
+            "mid": 1.09,
+            "close": 1.462
+          }
+        },
+        "med": {
+          "D7-dash": {
+            "mid": 1.172,
+            "close": 1.611
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 1.172,
+            "close": 1.611
           }
         }
       },
       "bright_limit_pct": 8.0,
       "flash_limit_normal_per_s": 1,
-      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.5 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [467]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，近景暗场常规节奏另加种子 13 / 30 / 7 / 9 / 2、WebGL2、同一 URL 重跑，另加像素 off 与 low 档，每组模拟 8.2 s。flash_margin：闪光计数器里 10° 窗口同时翻转的块数峰值（按阶段），门槛 need",
+      "flash_note": "整招在出场时一次申请 3 份闪光额度（Director 1 秒窗口一共 3 个名额，全给才放行）→ 1 秒里最多放行 1 发；被拒的一发没有白主帧、回声弧、刀尖高光，刀光只到中间那档、火花 3 颗、残影 0.5 倍强度。flash_times_ms 是从本轮开始算的命中时刻 [467]。flash_cases：种子 1 / 5 × 常规 / 连放 0.25 / 0.4 s × 近景 / 中景 / 正午，近景暗场常规节奏另加种子 13 / 30 / 7 / 9 / 2、WebGL2、同一 URL 重跑，另加像素 off 与 low 档，每组模拟 8.2 s。flash_margin：闪光计数器里 10° 窗口同时翻转的块数峰值（按阶段），门槛 need。闪光读数随采样相位在 0、1 之间翻（单次读数不能逐位复现）：readings（三档 × 中景 / 近景）与 flash_margin 每组同一 URL 量 3 遍，记最大值（预算里的 peak_flashes_per_s 也取最大的那一遍），flash_samples / by_rep 是每一遍的读数；flash_cases 每组单次",
       "flash_margin": {
         "dark-close": {
           "need": 63,
           "dash_limit": 47.2,
           "dash": {
             "rise": 36,
-            "fall": 28
+            "fall": 28,
+            "by_rep": [
+              [
+                36,
+                28
+              ],
+              [
+                36,
+                28
+              ],
+              [
+                36,
+                28
+              ]
+            ]
           },
           "slash_hit": {
             "rise": 105,
-            "fall": 42
+            "fall": 43,
+            "by_rep": [
+              [
+                103,
+                43
+              ],
+              [
+                103,
+                43
+              ],
+              [
+                105,
+                43
+              ]
+            ]
           },
           "follow": {
-            "rise": 13,
-            "fall": 45
+            "rise": 15,
+            "fall": 46,
+            "by_rep": [
+              [
+                15,
+                45
+              ],
+              [
+                15,
+                45
+              ],
+              [
+                15,
+                46
+              ]
+            ]
           },
-          "flash": 0
+          "flash": 0,
+          "flash_samples": [
+            0,
+            0,
+            0
+          ]
         },
         "dark-mid": {
           "need": 63,
           "dash_limit": 47.2,
           "dash": {
             "rise": 26,
-            "fall": 17
+            "fall": 17,
+            "by_rep": [
+              [
+                26,
+                17
+              ],
+              [
+                26,
+                17
+              ],
+              [
+                26,
+                17
+              ]
+            ]
           },
           "slash_hit": {
             "rise": 83,
-            "fall": 34
+            "fall": 34,
+            "by_rep": [
+              [
+                83,
+                34
+              ],
+              [
+                83,
+                34
+              ],
+              [
+                83,
+                34
+              ]
+            ]
           },
           "follow": {
             "rise": 12,
-            "fall": 34
+            "fall": 34,
+            "by_rep": [
+              [
+                12,
+                34
+              ],
+              [
+                12,
+                34
+              ],
+              [
+                12,
+                34
+              ]
+            ]
           },
-          "flash": 0
+          "flash": 1,
+          "flash_samples": [
+            0,
+            1,
+            0
+          ]
         },
         "off-close": {
           "need": 63,
           "dash_limit": 47.2,
           "dash": {
             "rise": 19,
-            "fall": 14
+            "fall": 14,
+            "by_rep": [
+              [
+                19,
+                14
+              ],
+              [
+                19,
+                14
+              ],
+              [
+                19,
+                14
+              ]
+            ]
           },
           "slash_hit": {
-            "rise": 111,
-            "fall": 45
+            "rise": 113,
+            "fall": 47,
+            "by_rep": [
+              [
+                113,
+                47
+              ],
+              [
+                113,
+                47
+              ],
+              [
+                113,
+                47
+              ]
+            ]
           },
           "follow": {
             "rise": 15,
-            "fall": 49
+            "fall": 49,
+            "by_rep": [
+              [
+                15,
+                49
+              ],
+              [
+                15,
+                49
+              ],
+              [
+                15,
+                49
+              ]
+            ]
           },
-          "flash": 0
+          "flash": 0,
+          "flash_samples": [
+            0,
+            0,
+            0
+          ]
         },
         "noon-close": {
           "need": 63,
           "dash_limit": 63.0,
           "dash": {
-            "rise": 56,
-            "fall": 49
+            "rise": 47,
+            "fall": 56,
+            "by_rep": [
+              [
+                47,
+                56
+              ],
+              [
+                47,
+                56
+              ],
+              [
+                47,
+                56
+              ]
+            ]
           },
           "slash_hit": {
-            "rise": 61,
-            "fall": 50
+            "rise": 70,
+            "fall": 58,
+            "by_rep": [
+              [
+                67,
+                58
+              ],
+              [
+                70,
+                54
+              ],
+              [
+                64,
+                54
+              ]
+            ]
           },
           "follow": {
-            "rise": 45,
-            "fall": 53
+            "rise": 47,
+            "fall": 57,
+            "by_rep": [
+              [
+                47,
+                57
+              ],
+              [
+                45,
+                52
+              ],
+              [
+                47,
+                57
+              ]
+            ]
           },
-          "flash": 0
+          "flash": 1,
+          "flash_samples": [
+            0,
+            0,
+            1
+          ]
         },
         "noon-mid": {
           "need": 63,
           "dash_limit": 63.0,
           "dash": {
-            "rise": 49,
-            "fall": 31
+            "rise": 35,
+            "fall": 31,
+            "by_rep": [
+              [
+                35,
+                30
+              ],
+              [
+                35,
+                30
+              ],
+              [
+                35,
+                31
+              ]
+            ]
           },
           "slash_hit": {
-            "rise": 52,
-            "fall": 33
+            "rise": 61,
+            "fall": 31,
+            "by_rep": [
+              [
+                49,
+                28
+              ],
+              [
+                61,
+                31
+              ],
+              [
+                49,
+                28
+              ]
+            ]
           },
           "follow": {
             "rise": 30,
-            "fall": 36
+            "fall": 37,
+            "by_rep": [
+              [
+                30,
+                34
+              ],
+              [
+                30,
+                34
+              ],
+              [
+                30,
+                37
+              ]
+            ]
           },
-          "flash": 0
+          "flash": 0,
+          "flash_samples": [
+            0,
+            0,
+            0
+          ]
+        },
+        "noon-off-close": {
+          "need": 63,
+          "dash_limit": 63.0,
+          "dash": {
+            "rise": 48,
+            "fall": 54,
+            "by_rep": [
+              [
+                48,
+                54
+              ],
+              [
+                48,
+                54
+              ],
+              [
+                48,
+                54
+              ]
+            ]
+          },
+          "slash_hit": {
+            "rise": 61,
+            "fall": 60,
+            "by_rep": [
+              [
+                61,
+                54
+              ],
+              [
+                61,
+                60
+              ],
+              [
+                61,
+                57
+              ]
+            ]
+          },
+          "follow": {
+            "rise": 43,
+            "fall": 56,
+            "by_rep": [
+              [
+                43,
+                56
+              ],
+              [
+                43,
+                56
+              ],
+              [
+                43,
+                56
+              ]
+            ]
+          },
+          "flash": 0,
+          "flash_samples": [
+            0,
+            0,
+            0
+          ]
+        },
+        "noon-pan-close": {
+          "need": 63,
+          "dash_limit": 63.0,
+          "dash": {
+            "rise": 56,
+            "fall": 60,
+            "by_rep": [
+              [
+                56,
+                58
+              ],
+              [
+                56,
+                60
+              ],
+              [
+                56,
+                57
+              ]
+            ]
+          },
+          "slash_hit": {
+            "rise": 60,
+            "fall": 61,
+            "by_rep": [
+              [
+                60,
+                61
+              ],
+              [
+                60,
+                61
+              ],
+              [
+                60,
+                61
+              ]
+            ]
+          },
+          "follow": {
+            "rise": 46,
+            "fall": 62,
+            "by_rep": [
+              [
+                46,
+                57
+              ],
+              [
+                46,
+                57
+              ],
+              [
+                46,
+                62
+              ]
+            ]
+          },
+          "flash": 0,
+          "flash_samples": [
+            0,
+            0,
+            0
+          ]
         }
       },
       "n_windows_s": {
@@ -868,7 +1291,7 @@
           "hitstop_poses": [
             4
           ],
-          "stake_kick_max": 0.09,
+          "stake_kick_max": 0.13,
           "failed": []
         },
         "med": {
@@ -905,7 +1328,7 @@
           "hitstop_poses": [
             4
           ],
-          "stake_kick_max": 0.09,
+          "stake_kick_max": 0.13,
           "failed": []
         },
         "low": {
@@ -942,7 +1365,7 @@
           "hitstop_poses": [
             4
           ],
-          "stake_kick_max": 0.09,
+          "stake_kick_max": 0.13,
           "failed": []
         }
       },
@@ -962,11 +1385,11 @@
           "error": null
         },
         "snap-close": {
-          "maxSwim": 0.02202,
-          "meanSwim": 0.00435,
-          "swimFrames": 19,
+          "maxSwim": 0.02273,
+          "meanSwim": 0.00367,
+          "swimFrames": 15,
           "area": 1408,
-          "moved": 20,
+          "moved": 18,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -975,11 +1398,11 @@
           "error": null
         },
         "nosnap-mid": {
-          "maxSwim": 0.06321,
-          "meanSwim": 0.01875,
-          "swimFrames": 24,
+          "maxSwim": 0.06747,
+          "meanSwim": 0.0219,
+          "swimFrames": 25,
           "area": 1408,
-          "moved": 13,
+          "moved": 14,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -988,11 +1411,11 @@
           "error": null
         },
         "nosnap-close": {
-          "maxSwim": 0.03196,
-          "meanSwim": 0.00997,
-          "swimFrames": 20,
+          "maxSwim": 0.03267,
+          "meanSwim": 0.01244,
+          "swimFrames": 23,
           "area": 1408,
-          "moved": 16,
+          "moved": 19,
           "pairs": 48,
           "activeMax": 0,
           "heroMoves": 0,
@@ -1002,14 +1425,14 @@
         }
       },
       "pixel_stability_ratio": {
-        "mid": 0.347,
-        "close": 0.436
+        "mid": 0.297,
+        "close": 0.295
       },
       "pixel_note": "X01 pixelationPass pixelSize 4：960 × 540 → 240 × 135（场景像素 1/16）；pixelationPass 计 0 个后处理 pass（替代场景 pass，设计书 §5.1）；不开 bloom。像素格对齐：相机沿右 / 上轴吸到焦平面一个低分辨率像素的整数倍；pixel_stability 是 ?pan=1 平移时焦点一带 ROI 的 RGB 游动比（干净窗口 2.0–2.8 s，RGB 差 > 12 算一个，最优整数平移对齐后；对齐开 / 关），pixel_stability_ratio = 开 / 关，门槛 <= 0.5",
       "scene_overdraw_layers": {
         "high": 3,
-        "med": 3,
-        "low": 2
+        "low": 2,
+        "med": 3
       },
       "overdraw_by_cam": {
         "high": {

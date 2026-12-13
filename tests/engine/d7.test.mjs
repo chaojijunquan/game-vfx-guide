@@ -202,22 +202,33 @@ test( '冲刺节拍（30 fps 网格）：蹲身 0.2 → 冲刺 5 步本体不画
 
 } );
 
-test( '木桩受击：命中前 0、命中那一刻往冲刺方向一顶、来回晃、30 fps 步进、0.4 s 内收住', () => {
+test( '木桩受击：命中前 0、命中那一刻往冲刺方向一顶、慢摆两下（每摆 >= 4 步）、30 fps 步进、刀光收完后还看得出在晃、0.8 s 内收住', () => {
 
 	const K = PC.STAKE_KICK;
 	assert.equal( PC.stakeKick( - 0.01 ), 0 );
 	assert.ok( near( PC.stakeKick( 0 ), K.amp ) );
-	assert.ok( PC.stakeKick( 1 / 30 + 0.001 ) < 0, '回摆' );
+	assert.ok( K.amp >= 0.12, `幅度 ${K.amp}：0.09 m 在近景只有约 2 美术像素，又被刀光盖住（复审 P2）` );
 	assert.equal( PC.stakeKick( 0.001 ), PC.stakeKick( 0.03 ) );
 	assert.equal( PC.stakeKick( K.life ), 0 );
-	let prev = Infinity;
-	for ( const a of [ 0, 0.1, 0.2, 0.3 ] ) {
+	assert.ok( K.life <= 0.8 );
+	// 每摆一侧至少 4 个 30 fps 步（原来 period 0.1 s 是一帧正一帧负的三帧抖动，读成闪烁不是摆）
+	const steps = Array.from( { length: Math.round( K.life * 30 ) }, ( _, k ) => PC.stakeKick( k / 30 + 0.001 ) );
+	// 第一段是命中那一顶（从峰值往回落，本来就短），从第一次过零之后的每一摆算起
+	let run = 1, minRun = Infinity, first = true;
+	for ( let k = 1; k < steps.length; k ++ ) {
 
-		const v = Math.abs( PC.stakeKick( a + 0.001 ) );
-		assert.ok( v <= prev + 1e-12 );
-		prev = v;
+		if ( Math.sign( steps[ k ] ) === Math.sign( steps[ k - 1 ] ) || steps[ k ] === 0 ) run ++;
+		else { if ( ! first ) minRun = Math.min( minRun, run ); first = false; run = 1; }
 
 	}
+
+	assert.ok( minRun >= 4, `最短一摆 ${minRun} 步` );
+	assert.ok( steps.some( ( v ) => v < - 0.03 ), '回摆' );
+	// 刀光在命中后 core 时钟约 0.45 s 收完（trail 0.24 + 顿帧 0.17 + 挥满后 hold）：那之后还有 >= 0.03 m 的摆动
+	assert.ok( Math.max( ...[ 0.45, 0.5, 0.55, 0.6 ].map( ( a ) => Math.abs( PC.stakeKick( a + 0.001 ) ) ) ) >= 0.03 );
+	// 包络单调衰减
+	const env = ( a ) => K.amp * Math.exp( - PC.frameTime( a, 30 ) / K.decay );
+	for ( const a of [ 0, 0.2, 0.4, 0.6 ] ) assert.ok( Math.abs( PC.stakeKick( a + 0.001 ) ) <= env( a + 0.001 ) + 1e-12 );
 
 } );
 
@@ -464,5 +475,21 @@ test( 'd7.budget.json：高亮 <= 8%、闪光 <= 1 次/秒（常规、连放、�
 		assert.ok( off.meanSwim > 0 && on.meanSwim <= 0.5 * off.meanSwim, cam );
 
 	}
+
+} );
+
+test( '复审 P2 收口：正午残影比地面暗一截（读得出人形）且块平均亮度差在闪光跳变门槛以下；扬尘正午不近白、团心实心只有边缘抖动', () => {
+
+	// 正午地面实测 sRGB 约 #968f7c（相对亮度约 0.27）
+	const ground = PC.relLum( 0x968f7c );
+	const ramp = X08.GHOST_RAMP;
+	const lvl = X08.GHOST_LEVEL + X08.GHOST_NOON_LIFT; // 最新一个的躯干档位（正午）
+	const torso = PC.relLum( ramp[ Math.min( ramp.length - 1, Math.floor( lvl + 0.5 ) ) ] );
+	assert.ok( ground - torso >= 0.08, `躯干 ${torso} vs 地面 ${ground}` );
+	assert.ok( ( ground - torso ) * PC.GHOST.coverNoon < 0.1, '块平均亮度差 < 闪光跳变门槛 0.10' );
+	// 扬尘：正午受光档不近白（原来 #eee3c8 相对亮度约 0.76），两档都只比地面亮一截
+	for ( const h of X08.DUST_COLORS.noon ) assert.ok( PC.relLum( h ) - ground > 0 && PC.relLum( h ) - ground < 0.2, h.toString( 16 ) );
+	const [ a, b ] = X08.DUST_BAND;
+	assert.ok( a > 0 && b > a && b < 1, '浓度高于上沿实心、低于下沿不画' );
 
 } );

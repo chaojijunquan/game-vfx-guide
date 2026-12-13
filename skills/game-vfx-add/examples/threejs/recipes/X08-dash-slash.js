@@ -219,12 +219,14 @@ function premult( m ) {
 export const GHOST_MAIN = 0x3a8af0;
 export const GHOST_RAMP = glowRamp( GHOST_MAIN );
 /**
- * 残影档位：最新一个的躯干在 GHOST_LEVEL 档，越旧降得越多（最旧的降 GHOST_AGE_DROP 档）。正午整体抬 GHOST_NOON_LIFT 档、头和刀的提亮收一半：
- * 正午地面相对亮度约 0.3、天空约 0.5，残影躯干落在第 2–3 档（约 0.3）—— 和地面、天空的亮度差都不到 0.1 / 点亮占比，靠饱和的蓝和棋盘格读出来，
- * 不是一块块往暗、往亮跳（ART-D7-FIX2 实测：抬 1.3 档、头刀不收时近景正午冲刺第二步 10° 窗口里同时翻亮的块 64 个，门槛 63）。
+ * 残影档位：最新一个的躯干在 GHOST_LEVEL 档，越旧降得越多（最旧的降 GHOST_AGE_DROP 档）。正午整体抬 GHOST_NOON_LIFT 档、头和刀的提亮收一半。
+ * 复审 P2 收口：正午不再抬档（FIX2 时抬 1.5 档）。抬档后残影躯干落在第 2–3 档（相对亮度约 0.3），和正午地面（约 0.27）几乎同亮，
+ * 浅蓝点阵压在米色地上读不出人形；不抬档时躯干在第 1 档（约 0.15）、比地面暗一截，读成深蓝的点阵人形，
+ * 一块 4×4 美术像素里的平均亮度差 ≈ 0.12 × 42% ≈ 0.05，仍在闪光计数器的跳变门槛 0.10 以下。
+ * 落位时本体（深色）出现在残影那一带，残影暗了反而少翻几个块：正午近景冲刺段 56 / 49 → 47 / 56，相机平移近景 61–69 → 56–60（need 63）。
  */
 export const GHOST_LEVEL = 1.0;
-export const GHOST_NOON_LIFT = 1.5;
+export const GHOST_NOON_LIFT = 0;
 export const GHOST_AGE_DROP = 1.1;
 /** 正午时头、刀这些提亮的部位偏移乘 1 − GHOST_NOON_TRIM。 */
 export const GHOST_NOON_TRIM = 0.5;
@@ -426,12 +428,19 @@ export const DUST_HALF = 0.4;
 const DUST_BLOBS = 6;
 /** 扬尘：最浓处点亮占比（刚扬起时），随年龄 (1 − x)^1.2 降。 */
 export const DUST_PEAK = 0.62;
-/** 扬尘颜色（sRGB，暗部 / 受光两档）：暗场比地面亮一点的冷灰；正午比地面亮的暖米色（阳光里的尘是亮的，ART-D7-FIX2：原来正午比地面暗，读成两腿间一团脏斑）。 */
-export const DUST_COLORS = Object.freeze( { dark: Object.freeze( [ 0x464c62, 0x646b84 ] ), noon: Object.freeze( [ 0xc9bc9c, 0xeee3c8 ] ) } );
+/**
+ * 扬尘颜色（sRGB，暗部 / 受光两档）：暗场比地面亮一点的冷灰；正午是比地面亮一点的土色（阳光里的尘是亮的）。
+ * 复审 P2 收口：正午原来的受光档 #eee3c8 近白，在米色地面上读成一块白色棋盘格；现在两档都只比地面（约 #968f7c）亮一截，
+ * 靠实心的团形和上亮下暗两档读出来，不靠亮度差（亮度差小也让实心团心不在闪光计数器里成块翻转）。
+ */
+export const DUST_COLORS = Object.freeze( { dark: Object.freeze( [ 0x464c62, 0x646b84 ] ), noon: Object.freeze( [ 0xa89f86, 0xc0b698 ] ) } );
+/** 扬尘的抖动带（团形浓度 × 强度 落在这一段里才按 Bayer 点亮；高于上沿实心、低于下沿不画）：团心实心、只有边缘一圈抖动，随年龄从边上蚀掉。 */
+export const DUST_BAND = Object.freeze( [ 0.22, 0.5 ] );
 
 /**
- * 扬尘材质（X04 抖动，ART-D7-FIX2）：几团贴地的扁尘团，每团中心浓、边上疏（点亮占比 = 浓度 × (1 − (r / R)²)），上半团受光亮一档；
- * 点亮的像素不透明、其余全透 —— 读成一簇点状的尘，不是不透明的灰色椭圆块（原来硬边圆 + 0.42 透明度，读成地上的石头）。
+ * 扬尘材质（X04 抖动，ART-D7-FIX2；复审 P2 收口改成实心团 + 抖动边）：几团贴地的扁尘团，浓度 (1 − (r / R)²) × 强度（alpha / DUST_PEAK）
+ * 高于 DUST_BAND 上沿的团心实心画、落在抖动带里的边缘按 Bayer 点亮、低于下沿不画；上半团受光亮一档。随年龄强度降，团从边上蚀掉、缩小。
+ * 原来整团按 Bayer 点亮（点亮占比 = 浓度 × alpha），团心 50% 左右就是一块规整的棋盘格，读成渲染噪点（正午近白，尤其显眼）。
  * uniform：alpha（最浓处点亮占比）、色（暗 / 亮两档）、blobs[i] = (x, y, 半径, 0)。
  */
 export function dustMaterial() {
@@ -453,7 +462,8 @@ export function dustMaterial() {
 
 	}
 
-	const on = step( bayerNode(), dens.mul( U.alpha ) ).mul( step( 1e-3, dens ) );
+	const v = dens.mul( U.alpha ).div( DUST_PEAK );
+	const on = step( mix( float( DUST_BAND[ 0 ] ), float( DUST_BAND[ 1 ] ), bayerNode() ), v ).mul( step( 1e-3, dens ) );
 	const col = mix( U.lo, U.hi, step( 1e-3, top ) );
 	m.colorNode = col.mul( on );
 	m.opacityNode = on;
