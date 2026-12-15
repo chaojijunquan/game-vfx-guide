@@ -84,6 +84,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _harness import ConsoleLog, EnvError, browser_session, check, failed, fresh_profile  # noqa: E402
 import _caps  # noqa: E402
 import engine_check  # noqa: E402
+import lab_sections  # noqa: E402
 
 LAB = "demo/vfx-lab.html"
 MAX_FRAME_AFTER_WARMUP_MS = engine_check.MAX_FRAME_AFTER_WARMUP_MS
@@ -3487,6 +3488,12 @@ def run(args) -> dict:
             ctx.close()
             return out
 
+        for _sec in lab_sections.sections(sys.modules[__name__]):
+            if _sec.only(args):
+                guarded(f"{_sec.NUM}-{_sec.KEY.lower()}-section", lambda _s=_sec: _s.run(sys.modules[__name__], lab, page, have, primary, fq, method, results, guarded, args, out))
+                ctx.close()
+                return out
+
         if args.only_sheet:
             out["contact_sheet"] = contact_sheet(lab, fq(primary), shots, bg=args.sheet_bg) if primary else {"skipped": "没有可用后端"}
             return out
@@ -3812,6 +3819,10 @@ def run(args) -> dict:
         if not args.skip_d8:
             run_d8(lab, page, have, primary, fq, method, results, guarded, args, out)
 
+        for _sec in lab_sections.sections(sys.modules[__name__]):
+            if not _sec.skip(args):
+                guarded(f"{_sec.NUM}-{_sec.KEY.lower()}-section", lambda _s=_sec: _s.run(sys.modules[__name__], lab, page, have, primary, fq, method, results, guarded, args, out))
+
         # 10 overdraw 诊断模式（两种后端）
         od_by_be: dict = {}
         for be in have:
@@ -3911,6 +3922,7 @@ def main() -> int:
     ap.add_argument("--only-d8", action="store_true", help="只跑第 17 项 D8 检查（美术迭代、录金标、导出 D8 预算用）")
     ap.add_argument("--skip-engine", action="store_true", help="跳过第 7 项引擎接入检查（engine_check.py）")
     ap.add_argument("--only-caps", action="store_true", help="只跑第 9 项能力验证示范（?demo=caps）")
+    for _sec in lab_sections.sections(sys.modules[__name__]): _sec.add_args(ap)
     args = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

@@ -4,7 +4,7 @@ description: >-
   评测 three.js 3D 特效：先取证（vfx_probe.py 录屏查高亮屏占比、WCAG 闪光、全屏闪白、过曝，出拼图；
   运行时探针读 draw call、帧耗时、在场粒子、overdraw 层数、全屏提亮警报；确定性双跑与生命周期复测），
   再按 V1–V8 五分制打分（AI 代评封顶 4.5、单样本封顶 3.5，红线 P0 时 V5 记 1 分且不通过），
-  对照反例库 AP01–AP16 输出 P0 / P1 / P2 清单。取证打分用本技能；改代码归 game-vfx-add，
+  对照反例库 AP01–AP17 输出 P0 / P1 / P2 清单。取证打分用本技能；改代码归 game-vfx-add，
   调预算归 game-vfx-budget，定方案归 game-vfx-brief；顿帧震屏闪白时序归 game-hit-feel-add（打击感 E1–E8 评测归 game-hit-feel-eval），
   2D 像素刀光与招式特效归 game-action-*，回合制战斗特效归 game-turnbased-vfx，UI 动效归 game-ui-add，
   试玩总评里的特效与光敏项归 game-playtest-eval。
@@ -19,7 +19,7 @@ description: >-
 - [references/evidence-workflow.md](references/evidence-workflow.md)：录制规范与九种取证的做法、命令。
 - [references/runtime-probe.md](references/runtime-probe.md)：运行时字段、来源、导出格式。
 - [references/rubric-v1-v8.md](references/rubric-v1-v8.md)：V1–V8 锚点、封顶、P0 / P1 / P2 定级。
-- [references/anti-pattern-gallery.md](references/anti-pattern-gallery.md)：AP01–AP16 反例、认法、合规改写、静态扫描。
+- [references/anti-pattern-gallery.md](references/anti-pattern-gallery.md)：AP01–AP17 反例（含 AP17 无重量霓虹爆炸）、认法、合规改写、静态扫描。
 - [scripts/vfx_probe.py](scripts/vfx_probe.py)：录屏取证；先跑 `--self-test` 确认环境。
 
 ## 步骤
@@ -29,6 +29,7 @@ description: >-
 2. **录屏取证**。`python scripts/vfx_probe.py rec.mp4 --stats probe.json`；亮天空、白色 UI 用 `--roi` 排除；可疑时刻加 `--around <秒>`。
    完成标准：拿到 summary.json、events.md、timeline.csv、拼图，并逐张看过拼图。
 3. **运行时取证**。探针 JSON、确定性双跑、生命周期四测、overdraw、首帧编译差、全屏弱提亮核对、刀光 UV 自检。
+   流体特效必查 `?view=sim` 伪彩调试视图防遮丑、WebGPU/WebGL2 双后端对拍、出口切口（`exit_cut_metrics`）与接力连续性（`handoff_continuity`）、运行中换档与图集退路。
    完成标准：每项写「通过 / 不通过 / 未测」，未测不当通过。
 4. **打分**。按 rubric 逐项给 1–5 分，每分附证据路径，再套封顶。
    完成标准：8 项都有分和证据，封顶已套用并写明原因。

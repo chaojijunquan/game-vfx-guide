@@ -73,3 +73,10 @@ export function dissolveDef( { id = 'dissolve', maxPool = 2, preload = 1 } = {} 
 - 星点、描边的看不见片元也算 overdraw：用 `maskNode` 丢掉。
 - 循环不闭合：每轮的随机量按「第几轮」传 `key` 重设派生流；相位截到 2^-20；节拍比较加 1e-6 s 容差。
 - 外壳描边被地面挡：外壳不做深度测试，用 `renderOrder` 排在场景物体之后、被选中物体之前。
+
+## 7 流体环境与世界配方（F01 火盆、F02 溪流、F05 电离烟、F06 尾流、F07 尘卷；D9 / D10 / D12 / D13）
+
+- **F01 流体火盆 + 火把（D9，`F01-fluid-fire.js` + `fire-fluid-core.js`）**：`yaw` 面片 + 三维解析杯形静态障碍；多源炭床（主源 + 中心热芯 + 辅炭）配可见火龄标定；`plume` 出口世界系接力烟团；`low` 档经 `slab.swapMaterial` 切单张合并火烟网格，火把在 `low` 退程序化软火苗（`tier-off` 探针 RT 缩至 1×1）；俯视盖片用无缝奇次角向调制消镜像对称。
+- **F02 溪流冲刷石块（D10，`F02-water-stream.js` + `water-core.js`）**：`ground` 水平面片 8 × 3.2 m（`anchor: [0.5,0.5]`），`setAmbient([1.2,0,0])` 来流 + 圆柱偶极子势流/稳态泡沫 `init`；`statics: [{ bake: staticSdf }]` 烘焙蜿蜒岸线与 3 石，木棍（capsule）与落石（sphere）为动态障碍；`foamReaction` 在迎流面与高旋涡尾注入泡沫；水面只设 `colorNode / opacityNode`（深度色 + 双相位流图法线 + Schlick 菲涅尔 + sRGB ≤ 190 泡沫），折射走独立 `markDistortionMaterial` 网格（按 `scale` 限幅），焦散为河床加法亮丝带，落石触发显示层 Cauchy–Poisson 平移环波与 4.5 s 噪声变干岸边湿痕。
+- **F05 电离烟（D12，`F05-ion-smoke.js`）**：`1.6 × 2.4 m` `yaw` 面片，`ionReaction = { tsl, cpu }` 把 A 通道电离度转入 B 通道灰烟，`low` 档关闭流体。
+- **F06 + F07 风刃与尘卷（D13，`F06-wind-wake.js` / `F07-dust-devil.js` / `wind-core.js`）**：F06 用 CPU 显式网格 `grid: [96,24] / [64,16] / [48,12]` 跑 10 × 2.6 m 尾流，`dustLiftReaction` 按 `max(0, |v| − 1.5)` 扬尘，实例化叶片直接查 `CpuFluidSim.sampleVelocity`；F07 在 2.4 × 3.8 m `yaw` 面片用 `fluidDustMaterial({ bands, edge: 'hard', outline: true, lowpass: 1.5 })` 加圆柱映射螺旋尘带，底部负 `expand` 汇聚、上部正 `expand` 外张成底窄上宽漏斗。

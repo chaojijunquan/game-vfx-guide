@@ -116,3 +116,48 @@
 - WebGL2 后端「每帧第一个读深度拷贝的物体读错深度」只做了现象级排查，没定位到 three 源码；值得在升级 three 后复查，必要时给上游提 issue（需「通天大仙」决定）。
 - RetroPassNode 拷属性冲掉 `vertexNode` 的问题：补丁或绕开的方案留给 P2 实验室实现时定。
 - P4 的无头 Chromium / GIF 录制一致性（ADR §5）不在本步范围。
+
+## 流体 spike S-F1–S-F12（2026-12-13，第 2 次返修后重跑）
+
+命令：`python tests/browser/fluid_check.py --backend both --shots <仓库外目录> --out <仓库外>/fc-final.json`（Playwright 无头 Chrome，两后端；页面 `tests/browser/fluid.html`）。本机两后端都是硬件：WebGPU 适配器 nvidia / blackwell（`isFallbackAdapter` false），WebGL 是 ANGLE NVIDIA GeForce RTX 5070 Direct3D11（`gpu-info` 读数）；第 1 次返修写的「WebGL 可能是软件 ANGLE」是猜测，作废。
+
+| 项 | 结果 | 读数与处理 |
+|---|---|---|
+| S-F1 半浮点格式 | 成立 | R16F / RG16F / RGBA16F 渲染目标写已知值读回一致，两后端；§4.7 回退阶梯按这个探测结果选级（`fallback`：本机第 1 级；强制第 2 级 RGBA16F 与第 1 级 30 步读回逐位相同；第 3 级 CPU 回退能跑、HUD「流体：CPU 回退」） |
+| S-F2 方向 | 成立 | (0.2, 0.2) 注入，读回最大值在 32 × 32 的 (6, 6)，两后端 |
+| S-F3 每 pass 开销 | 记录 | 2.0 × 2.3 火盆单 sim，600 帧，只在开头结尾各读 1 × 1 同步（读回不计入）：WebGPU high 1.04 ms/步（27 pass，39 µs/pass，JS 0.80 ms）、med 0.69、low 0.39；WebGL high 0.17 ms/步（6 µs/pass，JS 0.16 ms，JS 受限）、med 0.105、low 0.073。CPU 侧每步 p50 0.1–0.9 ms。读回另计：WebGPU 每 tile 1.6–1.9 ms，WebGL 每 tile 16.7 ms（按帧量化），整张 high 读回 254 ms / 2470 ms。第 1 次返修的 2.06 / 10.4 ms 把读回算进了每步，作废。`FLUID_TIERS` 未改 |
+| S-F4 同帧多步 | 成立 | 一帧 50 步与 50 帧各 1 步的状态 / 速度哈希相同，两后端 |
+| S-F5 复现 | 成立 | 同页：reset 重放 120 步两次、实时跑 3 s 后再重放都逐位相同，换 seed 不同，重放期间 Math.random 0 次；跨页重载（`reload`：第二个页面重新载入后同 seed 重放）哈希相同，WebGPU e9b0974e = e9b0974e，WebGL c95681cb = c95681cb |
+| S-F6 长 seek 后 console | 成立 | 一帧 2025 个 pass 后 console 0 条，两后端 |
+| S-F7 compute Jacobi | 记录（CPU 判据成立，画面判据没量，不开） | `python source-notes/smoke/fluid/sf7.py`（WebGPU，火盆 high 108 × 124、Jacobi 20，300 次 × 3 轮）：整步 CPU 提交 0.65–0.69 ms，其中片元 Jacobi 段 0.42–0.44 ms（占 61–62%）；同样 20 次迭代改成一次 `renderer.compute([…])`（f32 存储缓冲）提交 0.015–0.020 ms，含 GPU 完成 0.066–0.068 ms（散度取 1，跑完 13392 格全部非零，证明调度真执行）。换上后整步 CPU 降 60–63%（门槛 ≥ 30%）。没做的：compute 版不处理障碍、存储是 f32 不是半精度，§4.6 的「画面差不超过双后端对照线」没量；WebGL 后端没有 compute。不开，留给第三波按需 |
+| S-F8 两后端分岔 | 记录 | 1.4 × 1.3 火场 8 s：温度总量相对差 0.5 s 0.02%、2 s 3.2%、5 s 6.6%、8 s 13.0%，质心横差 ≤ 0.021 面片宽；哈希从第一个采样点起就不同（半精度舍入在两后端不同，逐 pass 隔离对拍见 p2-notes §18.2 ①） |
+| S-F9 平流格式 | 记录（CPU 版，单调三次保持） | `node source-notes/smoke/fluid/sf9.mjs <目录>`：D9 火盆场景 CPU 跑 150 步，按显示公式出图（只火层、不含假细节抖动），用 `lab_sections/common.py` 量：单调三次 / 线性的等周比 247 / 233、高频占比 0.0152 / 0.0144（med 三次 503 / 0.0128）——都高于原作参考 × 70%（87.7 / 0.0087），两种格式差不到 6%，k 与单调三次保持设计值；MacCormack 没做。顺带量出两条缺省值问题：发光像素里 T 最高只到 ~1.95，色带坐标 u ≥ 0.90（奶白档）的占 0%，所以白芯 0%（§9.1 要 2–12%）；「高亮预算内」只有 18–27%（要 ≥ 70%），缺省 gain 1 / hdrMax 3 太亮。两条都是 D9 配方要调的（heat / gain），核心色带常数没动 |
+| S-F10 NaN 写法 | 成立（改写法） | 位模式判法清零两后端有效；测试注入要运行期 NaN（WGSL 拒绝常量 NaN、ANGLE 的 0/0 不出 NaN） |
+| S-F11 seek 吞吐 | 记录；`BROWSER_TIMEOUT_S` 改 7200 | 每秒步数（单 sim，同 S-F3）：WebGPU high 960 / med 1457 / low 5186；WebGL 5958 / 9494 / 27273。`T_全量` = 2799 s（`verify_repo --allow-missing-assets --browser` 实测墙钟，lab_check 554 过 0 败）；`T_流体` 按 §14 各节断言估 seek 与实时段 = 2314 s（`python source-notes/smoke/fluid/tfluid.py 2799`：D9 981 s、D10 259、D11 286、D12 477、D13 311；按软上限 10 + 4 × 6 分钟算 2040 s）。合计 5113 s（按软上限 4839 s）> 4590、< 6120，按 §0.3 第 2 条改成 7200，只改常数和注释。推算里 D9 超过 10 分钟软上限、D12 超过 6 分钟，主要是闪光矩阵（D9 18 组、D12 27 组 × ≥ 8 s 实时）与出口帧（30 帧 × 两种帧 × 暗场 / 正午）；可精简的设想：闪光矩阵的近景 / 中景合并成一次实时播放双取景、出口帧与惯性帧共用同一次重放 |
+| S-F12 显示节点换绑 | 成立 | 1、2、3 步后显示读回与状态读回差 0，节点 `.value` 指最新目标，Math.random 0 次，材质引用不变，着色器程序数前后都是 33（`renderer._pipelines.programs`，对照：新源码材质 33 → 34），两后端 |
+
+对拍类（§12.3）：逐 pass「绝对差 ≤ 2e-3」与端到端光滑组「≤ 0.01」两后端仍红（k1 / k3hook / k4cup / lowBake 最大 0.016–0.172，端到端 0.026–0.028），没放宽；逐 pass 隔离输入的只记录项全部 ≤ 1 ulp（近零处 ≤ 11 ulp），读数与变异实证见 p2-notes §18.2 ①，量法待「通天大仙」定。`--hook /code/threejs/fluid/fluid-passes.js --export TEST_REACTION`（Git Bash 设 `MSYS_NO_PATHCONV=1`）：WebGPU 过（1 ulp），WebGL 第 3 步 27 ulp 判红，同属这一量法问题（隔离量法下同一钩子 k3hook ≤ 4–6 ulp）。其余都过：残差（标定场景）、pcgHash 逐位、worldVelocity（差 4.8e-8）、smokeShade（差 1.2e-5 / 255）、ACES（差 0.52 / 255）、运行中换档三连（low 头两帧显示权重 0.25 / 0.75、程序数不变、两个必增对照都增）、泄漏、NaN 600 步、回退阶梯、跨页重载。
+
+第 3 次返修（2026-12-13）后重跑：`python tests/browser/fluid_check.py --out <仓库外>/fc-full2.json` 两后端退出 0（50 过 / 0 败 / 12 只记录，墙钟 121 s）。上面对拍类的红已解：根因是两后端半浮点目标写入都向零截断（`detect` 新增 `rounding`，本机两后端 `zero`），CPU 参考原先就近偶数；CPU 改按同一舍入量化后端到端光滑组最大差 0.0034（门槛 0.01 没动）。逐 pass 改成隔离量法硬判（逐元素 ≤ 1e-5 或 ≤ min(2 ulp, max(2e-3, 1 ulp))，违例 0），两条变异对照（GPU 浮力 × 1.03、参照系速度偏 0.05 状态像素）必须判出、都判出；旧链式量法只记录。`--hook`（同上命令）两后端退出 0。残差 Jacobi 改解一致离散 L = D∘G 后 0.275 / 0.402 / 0.310（新上限 0.54 / 0.54 / 0.71）。泄漏加正向对照（3 个不释放 0 → 30，释放回 0）。细目见 p2-notes §18.6。
+
+### 流体核心 4b（2026-12-13）
+
+- `node source-notes/smoke/fluid/plume-fit.mjs --write` 退出 0。加入 carry 1 的前伸复核后，不带参数重跑也退出 0，耗时 56.9 s。21 格标定外加 2 段横扫对照。火把 / 火盆最差 p90 为 0.08762 / 0.08119 m，同用 mix 3、rise 0.6、spread 0.05。完整读数在 `smoke/fluid/plume-fit-result.json`。
+- `node --test "tests/engine/*.test.mjs"` 退出 0，386 项通过，34.17 s。另开 `FLUID_SLOW=1` 跑 `tests/engine/fluid-plume.test.mjs` 复核 21 格，3 项通过，83.67 s。#15 甩过头 0.17351 m。#27 横扫急停 carry 0 / 0.5 / 1 的 CPU 前伸为 0.1505 / 0.3255 / 0.5075 m，跟踪器为 0.1050 / 0.3355 / 0.5756 m。两者严格递增且零随动不到 0.5 档的一半。
+- `python -m unittest discover -s tests/browser -p "test_*.py"` 退出 0，82 项通过。`python tests/browser/lab_check.py --only-d8` 退出 0，32 项通过，峰值高亮 5.151%，每秒闪光峰值 0，告警 0，含金标和双后端对照。仅回归 D8，没有测 D9 的场景预算。镜像 62 文件和贴图登记表检查均通过。
+- 浏览器命令使用本机已有的 Python 3.11、Pillow、greenlet 和系统 Playwright。默认 Python 3.13 在此会话下找不到 greenlet。未安装依赖，未改项目或全局环境。
+- `python tests/browser/fluid_check.py` 首次 58 过，新增烟法线测试后带 `--shots`、`--out` 完整复跑，60 过 / 0 败 / 12 只记录，均退出 0。六个配置两端逐 pass 违例 0，去掉 GPU 减速补偿的变异各在 forces 行报 128 处。WebGPU / WebGL 光滑组最大差 0.001953 / 0.002197，残差比 high 0.290 / 0.290、med 0.470 / 0.468、low 0.321 / 0.322。最坏输入 NaN 0，控制台无异常。受光法线和画面对照见 p2-notes §18.7。两端各 11 张展示图和 6 帧横扫急停图，所有浏览器上下文和本轮测试服务器均已关闭。
+
+### 流体核心第 5 次返修（2026-12-13）
+
+- `node source-notes/smoke/fluid/plume-fit.mjs --write` 退出 0。24 段含静止基线和两段额外 carry 对照。21 格共用 mix 4 / rise 0.6 / spread 0。火把、火盆最差 p90 为 0.099337、0.096806 m，p90Top 0.261483 m。#15 为 +0.096799 m。#27 的 0.5 档毛前伸 CPU / 追踪器为 0.22750 / 0.27064 m，净前伸均满足半值对照与三档严格递增。口径和看图见 p2-notes §18.8。
+- Node 全套 386/386（54.58 s），FLUID_SLOW=1 全格复核 3/3（79.33 s），浏览器 Python 单测 82/82。示例同步 62 文件逐字节一致，贴图登记检查通过。
+- `python tests/browser/fluid_check.py` 与另加 `--shots .ccx/tmp/fix5-shots --out .ccx/tmp/fix5-fluid.json` 均退出 0。WebGPU 和 WebGL 合计 62 过、0 败、12 只记录。两端隔离逐 pass 违例 0，错误放大急停目标的变异各报 128 处。杯沿四点覆盖率从 0 / 0 / 1 / 1 变为 0 / 0.15625 / 0.84375 / 1。两端烟色表最大误差均小于 0.00002 / 255。
+- `python tests/browser/lab_check.py --only-d8` 退出 0，32/32。九组 D8 光敏检查的峰值高亮 5.151%，峰值闪光 0 次/s，告警 0。该读数只覆盖 D8。浏览器服务均已停止，未跑全量 lab_check。
+
+### 流体核心第 6 次返修（2026-12-13）
+
+- 全格标定 24 段，21 格火把 / 火盆最差 p90 为 0.071658 / 0.066092 m。#15 为 +0.097145 m，#27 的半值余量为 CPU 3.375 mm、追踪器 82.760 mm。参数、读数和画面限制见 p2-notes §18.9。
+- Node 全套 391/391（53.19 s），FLUID_SLOW=1 全格复核 3/3（85.45 s），浏览器 Python 单测 82/82，均退出 0。示例 62 文件逐字节一致，贴图登记检查通过。
+- `python tests/browser/fluid_check.py` 退出 0，64 过、0 败、12 只记录。两端各六组隔离逐 pass 对比违例 0，brake 变异均在 forces 检出 128 处，最坏输入 600 步后 NaN 均为 0。冷烟覆盖率最大误差 1.44×10⁻⁸。另跑 `--only showcase --shots .ccx/tmp/fix6-shots --out .ccx/tmp/fix6-showcase.json`，14/14。12 组顶边检查中最大条带占比 0.255，最小顶端高差 47 px。
+- `python tests/browser/lab_check.py --only-d8 --shots .ccx/tmp/fix6-shots/d8` 退出 0，32/32。9 组峰值高亮 5.151%，每秒闪光峰值 0，告警 0。仅回归 D8，未跑全量 lab_check 或 D9。浏览器服务已停止。

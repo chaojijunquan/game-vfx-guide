@@ -1,0 +1,1285 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D12-bolt",
+      "particles": 42,
+      "emitters": 3,
+      "draw_calls": 10,
+      "draw_calls_max": 11,
+      "post_passes": 2,
+      "texture_kb": 206,
+      "duration_ms": 4000,
+      "flash_times_ms": [],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 6,
+      "layer_lint": [],
+      "bright_coverage_pct": 0.328,
+      "fullscreen_flash": false,
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.0324
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 2,
+    "global_particles": 42,
+    "frame_draw_calls": 78,
+    "gpu_frame_ms": 0.23,
+    "bright_coverage_pct": 0.328
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 491,
+    "peak_flashes_per_s": 0,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 78,
+      "vfx_peak": 10,
+      "non_vfx_peak": 75,
+      "no_effect_peak": "未测：整段一直有特效在场"
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D12-bolt = bolt（sparks、debris、dust；网格 7 个；只在 low / med / high 出） + ion（纯网格 1 个；只在 low / med / high 出），本档峰值 42 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D12-bolt": []
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 4,
+      "until_step": 240,
+      "tiers": {
+        "high": {
+          "D12-bolt": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 9,
+            "fragments_per_covered": 1.124,
+            "covered_pct": 11.524,
+            "step": 56,
+            "t_s": 0.9333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 5,
+            "peak_max": 9,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0.0069
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 9,
+            "fragments_per_covered": 1.124,
+            "covered_pct": 11.524,
+            "step": 56,
+            "t_s": 0.9333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 5,
+            "peak_max": 9,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0.0069
+          }
+        },
+        "med": {
+          "D12-bolt": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 6,
+            "fragments_per_covered": 1.164,
+            "covered_pct": 9.988,
+            "step": 68,
+            "t_s": 1.1333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 6,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0.0046
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 6,
+            "fragments_per_covered": 1.164,
+            "covered_pct": 9.988,
+            "step": 68,
+            "t_s": 1.1333,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 6,
+            "peak_max": 6,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0.0046
+          }
+        },
+        "low": {
+          "D12-bolt": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.1,
+            "covered_pct": 1.31,
+            "step": 64,
+            "t_s": 1.0667,
+            "surviving_layers": 1,
+            "surviving_p95": 2,
+            "surviving_max": 2,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0008
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.1,
+            "covered_pct": 1.31,
+            "step": 64,
+            "t_s": 1.0667,
+            "surviving_layers": 1,
+            "surviving_p95": 2,
+            "surviving_max": 2,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0.0008
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 0,
+      "breakdown": {
+        "D12-bolt": {
+          "step": 56,
+          "t": 0.9333,
+          "layers": 3,
+          "p95": 2,
+          "p95Multi": 3,
+          "max": 9,
+          "fragmentsPerCovered": 1.124,
+          "coveredPct": 11.524,
+          "hotPixels": 170,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "batch0[bolt.sparks]",
+              "kind": "batch",
+              "fragments": 258,
+              "coveredPct": 0.137,
+              "max": 7,
+              "hotMean": 1.206,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "bolt.impactMesh",
+              "kind": "mesh",
+              "fragments": 11171,
+              "coveredPct": 8.62,
+              "max": 1,
+              "hotMean": 0.941,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "bolt.boltMesh",
+              "kind": "mesh",
+              "fragments": 4900,
+              "coveredPct": 3.292,
+              "max": 4,
+              "hotMean": 0.871,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "bolt.arcMeshB",
+              "kind": "mesh",
+              "fragments": 224,
+              "coveredPct": 0.163,
+              "max": 3,
+              "hotMean": 0.276,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "bolt.arcMeshA",
+              "kind": "mesh",
+              "fragments": 240,
+              "coveredPct": 0.182,
+              "max": 3,
+              "hotMean": 0.188,
+              "layersWithout": 3,
+              "p95Without": 2
+            },
+            {
+              "name": "bolt.cloudMesh",
+              "kind": "mesh",
+              "fragments": 0,
+              "coveredPct": 0,
+              "max": 0,
+              "hotMean": 0,
+              "layersWithout": 3,
+              "p95Without": 2
+            },
+            {
+              "name": "batch1[bolt.debris]",
+              "kind": "batch",
+              "fragments": 0,
+              "coveredPct": 0,
+              "max": 0,
+              "hotMean": 0,
+              "layersWithout": 3,
+              "p95Without": 2
+            },
+            {
+              "name": "batch2[bolt.dust]",
+              "kind": "batch",
+              "fragments": 0,
+              "coveredPct": 0,
+              "max": 0,
+              "hotMean": 0,
+              "layersWithout": 3,
+              "p95Without": 2
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D12-bolt": {
+          "particles": 42,
+          "emitters": 3,
+          "draw_calls": 10,
+          "draw_calls_max": 11,
+          "texture_kb": 206,
+          "duration_ms": 4017,
+          "bright_coverage_pct": 0.328,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0324,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 42,
+          "frame_draw_calls": 78,
+          "bright_coverage_pct": 0.328,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0324,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      },
+      "med": {
+        "D12-bolt": {
+          "particles": 29,
+          "emitters": 3,
+          "draw_calls": 10,
+          "draw_calls_max": 11,
+          "texture_kb": 124,
+          "duration_ms": 4017,
+          "bright_coverage_pct": 0.076,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0046,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 29,
+          "frame_draw_calls": 66,
+          "bright_coverage_pct": 0.076,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0046,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      },
+      "low": {
+        "D12-bolt": {
+          "particles": 22,
+          "emitters": 3,
+          "draw_calls": 7,
+          "draw_calls_max": 11,
+          "texture_kb": 1,
+          "duration_ms": 4017,
+          "bright_coverage_pct": 0.033,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0.0008,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 22,
+          "frame_draw_calls": 14,
+          "bright_coverage_pct": 0.033,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0.0008,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "移动端降级路线：分叉层数 high 3 / med 2 / low 1、火花 24 / 14 / 8，low 关电离烟流体（tiers.low=false），贴地电弧连续爬动 + 交叉淡化换形 2 Hz，整招一次申请、BoltFlashGate 任意 1.1 s 窗 ≤ 2 段，被拒一发暗画不哑场。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {}
+    },
+    "exported_by": "python tests/browser/lab_check.py --only-d12 --d12-budget-out demo/engine/demos/d12.budget.json，2026-12-14，Playwright 无头（channel=chrome），?fx=D12&tier=high|med|low&meter=full&seed=1，每档 8.2 s，中景与近景各量一遍取大者；overdraw 每 4 步量整轮 4 s，中景与近景取大者。",
+    "fluid": {
+      "rt_kb": {
+        "high": 205.41,
+        "med": 123.16,
+        "low": 0.05
+      },
+      "caps_85_kb": {
+        "high": 3480,
+        "med": 2600,
+        "low": 1740
+      },
+      "caps_90_kb": {
+        "high": 3686,
+        "med": 2764,
+        "low": 1843
+      },
+      "total_ratio": {
+        "high": 0.0501,
+        "med": 0.0401,
+        "low": 0.0
+      },
+      "sims": {
+        "high": {
+          "sims": [
+            {
+              "name": "ion",
+              "backend": "gpu",
+              "tier": "high",
+              "res": [
+                38,
+                58
+              ],
+              "stateRes": [
+                76,
+                116
+              ],
+              "k": 2,
+              "dx": 0.042105263157894736,
+              "jacobi": 12,
+              "jacobiGranted": 12,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.45,
+              "hz": 60,
+              "passesPerStep": 19,
+              "steps": 493,
+              "vramKB": 205.40625,
+              "allocatedKB": 205.40625,
+              "cpuMsStep": {
+                "p50": 0.4000000059604645,
+                "p95": 0.6000000089406967
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                38,
+                58
+              ],
+              "activeStateRes": [
+                76,
+                116
+              ]
+            }
+          ],
+          "totalAllocatedKB": 205.41,
+          "totalStepPasses": 19
+        },
+        "med": {
+          "sims": [
+            {
+              "name": "ion",
+              "backend": "gpu",
+              "tier": "med",
+              "res": [
+                29,
+                43
+              ],
+              "stateRes": [
+                58,
+                86
+              ],
+              "k": 2,
+              "dx": 0.055172413793103454,
+              "jacobi": 8,
+              "jacobiGranted": 8,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.45,
+              "hz": 60,
+              "passesPerStep": 15,
+              "steps": 493,
+              "vramKB": 123.1640625,
+              "allocatedKB": 123.1640625,
+              "cpuMsStep": {
+                "p50": 0.3999999910593033,
+                "p95": 0.5999999940395355
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                29,
+                43
+              ],
+              "activeStateRes": [
+                58,
+                86
+              ]
+            }
+          ],
+          "totalAllocatedKB": 123.16,
+          "totalStepPasses": 15
+        },
+        "low": {
+          "sims": [
+            {
+              "name": "ion",
+              "backend": "gpu",
+              "tier": "low",
+              "res": [
+                24,
+                36
+              ],
+              "stateRes": [
+                48,
+                72
+              ],
+              "k": 2,
+              "dx": 0.06666666666666667,
+              "jacobi": 4,
+              "jacobiGranted": 0,
+              "granted": false,
+              "present": true,
+              "offReason": "tier-off",
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.45,
+              "hz": 30,
+              "passesPerStep": 0,
+              "steps": 0,
+              "vramKB": 88.5625,
+              "allocatedKB": 0.0546875,
+              "cpuMsStep": {
+                "p50": 0,
+                "p95": 0
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                1,
+                1
+              ],
+              "activeStateRes": [
+                1,
+                1
+              ]
+            }
+          ],
+          "totalAllocatedKB": 0.05,
+          "totalStepPasses": 0
+        }
+      }
+    },
+    "sprite_kb": {
+      "high": 0,
+      "med": 0,
+      "low": 0
+    },
+    "d12": {
+      "readings": {
+        "mid": {
+          "high": {
+            "peakBrightPct": 0.09,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "med": {
+            "peakBrightPct": 0.016,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "low": {
+            "peakBrightPct": 0.003,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        },
+        "close": {
+          "high": {
+            "peakBrightPct": 0.328,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "med": {
+            "peakBrightPct": 0.076,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "low": {
+            "peakBrightPct": 0.033,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        }
+      },
+      "bright_by_cam": {
+        "high": {
+          "D12-bolt": {
+            "mid": 0.09,
+            "close": 0.328
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.09,
+            "close": 0.328
+          }
+        },
+        "med": {
+          "D12-bolt": {
+            "mid": 0.016,
+            "close": 0.076
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.016,
+            "close": 0.076
+          }
+        },
+        "low": {
+          "D12-bolt": {
+            "mid": 0.003,
+            "close": 0.033
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.003,
+            "close": 0.033
+          }
+        }
+      },
+      "bright_limit_pct": 8.0,
+      "overdraw_limit_with_margin": {
+        "high": 4,
+        "med": 3,
+        "low": 2
+      },
+      "meta": {
+        "tiersCore": {
+          "high": {
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 19,
+              "budget": 64,
+              "allocatedKB": 205.4,
+              "vramCapKB": 3480,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            },
+            "branches": 12,
+            "minLinePx": 0.8,
+            "rawMinLinePx": 0.163,
+            "foldGain": 0.204,
+            "phase": "peak",
+            "ionActive": true
+          },
+          "med": {
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 15,
+              "budget": 44,
+              "allocatedKB": 123.2,
+              "vramCapKB": 2600,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            },
+            "branches": 7,
+            "minLinePx": 0.8,
+            "rawMinLinePx": 0.208,
+            "foldGain": 0.259,
+            "phase": "peak",
+            "ionActive": true
+          },
+          "low": {
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 0,
+              "budget": 24,
+              "allocatedKB": 0.1,
+              "vramCapKB": 1740,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            },
+            "branches": 2,
+            "minLinePx": 0.8,
+            "rawMinLinePx": 0.243,
+            "foldGain": 0.303,
+            "phase": "peak",
+            "ionActive": false
+          }
+        },
+        "strike": {
+          "hitAt": 0.9,
+          "reboundAfterDrop": 0.0011,
+          "afterglowPx": [
+            9560,
+            331
+          ],
+          "groundBlockMaxLift": 0.0559,
+          "lightDelta": 0.012,
+          "peakPhases": [
+            "peak",
+            "peak",
+            "peak",
+            "afterglow"
+          ],
+          "peakDiffPx": 12558,
+          "scorchEarly": true,
+          "gateAtPeak": {
+            "casts": 1,
+            "rejects": 0,
+            "approved": 1,
+            "lastGrantT": 0.9,
+            "activeBolts": 1
+          },
+          "emitHit": [
+            {
+              "shake": 0.35,
+              "hitStop": 0.06,
+              "rm": false
+            }
+          ],
+          "emitHitReducedMotion": [
+            {
+              "shake": 0.0875,
+              "hitStop": 0.015,
+              "rm": true
+            }
+          ],
+          "recycle": {
+            "ok": true,
+            "mean": 0.0,
+            "fracOver": 0.0,
+            "max": 0.0
+          }
+        },
+        "arcs": {
+          "warn": {
+            "ok": true,
+            "maxPerSec": 0.0,
+            "block": null,
+            "blocks": 96,
+            "box": [
+              292,
+              328,
+              659,
+              456
+            ]
+          },
+          "post": {
+            "ok": true,
+            "maxPerSec": 1.667,
+            "block": [
+              508,
+              328
+            ],
+            "blocks": 96,
+            "box": [
+              292,
+              328,
+              659,
+              456
+            ]
+          }
+        },
+        "ion": {
+          "exitCut": {
+            "ok": true,
+            "cols": 72,
+            "stripFrac": 0.333,
+            "spread": 39,
+            "quadH": 261
+          },
+          "ionPx": 3213,
+          "cycleEnd": {
+            "ok": true,
+            "mean": 0.0252,
+            "fracOver": 0.0,
+            "max": 4.0
+          },
+          "progress": [
+            0.18888888888888933,
+            1
+          ],
+          "ab1": {
+            "a": 148.78164625167847,
+            "b": 117.23106783628464,
+            "aFrac": 0.5593027640118,
+            "bFrac": 0.44069723598819993
+          },
+          "ab2": {
+            "a": 7.040531873703003,
+            "b": 419.3136652112007,
+            "aFrac": 0.016513340133253007,
+            "bFrac": 0.983486659866747
+          }
+        },
+        "layers": {
+          "ion_1.8": {
+            "ok": true,
+            "url": "270b0aed",
+            "runtime": "270b0aed",
+            "layersReadBack": [
+              "ion"
+            ]
+          },
+          "bolt_0.92": {
+            "ok": true,
+            "url": "4656adb4",
+            "runtime": "4656adb4",
+            "layersReadBack": [
+              "bolt",
+              "arcs"
+            ]
+          }
+        },
+        "reducedFlash": {
+          "peakFlashesPerS": 0,
+          "peakBrightPct": 0.014,
+          "alarms": 0
+        },
+        "rejectedDim": {
+          "gate": {
+            "casts": 28,
+            "rejects": 18,
+            "approved": 10,
+            "lastGrantT": 8.4,
+            "activeBolts": 13
+          },
+          "peakFlashesPerS": 0,
+          "alarms": 0,
+          "approvedPx": 9190,
+          "rejectedPx": 7538,
+          "rejected": {
+            "bornAt": 0.6,
+            "phase": "peak",
+            "effectiveGranted": false
+          }
+        },
+        "flashMatrix": {
+          "s3-mid-g0.3": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.076,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-mid-g0.5": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.081,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-mid-g1.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.092,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g0.3": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.317,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g0.5": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.35,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g1.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.336,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g0.3": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.136,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g0.5": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.13,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g1.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.136,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g0.3": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.092,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g0.5": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.087,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g1.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.079,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-close-g0.3": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.331,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-close-g0.5": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.334,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-close-g1.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.331,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-noon-g0.3": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.125,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-noon-g0.5": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.136,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-noon-g1.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.122,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g0.3": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.084,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g0.5": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.076,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g1.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.081,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g0.3": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.339,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g0.5": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.309,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g1.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.345,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g0.3": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 28,
+              "rejects": 18,
+              "approved": 10,
+              "lastGrantT": 8.4,
+              "activeBolts": 13
+            },
+            "peakBrightPct": 0.144,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g0.5": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 17,
+              "rejects": 8,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 8
+            },
+            "peakBrightPct": 0.136,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g1.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "gate": {
+              "casts": 9,
+              "rejects": 0,
+              "approved": 9,
+              "lastGrantT": 8.9,
+              "activeBolts": 4
+            },
+            "peakBrightPct": 0.133,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        }
+      }
+    }
+  }
+}

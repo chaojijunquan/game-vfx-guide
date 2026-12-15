@@ -2,7 +2,7 @@
 
 # 游戏特效指南
 
-**Game VFX Guide** · three.js 3D 游戏特效 · 图文指南 + 交互实验室 + 4 个 Agent Skill
+**Game VFX Guide v1.1** · three.js 3D 游戏特效 · 图文指南 + 交互实验室（D1–D13 十三示范）+ 4 个 Agent Skill
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-7ef29d?style=flat-square)](LICENSE)
 [![three.js r187](https://img.shields.io/badge/three.js-r187%20WebGPU%20%2B%20TSL-049ef4?style=flat-square)](source-notes/adr-001-threejs-baseline.md)
@@ -21,7 +21,7 @@
 一份给独立游戏开发者与 AI 编程助手的 **three.js 3D 游戏特效工程手册**。主线用 `WebGPURenderer` + TSL（three.js r187），浏览器不支持 WebGPU 时自动退回 WebGL2；2D 像素精灵特效放第二版。
 
 - **四个技能按工作阶段分**：brief 把「太花 / 不够炫 / 糊屏 / 看不懂出招」翻成任务卡 → add 用 `VFXDirector.spawn(id, params)` 分 5 步接入 → budget 定三档预算、静态审计、运行时降档 → eval 先取证再按 V1–V8 打分。
-- **八个示范特效（D1–D8）都能在实验室里切三档、开减闪减动、看实时读数**：高亮屏占比、每秒闪光、全屏闪警报、draw call、在场粒子、overdraw 层数，并导出审计脚本能直接读的预算 JSON。
+- **v1.1 十三个示范特效（D1–D13）都能在实验室里切三档、开减闪减动、看实时读数**：高亮屏占比、每秒闪光、全屏闪警报、draw call、在场粒子、overdraw 层数，并导出审计脚本能直接读的预算 JSON。新增**面片二维欧拉流体引擎**（`code/threejs/fluid/`）与 D9–D13 五个流体示范（火盆环穿火、俯视溪流、流体火球 vs 图集对照、分形天雷余辉、风刃与赛璐璐尘卷），全部通过非作者异构 G6 §2.2 复审（均分 ≥ 4.0、K1–K5 零触发）。
 - **三条光敏红线不放宽**：高亮屏占比 ≤10%（推荐 <8%）、每秒闪光 ≤3 次、禁止全屏闪白（整屏弱提亮只在 Δ<0.10、≤3 次 / 秒、减闪关闭时允许）。
 - **两个零依赖脚本**：[`vfx_budget_check.py`](skills/game-vfx-budget/scripts/vfx_budget_check.py) 审计预算 JSON，[`vfx_probe.py`](skills/game-vfx-eval/scripts/vfx_probe.py) 从录屏查高亮、WCAG 闪光、全屏闪白和过曝；两者都带 `--self-test`。
 
@@ -38,9 +38,9 @@ python -m http.server 8000
 # 浏览器打开 http://127.0.0.1:8000/demo/vfx-lab.html
 ```
 
-键盘 `1 / 2 / 3 / 0` 切 low / med / high / auto，`R` 重播，空格暂停。URL 开关：`forceWebGL=1` · `fx=D1`…`D8` · `t=<秒>` · `seed=` · `tier=` · `reduced=flash,motion` · `hitfeel=off` · `bg=dark|noon|scene` · `meter=off|on|full|overdraw` · `hud=0` · `paused=1`。第三方库已离线放在 [`demo/vendor/`](demo/vendor/README.md)，不访问任何外部网络资源。
+键盘 `1 / 2 / 3 / 0` 切 low / med / high / auto，`R` 重播，空格暂停。URL 开关：`forceWebGL=1` · `fx=D1`…`D13` · `t=<秒>` · `seed=` · `tier=` · `reduced=flash,motion` · `hitfeel=off` · `bg=dark|noon|scene` · `meter=off|on|full|overdraw` · `hud=0` · `paused=1`；流体示范（D9–D13）另支持 `view=sim` 调试视图、`layers=` 纯显示层开关、`handoff=0` 隐藏接力烟、`gap=<秒>` 独立连放（名额/预算满自动走图集退路）、`fluidperf=1` 与 D11 专用 `d11=compare` 双车道对照、`cam=fps` 迎面机位。第三方库已离线放在 [`demo/vendor/`](demo/vendor/README.md)，不访问任何外部网络资源。
 
-## 八个示范特效
+## 十三个示范特效（v1.1）
 
 <table>
   <tr>
@@ -59,6 +59,17 @@ python -m http.server 8000
     <td valign="top"><b>D7 像素冲刺斩（像素 on / off）</b><br><sub>N10 + N5 + N1 · S1-c 3D 低分辨率 · 1/16 场景像素、30 fps 步进、残影</sub><br><img src="images/gif07-pixel-dash.gif" alt="D7 像素冲刺斩，前半像素 on，后半像素 off 对照" width="100%"></td>
     <td valign="top"><b>D8 冰冻 + 火把 + 拾取 + 可交互高亮</b><br><sub>N4 + N6 + N8 + N15 · S2 卡通 · 固定光池、反向外壳描边</sub><br><img src="images/gif08-status-ambient.gif" alt="D8 冰冻、火把、拾取与宝箱高亮" width="100%"></td>
   </tr>
+  <tr>
+    <td valign="top"><b>D9 流体火盆 + 火把（环穿火）</b><br><sub>N6 + N13 · S4 写实 · F01 面片流体、杯形障碍、出口世界系接力烟</sub><br><img src="images/gif15-fluid-fire-ring.gif" alt="D9 流体火盆与火把环穿火及 view=sim" width="100%"></td>
+    <td valign="top"><b>D10 溪流冲刷石块</b><br><sub>N6 + N13 · S4 写实 · F02 环境来流、烘焙静态岸石、泡沫反应钩子与解析环波</sub><br><img src="images/gif16-fluid-stream.gif" alt="D10 俯视溪流冲刷石块" width="100%"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>D11 流体火球 + 爆燃（vs D1）</b><br><sub>N2 + N1 + N13 · S4 写实 · F03 沿速度曳尾 + F04 世界系交接、贴地翻卷与蘑菇柱</sub><br><img src="images/gif17-fluid-fireball-vs-particles.gif" alt="D11 流体火球与 D1 图集火球双车道对照" width="100%"></td>
+    <td valign="top"><b>D12 分形天雷 + 余辉 + 电离烟</b><br><sub>N12 + N1 + N13 · S8 暗黑 · C08 分叉闪电 + F05 电离烟、以暗衬亮</sub><br><img src="images/gif18-lightning-afterglow.gif" alt="D12 分形天雷、余辉与电离烟" width="100%"></td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top"><b>D13 风刃 + 尘卷（狂风）</b><br><sub>N5 + N2 + N3 + N13 · S3 赛璐璐 · F06 CPU 尾流驱动叶片 + F07 圆柱螺旋硬色阶尘卷</sub><br><img src="images/gif19-wind-blade-dust-devil.gif" alt="D13 风刃尾流与赛璐璐尘卷" width="50%"></td>
+  </tr>
 </table>
 
 ### 对照
@@ -75,7 +86,7 @@ python -m http.server 8000
 
 <sub>HUD 只数特效像素，高亮和闪光判据和 `vfx_probe.py` 逐值一致；全屏闪白两边量法不同（实验室 `FullscreenGuard`：100 ms 内 ≥80% 的块同时变亮且 Δ≥0.10；`vfx_probe.py`：整屏高亮占比 ≥80% 且 100 ms 内平均相对亮度陡升 ≥0.30）。高亮屏占比超 8% 变黄、超 10% 变红。这一段是实时录的（读数按墙钟采样），其余 GIF 都是逐帧 seek 录的。S9 PS1 复古切换（gif14）依赖实验室还没实现的 `retro=1`，留到第二版（2D 像素线）再做。</sub>
 
-八个示范的实测预算表、每个 GIF 的光敏取证结果、已知局限都在 [图文指南](游戏特效指南.md) 第 4–6 章和第 9 章。
+八个示范的实测预算表（D9–D13 流体实测见 §3.6）、每个 GIF 的光敏取证结果、已知局限都在 [图文指南](游戏特效指南.md) 第 3.6、4–6 章和第 9 章。
 
 ## 示意图
 
@@ -94,7 +105,7 @@ python -m http.server 8000
   </tr>
 </table>
 
-全部 14 张（浅 / 深两套）见 [`images/diagrams/`](images/diagrams/light/)，另有刀光带结构、像素管线、`rng_vfx` 种子派生、反例静态帧条等，都在 [图文指南](游戏特效指南.md) 对应章节里。
+全部 17 张（浅 / 深两套，含 v1.1 新增 `fig15` 流体 pass 链、`fig16` 面片朝向、`fig17` 环境来流与出口接力）见 [`images/diagrams/`](images/diagrams/light/)，另有刀光带结构、像素管线、`rng_vfx` 种子派生、反例静态帧条等，都在 [图文指南](游戏特效指南.md) 对应章节里。
 
 ## 四个 Agent Skill
 
@@ -152,8 +163,8 @@ curl -fsSL https://raw.githubusercontent.com/chaojijunquan/game-vfx-guide/main/s
 | 路径 | 内容 |
 |---|---|
 | [`游戏特效指南.md`](游戏特效指南.md) | 图文指南：解剖、任务卡、Director 架构、五步接入、预算、光敏、评分、选型、已知局限 |
-| [`demo/vfx-lab.html`](demo/vfx-lab.html) | 交互实验室外壳；`demo/engine/` 是实验室逻辑与 D1–D8 示范，`demo/vendor/` 是离线第三方库 |
-| [`code/threejs/`](code/threejs/) | `VFXDirector` 参考实现与配方（单一真源，镜像到 `skills/game-vfx-add/examples/threejs/`） |
+| [`demo/vfx-lab.html`](demo/vfx-lab.html) | 交互实验室外壳；`demo/engine/` 是实验室逻辑与 D1–D13 示范，`demo/vendor/` 是离线第三方库 |
+| [`code/threejs/`](code/threejs/) | `VFXDirector` 与面片流体引擎（`fluid/`）参考实现及 F01–F07 配方（单一真源，镜像到 `skills/game-vfx-add/examples/threejs/`） |
 | [`skills/`](skills) | 4 个自包含 Agent Skill |
 | `images/` | GIF、实验室截图、浅 / 深两套示意图 |
 | `scripts/` | 一键安装脚本（PowerShell / Bash） |

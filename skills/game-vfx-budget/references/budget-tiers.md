@@ -102,3 +102,19 @@ G1 至 G4 指仓库 `source-notes/research/digests/` 下的四份拆解笔记。
 | `scene.gpu_frame_ms` | `renderer.resolveTimestampsAsync('render')` | 浏览器时间戳有量化，偏乐观，只看量级 |
 
 本仓实验室把上面的组装写成了 `__lab.budgetJson()`（`demo/engine/budget.js`），导出命令是 `python tests/browser/lab_check.py --budget-out <路径>`。
+
+
+## 9 面片流体 `_meta.fluid` 填法
+
+D9–D13 在 `budgetJson()` 顶层写入 `_meta.fluid`，供预算脚本之外的流体专项复核读取；字段缺失不能当成 0：
+
+| 子字段 | 口径 | 复核规则 |
+|---|---|---|
+| `rt_kb` | high / med / low 三档流体渲染目标总显存（KB） | 分别对档内 85% 上限 **3480 / 2600 / 1740 KB**；同时保留 90% 告警线 3686 / 2764 / 1843 KB，不以告警线代替硬上限 |
+| `caps_85_kb` / `caps_90_kb` / `total_ratio` | 三档上限与 `rt_kb / cap` 比例 | `total_ratio` 按各自档位计算，不跨档比较 |
+| `stepPassBudget` | 单模拟步 pass 预算：high **64** / med **44** / low **24** | 与每个 `sim` 的 `passesPerStep` 对照；多网格场景还要核对同帧合计 |
+| `sims` / `sims_peak` | 每个网格的分辨率 `res`、状态分辨率 `stateRes`、`jacobiGranted`、`hz`、`passesPerStep` 与峰值在途网格数 | 检查 `granted === true`、`present` 与实际 `onTier` 生效一致；被拒绝或缩水的档位必须记录原因 |
+| `cpuMs` / `cpuPassesPerStep` | CPU 流体网格每步耗时与 pass 数 | 与 GPU pass 分开统计；CPU 步耗不塞进 `gpu_frame_ms`，但要核对主线程帧预算 |
+| `sprite_kb` / `texture_kb` | 流体显示层图集与静态贴图占用 | 纳入对应特效 `texture_kb`，与 RT 显存分开列，不重复计数 |
+
+`rt_kb` 为 `tier-off` 探针态时仅保留 1×1 RT（约 0.05 KB），不能据此宣称流体三档免费；必须同时列出 high / med 的真实运行读数。

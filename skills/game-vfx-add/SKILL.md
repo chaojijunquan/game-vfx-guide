@@ -17,6 +17,7 @@ description: >-
 
 - 先找现成：[references/find-existing-catalog.md](references/find-existing-catalog.md)（仓、协议、three 版本、怎么接）
 - Director 接口、池、随机流、quarks 坑：[references/director-design.md](references/director-design.md)
+- 面片流体核心（`fluid/`）与 7 个流体配方（F01–F07 + C08，D9–D13）：[references/director-design.md](references/director-design.md) §10、[references/recipes-combat.md](references/recipes-combat.md) §7、[references/recipes-body-world.md](references/recipes-body-world.md) §7
 - 配方：战斗 N1 N2 N3 N7 N12 [references/recipes-combat.md](references/recipes-combat.md)；身体与世界 N4 N6 N8 N9 N11 N13 N14 N15 [references/recipes-body-world.md](references/recipes-body-world.md)；刀光与残影 N5 N10 [references/trails-and-slash.md](references/trails-and-slash.md)
 - 后处理与三种接法：[references/post-pipeline.md](references/post-pipeline.md)；像素风 S1 与 S9：[references/pixel-pipeline.md](references/pixel-pipeline.md)
 - 还在用 WebGLRenderer：[references/webgl-ecosystem.md](references/webgl-ecosystem.md)
@@ -34,6 +35,7 @@ description: >-
    ③ TSL 材质：M01 溶解（写 `maskNode`，阴影同步镂空）、M03 护盾、M10 冰冻、M06 / M17 描边与轮廓光。
    ④ 后处理：`buildPipeline(renderer, scene, camera, { bloom: {}, ca, distortion, screenWave, vignette })`，bloom 阈值 ≥ 0.6（低于会抛错）。
    ⑤ 贴花与光源：M15 焦痕 / 三层裂纹贴花；瞬时光走 `director.light()` 光池（缺省 2 盏），常驻光用固定光池，不扩容。
+   ⑥ 面片流体：`createFluidSim` + `FluidSlab`（`yaw` / `velocity` / `ground`），显式 `maxPool`；`acquire() → { ok }` 失败走图集退路，跨面片交接用 `copyFrom(head, { map: 'world' })`，`reaction = { tsl, cpu }` 写泡沫/电离/扬尘，尾端烟只从 `slab.plume.exits()` 出生并用 `smokeShade`。
 4. **安全与降档**：游戏读 `prefers-reduced-motion` 和设置项，调 `setSafety({ reducedFlash, reducedMotion })`（Director 不自动跟随）；局部闪光走 `requestFlash`，整屏提亮只走 `requestPulse`，压暗只走 `requestDim`；`setTier('low'|'med'|'high'|'auto')`。
    完成标准：减闪下 `requestFlash` 放行 ≤ 0.15、`requestPulse` 返回 0；1 秒内第 4 次闪光返回 0；low 档粒子约为 high 的 30%（D1 实测 209 / 124 / 65）。
 5. **导出交接物**：用 `stats()`、`footprint(id)`、`layerManifest(id)`、`textures(id)` 拼预算 JSON，逐帧导出 `{ t_ms, draw_calls, frame_ms, particles }` 作探针 JSON。
@@ -48,6 +50,7 @@ description: >-
 - 不定义顿帧、震屏时长：只在 `hit` 里给建议值，执行归 game-hit-feel-add。
 - 光源数量固定；施法时不新建着色器程序，实例靠 `preload` 和 `warmup` 预建。
 - 设计书里写过但没实现的不当成已有：`def.lod`、`pool: 'shared'`、spawn 的 `seed / element / tint / quaternion`、默认 tier 'auto'、`post.js` 的 `pixel / retro / outline / afterImage` 开关。
+- 流体先设材质再 `addMesh`，运行中换材质只走 `slab.swapMaterial`；`onTier` 仅调 `sim.setTier` 并消费 `{ ok, reason, restarted }`；`?layers=` / `?handoff=0` 只改 `visible` 与光强，不改发射与 `rng_vfx`。
 
 ## 交回
 

@@ -1,0 +1,3621 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D9-campfire",
+      "particles": 47,
+      "emitters": 4,
+      "draw_calls": 8,
+      "draw_calls_max": 10,
+      "post_passes": 2,
+      "texture_kb": 3102,
+      "flash_times_ms": [],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 6,
+      "layer_lint": [],
+      "bright_coverage_pct": 0.933,
+      "fullscreen_flash": false,
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0,
+      "duration_ms": 8000
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 2,
+    "global_particles": 47,
+    "frame_draw_calls": 150,
+    "gpu_frame_ms": 0.756,
+    "bright_coverage_pct": 0.933
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 487,
+    "peak_flashes_per_s": 0,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 150,
+      "vfx_peak": 8,
+      "non_vfx_peak": 143,
+      "no_effect_peak": "未测：整段一直有特效在场"
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D9-campfire = brazier（embers 32/s、relay；网格 5 个；只在 low / med / high 出） + torch（embers 18/s、relay；网格 3 个；只在 low / med / high 出），本档峰值 47 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D9-campfire": []
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 4,
+      "until_step": 480,
+      "tiers": {
+        "high": {
+          "D9-campfire": {
+            "layers": 4,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 5,
+            "fragments_per_covered": 2.159,
+            "covered_pct": 17.469,
+            "step": 120,
+            "t_s": 2,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 3,
+            "peak_max": 5,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 4,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 5,
+            "fragments_per_covered": 2.159,
+            "covered_pct": 17.469,
+            "step": 120,
+            "t_s": 2,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 3,
+            "peak_max": 5,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          }
+        },
+        "med": {
+          "D9-campfire": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 4,
+            "fragments_per_covered": 1.994,
+            "covered_pct": 16.438,
+            "step": 136,
+            "t_s": 2.2667,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 2,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 2,
+            "p95_multi": 2,
+            "max": 4,
+            "fragments_per_covered": 1.994,
+            "covered_pct": 16.438,
+            "step": 136,
+            "t_s": 2.2667,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 2,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          }
+        },
+        "low": {
+          "D9-campfire": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 2,
+            "fragments_per_covered": 1.021,
+            "covered_pct": 11.607,
+            "step": 104,
+            "t_s": 1.7333,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 1,
+            "peak_max": 2,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 2,
+            "fragments_per_covered": 1.021,
+            "covered_pct": 11.607,
+            "step": 104,
+            "t_s": 1.7333,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 1,
+            "peak_max": 2,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 0,
+      "breakdown": {
+        "D9-campfire": {
+          "step": 120,
+          "t": 2,
+          "layers": 4,
+          "p95": 3,
+          "p95Multi": 3,
+          "max": 5,
+          "fragmentsPerCovered": 2.159,
+          "coveredPct": 17.469,
+          "hotPixels": 302,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "batch1[brazier.relay, torch.relay]",
+              "kind": "batch",
+              "fragments": 2210,
+              "coveredPct": 1.456,
+              "max": 3,
+              "hotMean": 1.596,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "torch.smokeMesh",
+              "kind": "mesh",
+              "fragments": 6834,
+              "coveredPct": 5.273,
+              "max": 1,
+              "hotMean": 0.798,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "torch.fireMesh",
+              "kind": "mesh",
+              "fragments": 6834,
+              "coveredPct": 5.273,
+              "max": 1,
+              "hotMean": 0.798,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "batch0[brazier.embers, torch.embers]",
+              "kind": "batch",
+              "fragments": 79,
+              "coveredPct": 0.059,
+              "max": 2,
+              "hotMean": 0.209,
+              "layersWithout": 4,
+              "p95Without": 3
+            },
+            {
+              "name": "brazier.smokeMesh",
+              "kind": "mesh",
+              "fragments": 13936,
+              "coveredPct": 10.753,
+              "max": 1,
+              "hotMean": 0.202,
+              "layersWithout": 4,
+              "p95Without": 2
+            },
+            {
+              "name": "brazier.fireMesh",
+              "kind": "mesh",
+              "fragments": 13936,
+              "coveredPct": 10.753,
+              "max": 1,
+              "hotMean": 0.202,
+              "layersWithout": 4,
+              "p95Without": 2
+            },
+            {
+              "name": "brazier.hazeMesh",
+              "kind": "mesh",
+              "fragments": 3223,
+              "coveredPct": 2.487,
+              "max": 1,
+              "hotMean": 0.202,
+              "layersWithout": 4,
+              "p95Without": 3
+            },
+            {
+              "name": "brazier.shadowMesh",
+              "kind": "mesh",
+              "fragments": 1837,
+              "coveredPct": 1.417,
+              "max": 1,
+              "hotMean": 0,
+              "layersWithout": 4,
+              "p95Without": 3
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D9-campfire": {
+          "particles": 47,
+          "emitters": 4,
+          "draw_calls": 8,
+          "draw_calls_max": 10,
+          "texture_kb": 3102,
+          "duration_ms": null,
+          "bright_coverage_pct": 0.933,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 47,
+          "frame_draw_calls": 150,
+          "bright_coverage_pct": 0.933,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      },
+      "med": {
+        "D9-campfire": {
+          "particles": 30,
+          "emitters": 4,
+          "draw_calls": 6,
+          "draw_calls_max": 10,
+          "texture_kb": 2309,
+          "duration_ms": null,
+          "bright_coverage_pct": 0.928,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 30,
+          "frame_draw_calls": 113,
+          "bright_coverage_pct": 0.928,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      },
+      "low": {
+        "D9-campfire": {
+          "particles": 16,
+          "emitters": 4,
+          "draw_calls": 3,
+          "draw_calls_max": 10,
+          "texture_kb": 733,
+          "duration_ms": null,
+          "bright_coverage_pct": 0.545,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 16,
+          "frame_draw_calls": 35,
+          "bright_coverage_pct": 0.545,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "移动端降级路线：火把在 low 档已按 tiers:{low:false} 切回程序化软火苗（零流体 RT），火盆按 24 格/m、30 Hz 与 6 次 Jacobi 运行（738 KB RT），接力烟团 3 颗/s 且出生在海绵内沿，整帧 pass 与显存均留余量。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {}
+    },
+    "exported_by": "python tests/browser/lab_check.py --only-d9 --d9-budget-out demo/engine/demos/d9.budget.json，2026-12-14，Playwright 无头（channel=chrome），?fx=D9&tier=high|med|low&meter=full&seed=1，每档 8.1 s，中景与近景各量一遍取大者；overdraw 每 4 步量整轮 8 s，中景与近景取大者。",
+    "fluid": {
+      "rt_kb": {
+        "high": 3101.94,
+        "med": 2308.64,
+        "low": 732.78
+      },
+      "caps_85_kb": {
+        "high": 3480,
+        "med": 2600,
+        "low": 1740
+      },
+      "caps_90_kb": {
+        "high": 3686,
+        "med": 2764,
+        "low": 1843
+      },
+      "total_ratio": {
+        "high": 0.7573,
+        "med": 0.7515,
+        "low": 0.3578
+      },
+      "sims": {
+        "high": {
+          "sims": [
+            {
+              "name": "brazier",
+              "backend": "gpu",
+              "tier": "high",
+              "res": [
+                108,
+                124
+              ],
+              "stateRes": [
+                324,
+                372
+              ],
+              "k": 3,
+              "dx": 0.018518518518518517,
+              "jacobi": 20,
+              "jacobiGranted": 20,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 1.06,
+              "hz": 60,
+              "passesPerStep": 27,
+              "steps": 487,
+              "vramKB": 2213.125,
+              "allocatedKB": 2213.125,
+              "cpuMsStep": {
+                "p50": 0.5,
+                "p95": 1.2999999970197678
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 5.695803098034549e-07,
+                "target": 8.264022213117463e-07,
+                "maxEff": 0.3,
+                "hotEnv": [
+                  -0.296614521249771,
+                  0.29661456756295007
+                ],
+                "clean": [
+                  -0.6999994304196901,
+                  0.7000005695803098
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                108,
+                124
+              ],
+              "activeStateRes": [
+                324,
+                372
+              ]
+            },
+            {
+              "name": "torch",
+              "backend": "gpu",
+              "tier": "high",
+              "res": [
+                76,
+                70
+              ],
+              "stateRes": [
+                228,
+                210
+              ],
+              "k": 3,
+              "dx": 0.018421052631578946,
+              "jacobi": 20,
+              "jacobiGranted": 20,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.34,
+              "hz": 60,
+              "passesPerStep": 27,
+              "steps": 487,
+              "vramKB": 888.8125,
+              "allocatedKB": 888.8125,
+              "cpuMsStep": {
+                "p50": 0.4000000059604645,
+                "p95": 1
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0.008951576064302295,
+                "target": 0.008790921660349418,
+                "maxEff": 0.38,
+                "hotEnv": [
+                  -0.08997307401150464,
+                  0.10002692658454179
+                ],
+                "clean": [
+                  -0.4810484239356977,
+                  0.4989515760643023
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                76,
+                70
+              ],
+              "activeStateRes": [
+                228,
+                210
+              ]
+            }
+          ],
+          "brazier": {
+            "backend": "gpu",
+            "tier": "high",
+            "res": [
+              108,
+              124
+            ],
+            "stateRes": [
+              324,
+              372
+            ],
+            "k": 3,
+            "dx": 0.018518518518518517,
+            "jacobi": 20,
+            "jacobiGranted": 20,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 1.06,
+            "hz": 60,
+            "passesPerStep": 27,
+            "steps": 487,
+            "vramKB": 2213.125,
+            "allocatedKB": 2213.125,
+            "cpuMsStep": {
+              "p50": 0.5,
+              "p95": 1.2999999970197678
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": {
+              "S": 5.695803098034549e-07,
+              "target": 8.264022213117463e-07,
+              "maxEff": 0.3,
+              "hotEnv": [
+                -0.296614521249771,
+                0.29661456756295007
+              ],
+              "clean": [
+                -0.6999994304196901,
+                0.7000005695803098
+              ]
+            },
+            "mixWeight": 1,
+            "activeRes": [
+              108,
+              124
+            ],
+            "activeStateRes": [
+              324,
+              372
+            ]
+          },
+          "torch": {
+            "backend": "gpu",
+            "tier": "high",
+            "res": [
+              76,
+              70
+            ],
+            "stateRes": [
+              228,
+              210
+            ],
+            "k": 3,
+            "dx": 0.018421052631578946,
+            "jacobi": 20,
+            "jacobiGranted": 20,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.34,
+            "hz": 60,
+            "passesPerStep": 27,
+            "steps": 487,
+            "vramKB": 888.8125,
+            "allocatedKB": 888.8125,
+            "cpuMsStep": {
+              "p50": 0.4000000059604645,
+              "p95": 1
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": {
+              "S": 0.008951576064302295,
+              "target": 0.008790921660349418,
+              "maxEff": 0.38,
+              "hotEnv": [
+                -0.08997307401150464,
+                0.10002692658454179
+              ],
+              "clean": [
+                -0.4810484239356977,
+                0.4989515760643023
+              ]
+            },
+            "mixWeight": 1,
+            "activeRes": [
+              76,
+              70
+            ],
+            "activeStateRes": [
+              228,
+              210
+            ]
+          },
+          "totalAllocatedKB": 3101.94,
+          "totalStepPasses": 54
+        },
+        "med": {
+          "sims": [
+            {
+              "name": "brazier",
+              "backend": "gpu",
+              "tier": "med",
+              "res": [
+                72,
+                83
+              ],
+              "stateRes": [
+                288,
+                332
+              ],
+              "k": 4,
+              "dx": 0.027777777777777776,
+              "jacobi": 12,
+              "jacobiGranted": 12,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.72,
+              "hz": 60,
+              "passesPerStep": 19,
+              "steps": 487,
+              "vramKB": 1650.0625,
+              "allocatedKB": 1650.0625,
+              "cpuMsStep": {
+                "p50": 0.5,
+                "p95": 1.0999999940395355
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 4.955386407749849e-07,
+                "target": 8.264022213117463e-07,
+                "maxEff": 0.3,
+                "hotEnv": [
+                  -0.296614521249771,
+                  0.29661456756295007
+                ],
+                "clean": [
+                  -0.6999995044613592,
+                  0.7000004955386407
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                72,
+                83
+              ],
+              "activeStateRes": [
+                288,
+                332
+              ]
+            },
+            {
+              "name": "torch",
+              "backend": "gpu",
+              "tier": "med",
+              "res": [
+                50,
+                47
+              ],
+              "stateRes": [
+                200,
+                188
+              ],
+              "k": 4,
+              "dx": 0.027999999999999997,
+              "jacobi": 12,
+              "jacobiGranted": 12,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.34,
+              "hz": 60,
+              "passesPerStep": 19,
+              "steps": 487,
+              "vramKB": 658.578125,
+              "allocatedKB": 658.578125,
+              "cpuMsStep": {
+                "p50": 0.29999999701976776,
+                "p95": 0.9000000059604645
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0.008809453227385106,
+                "target": 0.007707340102909187,
+                "maxEff": 0.38,
+                "hotEnv": [
+                  -0.08997307401150464,
+                  0.10002692658454179
+                ],
+                "clean": [
+                  -0.48119054677261486,
+                  0.4988094532273851
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                50,
+                47
+              ],
+              "activeStateRes": [
+                200,
+                188
+              ]
+            }
+          ],
+          "brazier": {
+            "backend": "gpu",
+            "tier": "med",
+            "res": [
+              72,
+              83
+            ],
+            "stateRes": [
+              288,
+              332
+            ],
+            "k": 4,
+            "dx": 0.027777777777777776,
+            "jacobi": 12,
+            "jacobiGranted": 12,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.72,
+            "hz": 60,
+            "passesPerStep": 19,
+            "steps": 487,
+            "vramKB": 1650.0625,
+            "allocatedKB": 1650.0625,
+            "cpuMsStep": {
+              "p50": 0.5,
+              "p95": 1.0999999940395355
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": {
+              "S": 4.955386407749849e-07,
+              "target": 8.264022213117463e-07,
+              "maxEff": 0.3,
+              "hotEnv": [
+                -0.296614521249771,
+                0.29661456756295007
+              ],
+              "clean": [
+                -0.6999995044613592,
+                0.7000004955386407
+              ]
+            },
+            "mixWeight": 1,
+            "activeRes": [
+              72,
+              83
+            ],
+            "activeStateRes": [
+              288,
+              332
+            ]
+          },
+          "torch": {
+            "backend": "gpu",
+            "tier": "med",
+            "res": [
+              50,
+              47
+            ],
+            "stateRes": [
+              200,
+              188
+            ],
+            "k": 4,
+            "dx": 0.027999999999999997,
+            "jacobi": 12,
+            "jacobiGranted": 12,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.34,
+            "hz": 60,
+            "passesPerStep": 19,
+            "steps": 487,
+            "vramKB": 658.578125,
+            "allocatedKB": 658.578125,
+            "cpuMsStep": {
+              "p50": 0.29999999701976776,
+              "p95": 0.9000000059604645
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": {
+              "S": 0.008809453227385106,
+              "target": 0.007707340102909187,
+              "maxEff": 0.38,
+              "hotEnv": [
+                -0.08997307401150464,
+                0.10002692658454179
+              ],
+              "clean": [
+                -0.48119054677261486,
+                0.4988094532273851
+              ]
+            },
+            "mixWeight": 1,
+            "activeRes": [
+              50,
+              47
+            ],
+            "activeStateRes": [
+              200,
+              188
+            ]
+          },
+          "totalAllocatedKB": 2308.64,
+          "totalStepPasses": 38
+        },
+        "low": {
+          "sims": [
+            {
+              "name": "brazier",
+              "backend": "gpu",
+              "tier": "low",
+              "res": [
+                48,
+                55
+              ],
+              "stateRes": [
+                192,
+                220
+              ],
+              "k": 4,
+              "dx": 0.041666666666666664,
+              "jacobi": 6,
+              "jacobiGranted": 6,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.62,
+              "hz": 30,
+              "passesPerStep": 12,
+              "steps": 244,
+              "vramKB": 732.71875,
+              "allocatedKB": 732.720703125,
+              "cpuMsStep": {
+                "p50": 0.4000000059604645,
+                "p95": 0.7999999970197678
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 5.818773913834417e-07,
+                "target": 8.264022213117463e-07,
+                "maxEff": 0.3,
+                "hotEnv": [
+                  -0.296614521249771,
+                  0.29661456756295007
+                ],
+                "clean": [
+                  -0.6999994181226086,
+                  0.7000005818773913
+                ]
+              },
+              "mixWeight": 0.25,
+              "activeRes": [
+                48,
+                55
+              ],
+              "activeStateRes": [
+                192,
+                220
+              ]
+            },
+            {
+              "name": "torch",
+              "backend": "gpu",
+              "tier": "low",
+              "res": [
+                34,
+                31
+              ],
+              "stateRes": [
+                136,
+                124
+              ],
+              "k": 4,
+              "dx": 0.041176470588235294,
+              "jacobi": 6,
+              "jacobiGranted": 0,
+              "granted": false,
+              "present": true,
+              "offReason": "tier-off",
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.15,
+              "hz": 30,
+              "passesPerStep": 0,
+              "steps": 0,
+              "vramKB": 302.14453125,
+              "allocatedKB": 0.0546875,
+              "cpuMsStep": {
+                "p50": 0,
+                "p95": 0
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0.009155174473374857,
+                "target": 0.009381618624066767,
+                "maxEff": 0.38,
+                "hotEnv": [
+                  -0.08997307401150464,
+                  0.10002692658454179
+                ],
+                "clean": [
+                  -0.4808448255266251,
+                  0.4991551744733749
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                1,
+                1
+              ],
+              "activeStateRes": [
+                1,
+                1
+              ]
+            }
+          ],
+          "brazier": {
+            "backend": "gpu",
+            "tier": "low",
+            "res": [
+              48,
+              55
+            ],
+            "stateRes": [
+              192,
+              220
+            ],
+            "k": 4,
+            "dx": 0.041666666666666664,
+            "jacobi": 6,
+            "jacobiGranted": 6,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.62,
+            "hz": 30,
+            "passesPerStep": 12,
+            "steps": 244,
+            "vramKB": 732.71875,
+            "allocatedKB": 732.720703125,
+            "cpuMsStep": {
+              "p50": 0.4000000059604645,
+              "p95": 0.7999999970197678
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": {
+              "S": 5.818773913834417e-07,
+              "target": 8.264022213117463e-07,
+              "maxEff": 0.3,
+              "hotEnv": [
+                -0.296614521249771,
+                0.29661456756295007
+              ],
+              "clean": [
+                -0.6999994181226086,
+                0.7000005818773913
+              ]
+            },
+            "mixWeight": 0.25,
+            "activeRes": [
+              48,
+              55
+            ],
+            "activeStateRes": [
+              192,
+              220
+            ]
+          },
+          "torch": {
+            "backend": "gpu",
+            "tier": "low",
+            "res": [
+              34,
+              31
+            ],
+            "stateRes": [
+              136,
+              124
+            ],
+            "k": 4,
+            "dx": 0.041176470588235294,
+            "jacobi": 6,
+            "jacobiGranted": 0,
+            "granted": false,
+            "present": true,
+            "offReason": "tier-off",
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.15,
+            "hz": 30,
+            "passesPerStep": 0,
+            "steps": 0,
+            "vramKB": 302.14453125,
+            "allocatedKB": 0.0546875,
+            "cpuMsStep": {
+              "p50": 0,
+              "p95": 0
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": {
+              "S": 0.009155174473374857,
+              "target": 0.009381618624066767,
+              "maxEff": 0.38,
+              "hotEnv": [
+                -0.08997307401150464,
+                0.10002692658454179
+              ],
+              "clean": [
+                -0.4808448255266251,
+                0.4991551744733749
+              ]
+            },
+            "mixWeight": 1,
+            "activeRes": [
+              1,
+              1
+            ],
+            "activeStateRes": [
+              1,
+              1
+            ]
+          },
+          "totalAllocatedKB": 732.78,
+          "totalStepPasses": 12
+        }
+      }
+    },
+    "sprite_kb": {
+      "high": 0,
+      "med": 0,
+      "low": 0
+    },
+    "d9": {
+      "readings": {
+        "mid": {
+          "high": {
+            "peakBrightPct": 0.247,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "peakParticles": 47
+          },
+          "med": {
+            "peakBrightPct": 0.255,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "peakParticles": 30
+          },
+          "low": {
+            "peakBrightPct": 0.176,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "peakParticles": 16
+          }
+        },
+        "close": {
+          "high": {
+            "peakBrightPct": 0.933,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "peakParticles": 47
+          },
+          "med": {
+            "peakBrightPct": 0.928,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "peakParticles": 30
+          },
+          "low": {
+            "peakBrightPct": 0.545,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "peakParticles": 16
+          }
+        }
+      },
+      "bright_by_cam": {
+        "high": {
+          "D9-campfire": {
+            "mid": 0.247,
+            "close": 0.933
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.247,
+            "close": 0.933
+          }
+        },
+        "low": {
+          "D9-campfire": {
+            "mid": 0.176,
+            "close": 0.545
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.176,
+            "close": 0.545
+          }
+        },
+        "med": {
+          "D9-campfire": {
+            "mid": 0.255,
+            "close": 0.928
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.255,
+            "close": 0.928
+          }
+        }
+      },
+      "bright_limit_pct": 8.0,
+      "overdraw_limit_with_margin": {
+        "high": 4,
+        "med": 3,
+        "low": 2
+      },
+      "overdraw_by_cam": {
+        "high": {
+          "D9-campfire": {
+            "mid": 4,
+            "close": 4
+          },
+          "scene": {
+            "mid": 4,
+            "close": 4
+          }
+        },
+        "med": {
+          "D9-campfire": {
+            "mid": 3,
+            "close": 3
+          },
+          "scene": {
+            "mid": 3,
+            "close": 3
+          }
+        },
+        "low": {
+          "D9-campfire": {
+            "mid": 2,
+            "close": 2
+          },
+          "scene": {
+            "mid": 2,
+            "close": 2
+          }
+        }
+      },
+      "meta": {
+        "tiersCore": {
+          "high": {
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 54,
+              "budget": 64,
+              "allocatedKB": 3175.0,
+              "vramCapKB": 3480,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "brazier": {
+              "backend": "gpu",
+              "tier": "high",
+              "res": [
+                108,
+                124
+              ],
+              "stateRes": [
+                324,
+                372
+              ],
+              "k": 3,
+              "dx": 0.018518518518518517,
+              "jacobi": 20,
+              "jacobiGranted": 20,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 1.06,
+              "hz": 60,
+              "passesPerStep": 27,
+              "steps": 96,
+              "vramKB": 2213.125,
+              "allocatedKB": 2265.4375,
+              "cpuMsStep": {
+                "p50": 1.2000000029802322,
+                "p95": 2.5999999940395355
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0,
+                "target": 0,
+                "maxEff": 0.3,
+                "hotEnv": [
+                  -0.29661454440636054,
+                  0.29661454440636054
+                ],
+                "clean": [
+                  -0.7,
+                  0.7
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                108,
+                124
+              ],
+              "activeStateRes": [
+                324,
+                372
+              ]
+            },
+            "torch": {
+              "backend": "gpu",
+              "tier": "high",
+              "res": [
+                76,
+                70
+              ],
+              "stateRes": [
+                228,
+                210
+              ],
+              "k": 3,
+              "dx": 0.018421052631578946,
+              "jacobi": 20,
+              "jacobiGranted": 20,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.34,
+              "hz": 60,
+              "passesPerStep": 27,
+              "steps": 96,
+              "vramKB": 888.8125,
+              "allocatedKB": 909.59375,
+              "cpuMsStep": {
+                "p50": 1.2000000029802322,
+                "p95": 2.9000000059604645
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0.2557278079726777,
+                "target": 0.1505177497028191,
+                "maxEff": 0.38,
+                "hotEnv": [
+                  -0.1548818801614494,
+                  0.2189069777727127
+                ],
+                "clean": [
+                  -0.2342721920273223,
+                  0.7457278079726777
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                76,
+                70
+              ],
+              "activeStateRes": [
+                228,
+                210
+              ]
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            },
+            "residual": {
+              "brazier": 0.13707199246628912,
+              "torch": 0.20660351109432296
+            },
+            "torchSoftVisible": false
+          },
+          "med": {
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 38,
+              "budget": 44,
+              "allocatedKB": 2341.2,
+              "vramCapKB": 2600,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "brazier": {
+              "backend": "gpu",
+              "tier": "med",
+              "res": [
+                72,
+                83
+              ],
+              "stateRes": [
+                288,
+                332
+              ],
+              "k": 4,
+              "dx": 0.027777777777777776,
+              "jacobi": 12,
+              "jacobiGranted": 12,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.72,
+              "hz": 60,
+              "passesPerStep": 19,
+              "steps": 96,
+              "vramKB": 1650.0625,
+              "allocatedKB": 1673.40625,
+              "cpuMsStep": {
+                "p50": 0.8999999910593033,
+                "p95": 1.2000000029802322
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0,
+                "target": 0,
+                "maxEff": 0.3,
+                "hotEnv": [
+                  -0.29661454440636054,
+                  0.29661454440636054
+                ],
+                "clean": [
+                  -0.7,
+                  0.7
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                72,
+                83
+              ],
+              "activeStateRes": [
+                288,
+                332
+              ]
+            },
+            "torch": {
+              "backend": "gpu",
+              "tier": "med",
+              "res": [
+                50,
+                47
+              ],
+              "stateRes": [
+                200,
+                188
+              ],
+              "k": 4,
+              "dx": 0.027999999999999997,
+              "jacobi": 12,
+              "jacobiGranted": 12,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.34,
+              "hz": 60,
+              "passesPerStep": 19,
+              "steps": 96,
+              "vramKB": 658.578125,
+              "allocatedKB": 667.7578125,
+              "cpuMsStep": {
+                "p50": 0.800000011920929,
+                "p95": 1.2000000029802322
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0.25677793418402745,
+                "target": 0.15175527358176052,
+                "maxEff": 0.38,
+                "hotEnv": [
+                  -0.1548818801614494,
+                  0.2189069777727127
+                ],
+                "clean": [
+                  -0.23322206581597255,
+                  0.7467779341840275
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                50,
+                47
+              ],
+              "activeStateRes": [
+                200,
+                188
+              ]
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            },
+            "residual": {
+              "brazier": 0.22202428557885898,
+              "torch": 0.22320309767803803
+            },
+            "torchSoftVisible": false
+          },
+          "low": {
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 12,
+              "budget": 24,
+              "allocatedKB": 743.1,
+              "vramCapKB": 1740,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "brazier": {
+              "backend": "gpu",
+              "tier": "low",
+              "res": [
+                48,
+                55
+              ],
+              "stateRes": [
+                192,
+                220
+              ],
+              "k": 4,
+              "dx": 0.041666666666666664,
+              "jacobi": 6,
+              "jacobiGranted": 6,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.62,
+              "hz": 30,
+              "passesPerStep": 12,
+              "steps": 48,
+              "vramKB": 732.71875,
+              "allocatedKB": 743.033203125,
+              "cpuMsStep": {
+                "p50": 0.7999999970197678,
+                "p95": 1.2000000029802322
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0,
+                "target": 0,
+                "maxEff": 0.3,
+                "hotEnv": [
+                  -0.29661454440636054,
+                  0.29661454440636054
+                ],
+                "clean": [
+                  -0.7,
+                  0.7
+                ]
+              },
+              "mixWeight": 0.75,
+              "activeRes": [
+                48,
+                55
+              ],
+              "activeStateRes": [
+                192,
+                220
+              ]
+            },
+            "torch": {
+              "backend": "gpu",
+              "tier": "low",
+              "res": [
+                34,
+                31
+              ],
+              "stateRes": [
+                136,
+                124
+              ],
+              "k": 4,
+              "dx": 0.041176470588235294,
+              "jacobi": 6,
+              "jacobiGranted": 0,
+              "granted": false,
+              "present": true,
+              "offReason": "tier-off",
+              "epoch": 2,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.15,
+              "hz": 30,
+              "passesPerStep": 0,
+              "steps": 0,
+              "vramKB": 302.14453125,
+              "allocatedKB": 0.05859375,
+              "cpuMsStep": {
+                "p50": 0,
+                "p95": 0
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": {
+                "S": 0.2551920453400108,
+                "target": 0.14983227357148166,
+                "maxEff": 0.38,
+                "hotEnv": [
+                  -0.1548818801614494,
+                  0.2189069777727127
+                ],
+                "clean": [
+                  -0.23480795465998922,
+                  0.7451920453400107
+                ]
+              },
+              "mixWeight": 1,
+              "activeRes": [
+                1,
+                1
+              ],
+              "activeStateRes": [
+                1,
+                1
+              ]
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            },
+            "residual": {
+              "brazier": 0.24040396093533556
+            },
+            "torchSoftVisible": true
+          }
+        },
+        "ring": {
+          "solidCells": 927,
+          "tubeScalarMax": 0.0,
+          "holeHotCells": 1245,
+          "vortPeakRatio": 1.648,
+          "vortPeakFrame": {
+            "t": 2.6,
+            "holeCells": 335,
+            "rPeak": 174.12,
+            "nPeak": 105.69,
+            "ratio": 1.648,
+            "rXY": [
+              49,
+              44
+            ],
+            "nXY": [
+              47,
+              45
+            ]
+          },
+          "vortRmsDiagRatio": 1.094,
+          "perFrame": [
+            {
+              "t": 2.4,
+              "holeCells": 335,
+              "rPeak": 111.25,
+              "nPeak": 88.94,
+              "ratio": 1.251,
+              "rXY": [
+                32,
+                44
+              ],
+              "nXY": [
+                38,
+                39
+              ]
+            },
+            {
+              "t": 2.45,
+              "holeCells": 335,
+              "rPeak": 105.19,
+              "nPeak": 131.62,
+              "ratio": 0.799,
+              "rXY": [
+                35,
+                43
+              ],
+              "nXY": [
+                46,
+                42
+              ]
+            },
+            {
+              "t": 2.5,
+              "holeCells": 337,
+              "rPeak": 168.75,
+              "nPeak": 123.06,
+              "ratio": 1.371,
+              "rXY": [
+                42,
+                53
+              ],
+              "nXY": [
+                47,
+                37
+              ]
+            },
+            {
+              "t": 2.55,
+              "holeCells": 337,
+              "rPeak": 126.06,
+              "nPeak": 133,
+              "ratio": 0.948,
+              "rXY": [
+                48,
+                41
+              ],
+              "nXY": [
+                47,
+                55
+              ]
+            },
+            {
+              "t": 2.6,
+              "holeCells": 335,
+              "rPeak": 174.12,
+              "nPeak": 105.69,
+              "ratio": 1.648,
+              "rXY": [
+                49,
+                44
+              ],
+              "nXY": [
+                47,
+                45
+              ]
+            },
+            {
+              "t": 2.65,
+              "holeCells": 338,
+              "rPeak": 191,
+              "nPeak": 220.5,
+              "ratio": 0.866,
+              "rXY": [
+                64,
+                41
+              ],
+              "nXY": [
+                64,
+                42
+              ]
+            },
+            {
+              "t": 2.7,
+              "holeCells": 337,
+              "rPeak": 142.88,
+              "nPeak": 149.38,
+              "ratio": 0.956,
+              "rXY": [
+                64,
+                42
+              ],
+              "nXY": [
+                62,
+                43
+              ]
+            },
+            {
+              "t": 2.75,
+              "holeCells": 338,
+              "rPeak": 126.31,
+              "nPeak": 134.88,
+              "ratio": 0.937,
+              "rXY": [
+                67,
+                48
+              ],
+              "nXY": [
+                62,
+                36
+              ]
+            },
+            {
+              "t": 2.8,
+              "holeCells": 336,
+              "rPeak": 147,
+              "nPeak": 207.62,
+              "ratio": 0.708,
+              "rXY": [
+                63,
+                49
+              ],
+              "nXY": [
+                62,
+                36
+              ]
+            },
+            {
+              "t": 2.85,
+              "holeCells": 336,
+              "rPeak": 148.25,
+              "nPeak": 173,
+              "ratio": 0.857,
+              "rXY": [
+                62,
+                41
+              ],
+              "nXY": [
+                63,
+                48
+              ]
+            },
+            {
+              "t": 2.9,
+              "holeCells": 338,
+              "rPeak": 164,
+              "nPeak": 145.12,
+              "ratio": 1.13,
+              "rXY": [
+                63,
+                45
+              ],
+              "nXY": [
+                66,
+                52
+              ]
+            }
+          ],
+          "fireOnlyDiffMad": 0.099,
+          "fireRegionDiffMad": 25.333,
+          "sliceAngle26Deg": 40.41,
+          "defaultWindowAnglesDeg": [
+            37.49,
+            37.51,
+            38.02,
+            39.0,
+            40.41,
+            42.21,
+            44.34,
+            46.74,
+            49.38,
+            52.19,
+            55.15
+          ],
+          "orbitMinAngleByAzDeg": {
+            "0": 37.49,
+            "45": 37.49,
+            "90": 46.56,
+            "135": 70.76,
+            "180": 72.6,
+            "225": 72.6,
+            "270": 74.21,
+            "315": 49.38
+          },
+          "orbitSamples": 88,
+          "orbitMinAngleDeg": 37.49,
+          "orbitMissingFrames": 0,
+          "orbitMinFirePx": 1249
+        },
+        "gust": {
+          "gust0LeanDeg": 46.65,
+          "gust90LeanDeg": -3.65,
+          "lean90To0Ratio": 0.078,
+          "gust0ShiftM": 0.2076,
+          "gust90ShiftM": -0.0394,
+          "shift90To0Ratio": 0.19,
+          "framesLean0": [
+            33.82,
+            42.3,
+            46.65,
+            52.41
+          ],
+          "framesLean90": [
+            -1.56,
+            -3.65,
+            -4.1
+          ],
+          "framesShift0M": [
+            0.2076,
+            0.219,
+            0.1922,
+            0.1539
+          ],
+          "framesShift90M": [
+            -0.0322,
+            -0.0394,
+            -0.041
+          ],
+          "cutsDarkOk": true,
+          "cutsNoonOk": true,
+          "cutsSummary": {
+            "total": 30,
+            "effectiveIqrDark": 0,
+            "sparseDark": 15,
+            "effectiveIqrNoon": 0,
+            "sparseNoon": 15,
+            "sparseKeys": {
+              "dark": [
+                "steady_top_1.6",
+                "steady_top_3.9",
+                "gust_right_4.6",
+                "gust_top_4.6",
+                "gust_right_4.8",
+                "gust_top_4.8",
+                "gust_right_5.0",
+                "gust_top_5.0",
+                "gust_right_5.2",
+                "gust_top_5.2",
+                "gust_right_5.4",
+                "gust_top_5.4",
+                "gust_right_5.6",
+                "gust_top_5.6",
+                "steady_top_6.2"
+              ],
+              "noon": [
+                "steady_top_1.6",
+                "steady_top_3.9",
+                "gust_right_4.6",
+                "gust_top_4.6",
+                "gust_right_4.8",
+                "gust_top_4.8",
+                "gust_right_5.0",
+                "gust_top_5.0",
+                "gust_right_5.2",
+                "gust_top_5.2",
+                "gust_right_5.4",
+                "gust_top_5.4",
+                "gust_right_5.6",
+                "gust_top_5.6",
+                "steady_top_6.2"
+              ]
+            }
+          },
+          "cutsDark": {
+            "steady_top_1.6": {
+              "ok": true,
+              "cols": 58,
+              "stripFrac": 0.241,
+              "spread": 59,
+              "quadH": 251
+            },
+            "steady_top_3.9": {
+              "ok": true,
+              "cols": 59,
+              "stripFrac": 0.186,
+              "spread": 84,
+              "quadH": 251
+            },
+            "gust_right_4.6": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_4.6": {
+              "ok": true,
+              "cols": 58,
+              "stripFrac": 0.172,
+              "spread": 60,
+              "quadH": 251
+            },
+            "gust_right_4.8": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_4.8": {
+              "ok": true,
+              "cols": 85,
+              "stripFrac": 0.2,
+              "spread": 97,
+              "quadH": 251
+            },
+            "gust_right_5.0": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.0": {
+              "ok": true,
+              "cols": 117,
+              "stripFrac": 0.248,
+              "spread": 39,
+              "quadH": 251
+            },
+            "gust_right_5.2": {
+              "ok": true,
+              "rows": 1,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.2": {
+              "ok": true,
+              "cols": 104,
+              "stripFrac": 0.202,
+              "spread": 38,
+              "quadH": 249
+            },
+            "gust_right_5.4": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.4": {
+              "ok": true,
+              "cols": 108,
+              "stripFrac": 0.148,
+              "spread": 64,
+              "quadH": 244
+            },
+            "gust_right_5.6": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.6": {
+              "ok": true,
+              "cols": 84,
+              "stripFrac": 0.155,
+              "spread": 53,
+              "quadH": 238
+            },
+            "steady_top_6.2": {
+              "ok": true,
+              "cols": 57,
+              "stripFrac": 0.298,
+              "spread": 40,
+              "quadH": 248
+            }
+          },
+          "cutsNoon": {
+            "steady_top_1.6": {
+              "ok": true,
+              "cols": 56,
+              "stripFrac": 0.214,
+              "spread": 54,
+              "quadH": 251
+            },
+            "steady_top_3.9": {
+              "ok": true,
+              "cols": 56,
+              "stripFrac": 0.25,
+              "spread": 57,
+              "quadH": 251
+            },
+            "gust_right_4.6": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_4.6": {
+              "ok": true,
+              "cols": 56,
+              "stripFrac": 0.25,
+              "spread": 51,
+              "quadH": 251
+            },
+            "gust_right_4.8": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_4.8": {
+              "ok": true,
+              "cols": 84,
+              "stripFrac": 0.214,
+              "spread": 59,
+              "quadH": 251
+            },
+            "gust_right_5.0": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.0": {
+              "ok": true,
+              "cols": 102,
+              "stripFrac": 0.284,
+              "spread": 35,
+              "quadH": 251
+            },
+            "gust_right_5.2": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.2": {
+              "ok": true,
+              "cols": 79,
+              "stripFrac": 0.215,
+              "spread": 37,
+              "quadH": 249
+            },
+            "gust_right_5.4": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.4": {
+              "ok": true,
+              "cols": 78,
+              "stripFrac": 0.218,
+              "spread": 45,
+              "quadH": 244
+            },
+            "gust_right_5.6": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "gust_top_5.6": {
+              "ok": true,
+              "cols": 48,
+              "stripFrac": 0.271,
+              "spread": 53,
+              "quadH": 238
+            },
+            "steady_top_6.2": {
+              "ok": true,
+              "cols": 56,
+              "stripFrac": 0.321,
+              "spread": 40,
+              "quadH": 248
+            }
+          }
+        },
+        "inertia": {
+          "tiers": {
+            "high": {
+              "ok": true,
+              "stop1": {
+                "reach_alpha": 0.2458,
+                "reach_fire": 0.2373,
+                "straightCut": false,
+                "ok_alpha": true,
+                "ok_fire": true,
+                "ok": true,
+                "frontRows": 32,
+                "t": 1.85,
+                "tiltDeg": 73.69,
+                "rawAxisDeg": -41.134,
+                "shiftM": 0.1098
+              },
+              "stop1BestTilt": 83.7,
+              "stop1BestShiftM": 0.1153,
+              "stop2": {
+                "reach_alpha": 0.3114,
+                "reach_fire": 0.3114,
+                "straightCut": false,
+                "ok_alpha": true,
+                "ok_fire": true,
+                "ok": true,
+                "frontRows": 35,
+                "t": 7.6,
+                "tiltDeg": 85.01,
+                "rawAxisDeg": 85.008,
+                "shiftM": 0.1264
+              },
+              "stop2BestTilt": 89.04,
+              "stop2BestShiftM": 0.1264,
+              "postStop210AxisDeg": -38.291,
+              "postStop210RowsLeanDeg": -32.898,
+              "cutsOk": true,
+              "swCuts": {
+                "1.25": {
+                  "ok": true,
+                  "rows": 1,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.35": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.45": {
+                  "ok": true,
+                  "rows": 2,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.5": {
+                  "ok": true,
+                  "rows": 1,
+                  "note": "带里几乎没有烟火"
+                }
+              },
+              "s1Cuts": {
+                "1.6": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.65": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.7": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.75": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.8": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.85": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.9": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              },
+              "sgCuts": {
+                "L_6.95": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "R_6.95": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "L_7.05": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "R_7.05": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "L_7.15": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "R_7.15": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              },
+              "s2Cuts": {
+                "7.35": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.4": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.45": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.5": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.55": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.6": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              }
+            },
+            "med": {
+              "ok": true,
+              "stop1": {
+                "reach_alpha": 0.2708,
+                "reach_fire": 0.2454,
+                "straightCut": false,
+                "ok_alpha": true,
+                "ok_fire": true,
+                "ok": true,
+                "frontRows": 35,
+                "t": 1.9,
+                "tiltDeg": 85.91,
+                "rawAxisDeg": 69.5,
+                "shiftM": 0.1184
+              },
+              "stop1BestTilt": 85.91,
+              "stop1BestShiftM": 0.1184,
+              "stop2": {
+                "reach_alpha": 0.3201,
+                "reach_fire": 0.3028,
+                "straightCut": false,
+                "ok_alpha": true,
+                "ok_fire": true,
+                "ok": true,
+                "frontRows": 35,
+                "t": 7.6,
+                "tiltDeg": 83.46,
+                "rawAxisDeg": -67.114,
+                "shiftM": 0.1208
+              },
+              "stop2BestTilt": 85.52,
+              "stop2BestShiftM": 0.1208,
+              "postStop210AxisDeg": -60.479,
+              "postStop210RowsLeanDeg": -10.364,
+              "cutsOk": true,
+              "swCuts": {
+                "1.25": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.35": {
+                  "ok": true,
+                  "rows": 3,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.45": {
+                  "ok": true,
+                  "rows": 2,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.5": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              },
+              "s1Cuts": {
+                "1.6": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.65": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.7": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.75": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.8": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.85": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "1.9": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              },
+              "sgCuts": {
+                "L_6.95": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "R_6.95": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "L_7.05": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "R_7.05": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "L_7.15": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "R_7.15": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              },
+              "s2Cuts": {
+                "7.35": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.4": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.45": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.5": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.55": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                },
+                "7.6": {
+                  "ok": true,
+                  "rows": 0,
+                  "note": "带里几乎没有烟火"
+                }
+              }
+            }
+          },
+          "noonCutsOk": true,
+          "noonCuts": {
+            "sw_1.35_right": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "sw_1.50_right": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "s1_1.65_left": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "s1_1.75_left": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "sg_7.05_left": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "sg_7.05_right": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "sg_7.15_left": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "sg_7.15_right": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "s2_7.45_right": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            },
+            "s2_7.55_right": {
+              "ok": true,
+              "rows": 0,
+              "note": "带里几乎没有烟火"
+            }
+          },
+          "carry0Control": {
+            "reach_alpha": 0.1369,
+            "reach_fire": 0.1369,
+            "straightCut": false,
+            "ok_alpha": false,
+            "ok_fire": false,
+            "ok": false,
+            "frontRows": 23
+          },
+          "lowSoftVisibleAxisDeg": 27.4,
+          "lowSoftSpringDeg": 36.53,
+          "lowOk": true
+        },
+        "handoff": {
+          "cases": {
+            "brazier_top_3.9_dark": {
+              "ok": true,
+              "medianRatio": 0.436,
+              "ratios": [
+                0.436
+              ],
+              "maxBulge": 1.091
+            },
+            "brazier_gust_5.0_dark": {
+              "ok": false,
+              "n": 0,
+              "reason": "同边同窗无新出口事件"
+            },
+            "brazier_gust_5.4_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 0.917
+            },
+            "brazier_top_6.2_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 1.5
+            },
+            "torch_trail_1.45_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxBulge": 78431.373
+            },
+            "brazier_top_3.9_noon": {
+              "ok": true,
+              "medianRatio": 0.418,
+              "ratios": [
+                0.418
+              ],
+              "maxBulge": 1.143
+            },
+            "brazier_gust_5.0_noon": {
+              "ok": false,
+              "n": 0,
+              "reason": "同边同窗无新出口事件"
+            },
+            "brazier_gust_5.4_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 1.0
+            },
+            "brazier_top_6.2_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 2.0
+            },
+            "torch_trail_1.45_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxBulge": 54901.961
+            }
+          },
+          "noRelayBaseline": {
+            "brazier_top_3.9_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 1.091
+            },
+            "brazier_gust_5.0_dark": {
+              "ok": false,
+              "n": 0
+            },
+            "brazier_gust_5.4_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 0.917
+            },
+            "brazier_top_6.2_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 1.5
+            },
+            "torch_trail_1.45_dark": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxBulge": 78431.373
+            },
+            "brazier_top_3.9_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 1.143
+            },
+            "brazier_gust_5.0_noon": {
+              "ok": false,
+              "n": 0
+            },
+            "brazier_gust_5.4_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 1.0
+            },
+            "brazier_top_6.2_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0
+              ],
+              "maxBulge": 2.0
+            },
+            "torch_trail_1.45_noon": {
+              "ok": false,
+              "medianRatio": 0.0,
+              "ratios": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxBulge": 54901.961
+            }
+          },
+          "tieredEval": {
+            "brazier_top_3.9_dark": {
+              "windowClass": "strong-emitting",
+              "ok": true,
+              "edgesRequested": [
+                "top"
+              ],
+              "matchedExits": 1,
+              "matchedEdges": [
+                "top"
+              ],
+              "emittedTotal": 4,
+              "relayLive": 1,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0.10555555555555551,
+                "left": 0,
+                "right": 0
+              }
+            },
+            "brazier_gust_5.0_dark": {
+              "windowClass": "cooldown-empty",
+              "ok": true,
+              "edgesRequested": [
+                "right"
+              ],
+              "matchedExits": 0,
+              "matchedEdges": [],
+              "emittedTotal": 6,
+              "relayLive": 1,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0.13888888888888884,
+                "left": 0,
+                "right": 0
+              }
+            },
+            "brazier_gust_5.4_dark": {
+              "windowClass": "measurable-sparse",
+              "ok": true,
+              "edgesRequested": [
+                "right",
+                "top"
+              ],
+              "matchedExits": 1,
+              "matchedEdges": [
+                "right"
+              ],
+              "emittedTotal": 7,
+              "relayLive": 2,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0,
+                "left": 0,
+                "right": 0.08107752921472439
+              }
+            },
+            "brazier_top_6.2_dark": {
+              "windowClass": "measurable-sparse",
+              "ok": true,
+              "edgesRequested": [
+                "top"
+              ],
+              "matchedExits": 1,
+              "matchedEdges": [
+                "top"
+              ],
+              "emittedTotal": 10,
+              "relayLive": 2,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0.3888888888888888,
+                "left": 0,
+                "right": 0.2555555555555555
+              }
+            },
+            "torch_trail_1.45_dark": {
+              "windowClass": "measurable-sparse",
+              "ok": true,
+              "edgesRequested": [
+                "right",
+                "top"
+              ],
+              "matchedExits": 6,
+              "matchedEdges": [
+                "right"
+              ],
+              "emittedTotal": 2,
+              "relayLive": 2,
+              "cooldown": 0.075,
+              "cooldownByEdge": {
+                "top": 0.44842054549234023,
+                "left": 0,
+                "right": 0
+              }
+            },
+            "brazier_top_3.9_noon": {
+              "windowClass": "strong-emitting",
+              "ok": true,
+              "edgesRequested": [
+                "top"
+              ],
+              "matchedExits": 1,
+              "matchedEdges": [
+                "top"
+              ],
+              "emittedTotal": 4,
+              "relayLive": 1,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0.10555555555555551,
+                "left": 0,
+                "right": 0
+              }
+            },
+            "brazier_gust_5.0_noon": {
+              "windowClass": "cooldown-empty",
+              "ok": true,
+              "edgesRequested": [
+                "right"
+              ],
+              "matchedExits": 0,
+              "matchedEdges": [],
+              "emittedTotal": 6,
+              "relayLive": 1,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0.13888888888888884,
+                "left": 0,
+                "right": 0
+              }
+            },
+            "brazier_gust_5.4_noon": {
+              "windowClass": "measurable-sparse",
+              "ok": true,
+              "edgesRequested": [
+                "right",
+                "top"
+              ],
+              "matchedExits": 1,
+              "matchedEdges": [
+                "right"
+              ],
+              "emittedTotal": 7,
+              "relayLive": 2,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0,
+                "left": 0,
+                "right": 0.08107752921472439
+              }
+            },
+            "brazier_top_6.2_noon": {
+              "windowClass": "measurable-sparse",
+              "ok": true,
+              "edgesRequested": [
+                "top"
+              ],
+              "matchedExits": 1,
+              "matchedEdges": [
+                "top"
+              ],
+              "emittedTotal": 10,
+              "relayLive": 2,
+              "cooldown": 0,
+              "cooldownByEdge": {
+                "top": 0.3888888888888888,
+                "left": 0,
+                "right": 0.2555555555555555
+              }
+            },
+            "torch_trail_1.45_noon": {
+              "windowClass": "measurable-sparse",
+              "ok": true,
+              "edgesRequested": [
+                "right",
+                "top"
+              ],
+              "matchedExits": 6,
+              "matchedEdges": [
+                "right"
+              ],
+              "emittedTotal": 2,
+              "relayLive": 2,
+              "cooldown": 0.075,
+              "cooldownByEdge": {
+                "top": 0.44842054549234023,
+                "left": 0,
+                "right": 0
+              }
+            }
+          },
+          "tierEmit": {
+            "med": {
+              "ok": true,
+              "emittedTotal": 3,
+              "relayLive": 1,
+              "relayDiffMad": 0.0049,
+              "handoff": {
+                "ok": false,
+                "medianRatio": 0.015,
+                "ratios": [
+                  0.015
+                ],
+                "maxBulge": 1.4
+              }
+            },
+            "low": {
+              "ok": true,
+              "emittedTotal": 3,
+              "relayLive": 1,
+              "relayDiffMad": 0.0074,
+              "handoff": {
+                "ok": false,
+                "medianRatio": 0.0,
+                "ratios": [
+                  0.0
+                ],
+                "maxBulge": 1.0
+              }
+            }
+          }
+        },
+        "look": {
+          "hot": {
+            "dark": {
+              "high": {
+                "firePx": 4586,
+                "whitePct": 10.75,
+                "highlightOkPct": 75.294,
+                "zones": {
+                  "core": 0.4398,
+                  "body": 0.1319,
+                  "tip": 0.0317
+                },
+                "zoneOrder": true,
+                "contrast": 75.31,
+                "dark": true,
+                "ok": true
+              },
+              "med": {
+                "firePx": 4996,
+                "whitePct": 10.508,
+                "highlightOkPct": 78.443,
+                "zones": {
+                  "core": 0.4215,
+                  "body": 0.1083,
+                  "tip": 0.0272
+                },
+                "zoneOrder": true,
+                "contrast": 71.992,
+                "dark": true,
+                "ok": true
+              },
+              "low": {
+                "firePx": 3721,
+                "whitePct": 10.642,
+                "highlightOkPct": 78.527,
+                "zones": {
+                  "core": 0.435,
+                  "body": 0.0721,
+                  "tip": 0.0201
+                },
+                "zoneOrder": true,
+                "contrast": 66.533,
+                "dark": true,
+                "ok": true
+              }
+            },
+            "noon": {
+              "high": {
+                "firePx": 4516,
+                "whitePct": 10.917,
+                "highlightOkPct": 70.239,
+                "zones": {
+                  "core": 0.4744,
+                  "body": 0.159,
+                  "tip": 0.0801
+                },
+                "zoneOrder": true,
+                "contrast": 1.331,
+                "dark": false,
+                "ok": true
+              },
+              "med": {
+                "firePx": 4909,
+                "whitePct": 10.695,
+                "highlightOkPct": 71.522,
+                "zones": {
+                  "core": 0.4626,
+                  "body": 0.1468,
+                  "tip": 0.0804
+                },
+                "zoneOrder": true,
+                "contrast": 1.379,
+                "dark": false,
+                "ok": true
+              },
+              "low": {
+                "firePx": 3705,
+                "whitePct": 10.688,
+                "highlightOkPct": 72.092,
+                "zones": {
+                  "core": 0.4745,
+                  "body": 0.1265,
+                  "tip": 0.0823
+                },
+                "zoneOrder": true,
+                "contrast": 1.307,
+                "dark": false,
+                "ok": true
+              }
+            }
+          },
+          "details": {
+            "dark": {
+              "high": {
+                "isoperimetric": 185.608,
+                "hfRatio": 0.0163,
+                "framesIso": [
+                  232.776,
+                  185.608,
+                  160.504
+                ],
+                "framesHf": [
+                  0.0169,
+                  0.0163,
+                  0.0149
+                ],
+                "ok": true
+              },
+              "med": {
+                "isoperimetric": 115.793,
+                "hfRatio": 0.0126,
+                "framesIso": [
+                  200.818,
+                  115.793,
+                  99.214
+                ],
+                "framesHf": [
+                  0.0183,
+                  0.0094,
+                  0.0126
+                ],
+                "ok": true
+              },
+              "low": {
+                "isoperimetric": 74.25,
+                "hfRatio": 0.0084,
+                "framesIso": [
+                  36.123,
+                  128.306,
+                  74.25
+                ],
+                "framesHf": [
+                  0.0084,
+                  0.0108,
+                  0.0079
+                ],
+                "ok": true
+              }
+            },
+            "noon": {
+              "high": {
+                "isoperimetric": 191.013,
+                "hfRatio": 0.0176,
+                "framesIso": [
+                  252.086,
+                  191.013,
+                  169.657
+                ],
+                "framesHf": [
+                  0.0188,
+                  0.0176,
+                  0.0149
+                ],
+                "ok": true
+              },
+              "med": {
+                "isoperimetric": 117.6,
+                "hfRatio": 0.012,
+                "framesIso": [
+                  210.949,
+                  117.6,
+                  97.091
+                ],
+                "framesHf": [
+                  0.0212,
+                  0.0096,
+                  0.012
+                ],
+                "ok": true
+              },
+              "low": {
+                "isoperimetric": 72.474,
+                "hfRatio": 0.0064,
+                "framesIso": [
+                  44.213,
+                  139.749,
+                  72.474
+                ],
+                "framesHf": [
+                  0.0064,
+                  0.0093,
+                  0.0062
+                ],
+                "ok": true
+              }
+            }
+          },
+          "detailMin": {
+            "high": {
+              "iso": 87.7,
+              "hf": 0.0087
+            },
+            "med": {
+              "iso": 75.1,
+              "hf": 0.0074
+            },
+            "low": {
+              "iso": 62.6,
+              "hf": 0.0062
+            }
+          },
+          "hotOk": true,
+          "detailFloorsOk": true,
+          "detailDecOk": true,
+          "p80AndHdrAll": {
+            "dark": {
+              "high": {
+                "ok": true,
+                "ratioPct": 0.109,
+                "p80Temp": 2.0254,
+                "belowN": 3667,
+                "tMax": 8.0,
+                "hdrPeak": 1.24,
+                "hdrMax": 1.24,
+                "hdrOk": true
+              },
+              "med": {
+                "ok": true,
+                "ratioPct": 0.05,
+                "p80Temp": 1.8779,
+                "belowN": 3993,
+                "tMax": 8.0,
+                "hdrPeak": 1.24,
+                "hdrMax": 1.24,
+                "hdrOk": true
+              },
+              "low": {
+                "ok": true,
+                "ratioPct": 0.0,
+                "p80Temp": 1.8389,
+                "belowN": 2976,
+                "tMax": 8.0,
+                "hdrPeak": 1.24,
+                "hdrMax": 1.24,
+                "hdrOk": true
+              }
+            },
+            "noon": {
+              "high": {
+                "ok": true,
+                "ratioPct": 0.111,
+                "p80Temp": 1.9629,
+                "belowN": 3612,
+                "tMax": 8.0,
+                "hdrPeak": 1.24,
+                "hdrMax": 1.24,
+                "hdrOk": true
+              },
+              "med": {
+                "ok": true,
+                "ratioPct": 0.025,
+                "p80Temp": 1.8203,
+                "belowN": 3927,
+                "tMax": 8.0,
+                "hdrPeak": 1.24,
+                "hdrMax": 1.24,
+                "hdrOk": true
+              },
+              "low": {
+                "ok": true,
+                "ratioPct": 0.0,
+                "p80Temp": 1.8525,
+                "belowN": 2964,
+                "tMax": 8.0,
+                "hdrPeak": 1.24,
+                "hdrMax": 1.24,
+                "hdrOk": true
+              }
+            }
+          },
+          "p80AndHdr": {
+            "ok": true,
+            "ratioPct": 0.109,
+            "p80Temp": 2.0254,
+            "belowN": 3667,
+            "tMax": 8.0,
+            "hdrPeak": 1.24,
+            "hdrMax": 1.24,
+            "hdrOk": true
+          },
+          "p80AllOk": true,
+          "allLayersHdr": {
+            "brazier": {
+              "hdrMax": 1.24,
+              "layerMaxHdr": 2.5
+            },
+            "torch": {
+              "hdrMax": 2.15,
+              "layerMaxHdr": 2.5
+            }
+          },
+          "allHdrOk": true,
+          "borderAlphaMax": {
+            "high": 0.0039,
+            "med": 0.0039,
+            "low": 0.0
+          },
+          "smokeCentroidAll": {
+            "dark": {
+              "high": {
+                "ok": true,
+                "smokeCy": 228.8,
+                "fireCy": 360.1,
+                "smokePx": 11355
+              },
+              "med": {
+                "ok": true,
+                "smokeCy": 251.7,
+                "fireCy": 357.3,
+                "smokePx": 11194
+              },
+              "low": {
+                "ok": true,
+                "smokeCy": 282.4,
+                "fireCy": 358.6,
+                "smokePx": 9554
+              }
+            },
+            "noon": {
+              "high": {
+                "ok": true,
+                "smokeCy": 220.3,
+                "fireCy": 359.2,
+                "smokePx": 6110
+              },
+              "med": {
+                "ok": true,
+                "smokeCy": 251.4,
+                "fireCy": 356.4,
+                "smokePx": 4757
+              },
+              "low": {
+                "ok": true,
+                "smokeCy": 295.9,
+                "fireCy": 357.6,
+                "smokePx": 5039
+              }
+            }
+          },
+          "smokeCentroidAboveFire": true,
+          "steadyScreenFireHeightP90M": 0.379,
+          "lowIsolation": {
+            "dark": {
+              "smokeOnlyFirePx": 0,
+              "fireOnlyPx": 3721,
+              "smokeOnlyPx": 15685,
+              "noonSmokeBloomSamples": 0,
+              "noonSmokeBloomDelta": null,
+              "ok": true
+            },
+            "noon": {
+              "smokeOnlyFirePx": 0,
+              "fireOnlyPx": 3705,
+              "smokeOnlyPx": 10989,
+              "noonSmokeBloomSamples": 5036,
+              "noonSmokeBloomDelta": -0.0446,
+              "ok": true
+            }
+          }
+        },
+        "geom": {
+          "overlaps": {
+            "action": {
+              "intersects": false,
+              "frac": 0.0,
+              "steps": 161,
+              "worstT": 0.0
+            },
+            "mid": {
+              "intersects": false,
+              "frac": 0.0,
+              "steps": 161,
+              "worstT": 0.0
+            },
+            "close": {
+              "intersects": false,
+              "frac": 0.0,
+              "steps": 161,
+              "worstT": 0.0
+            }
+          },
+          "isoCapWeight": 0.0,
+          "topCapWeight": 1.0,
+          "topCoverage": 0.7797,
+          "capMirror": {
+            "ok": true,
+            "corr": 0.5905
+          },
+          "seam": {
+            "normalP95": 0.0776,
+            "seam8": 0.0747,
+            "seam16": 0.0411,
+            "px01": 0,
+            "px81": 1221,
+            "ok": true
+          }
+        },
+        "layersAndSwitch": {
+          "layerToggle": {
+            "sf_1.6": {
+              "ok": true,
+              "url": "68ff0baa",
+              "runtime": "68ff0baa",
+              "layersReadBack": [
+                "smoke",
+                "fire"
+              ]
+            },
+            "handoff0_1.6": {
+              "ok": true,
+              "url": "334bd402",
+              "rt": "334bd402",
+              "layers": [
+                "smoke",
+                "fire",
+                "cap",
+                "embers",
+                "haze",
+                "light",
+                "shadow",
+                "torchSoft"
+              ]
+            },
+            "sf_5.0": {
+              "ok": true,
+              "url": "f9de9327",
+              "runtime": "f9de9327",
+              "layersReadBack": [
+                "smoke",
+                "fire"
+              ]
+            },
+            "handoff0_5.0": {
+              "ok": true,
+              "url": "e1a7bf25",
+              "rt": "e1a7bf25",
+              "layers": [
+                "smoke",
+                "fire",
+                "cap",
+                "embers",
+                "haze",
+                "light",
+                "shadow",
+                "torchSoft"
+              ]
+            },
+            "sf_7.5": {
+              "ok": true,
+              "url": "0226f58a",
+              "runtime": "0226f58a",
+              "layersReadBack": [
+                "smoke",
+                "fire"
+              ]
+            },
+            "handoff0_7.5": {
+              "ok": true,
+              "url": "ecf140be",
+              "rt": "ecf140be",
+              "layers": [
+                "smoke",
+                "fire",
+                "cap",
+                "embers",
+                "haze",
+                "light",
+                "shadow",
+                "torchSoft"
+              ]
+            }
+          },
+          "tierSwitch": {
+            "webgpu": {
+              "ok": true,
+              "lowTier": "low",
+              "postTier": "high",
+              "lowBrazierJacobi": 6,
+              "lowTorchOff": "tier-off",
+              "lowTorchKB": 0.0546875,
+              "lowTorchActiveRes": [
+                1,
+                1
+              ],
+              "lowSoftVisible": true,
+              "initEpoch": 1,
+              "postEpoch": 2,
+              "postJacobi": [
+                20,
+                20
+              ],
+              "passOk": [
+                true,
+                true,
+                true,
+                true
+              ],
+              "lumaDeltaLow": -0.0006,
+              "lumaDeltaBackHi": 0.0003,
+              "lumaWindowSamples": [
+                3,
+                3,
+                3
+              ],
+              "nan": {
+                "ok": true,
+                "nan": 0
+              },
+              "console": [],
+              "shared_console": []
+            },
+            "webgl": {
+              "ok": true,
+              "lowTier": "low",
+              "postTier": "high",
+              "lowBrazierJacobi": 6,
+              "lowTorchOff": "tier-off",
+              "lowTorchKB": 0.0546875,
+              "lowTorchActiveRes": [
+                1,
+                1
+              ],
+              "lowSoftVisible": true,
+              "initEpoch": 1,
+              "postEpoch": 2,
+              "postJacobi": [
+                20,
+                20
+              ],
+              "passOk": [
+                true,
+                true,
+                true,
+                true
+              ],
+              "lumaDeltaLow": -0.0006,
+              "lumaDeltaBackHi": 0.0002,
+              "lumaWindowSamples": [
+                3,
+                3,
+                3
+              ],
+              "nan": {
+                "ok": true,
+                "nan": 0
+              },
+              "console": [],
+              "shared_console": []
+            }
+          }
+        },
+        "warmup": {
+          "maxMs": 16.800000000000182,
+          "medianMs": 16.699999999999818
+        },
+        "reducedFlash": {
+          "hdrNorm": 1.24,
+          "hdrReduced": 1.08,
+          "firePxReduced": 4406,
+          "flashRefusal": {
+            "calls": 1,
+            "flashGrant": 0,
+            "hdr": 1.24,
+            "active": true,
+            "visible": true
+          }
+        },
+        "flashMatrix": {
+          "s3-mid-g0.8": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.266,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-mid-g2.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.252,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g0.8": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 1.044,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g2.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.998,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g0.8": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.285,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g2.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.296,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g0.8": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.266,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g2.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.247,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-close-g0.8": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 1.069,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-close-g2.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.982,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-noon-g0.8": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.29,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-noon-g2.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.296,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g0.8": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.26,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g2.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.25,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g0.8": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.99,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g2.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.998,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g0.8": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.285,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g2.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.293,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        }
+      }
+    }
+  }
+}

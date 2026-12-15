@@ -1,0 +1,1101 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D10-stream",
+      "particles": 40,
+      "emitters": 1,
+      "draw_calls": 5,
+      "draw_calls_max": 5,
+      "post_passes": 2,
+      "texture_kb": 3346,
+      "flash_times_ms": [],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 4,
+      "layer_lint": [
+        "TOO_FEW_LAYERS",
+        "NO_DARK_LAYER"
+      ],
+      "bright_coverage_pct": 0.133,
+      "fullscreen_flash": false,
+      "overdraw_layers": 4,
+      "overdraw_hot_area": 0.0015,
+      "duration_ms": 8000
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 1,
+    "global_particles": 40,
+    "frame_draw_calls": 107,
+    "gpu_frame_ms": 0.634,
+    "bright_coverage_pct": 0.133
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 483,
+    "peak_flashes_per_s": 0,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 107,
+      "vfx_peak": 5,
+      "non_vfx_peak": 102,
+      "no_effect_peak": "未测：整段一直有特效在场"
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D10-stream = stream（splashEntry 爆发 40；网格 4 个；只在 low / med / high 出），本档峰值 40 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D10-stream": []
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 4,
+      "until_step": 480,
+      "tiers": {
+        "high": {
+          "D10-stream": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 2.12,
+            "covered_pct": 21.167,
+            "step": 316,
+            "t_s": 5.2667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 2.12,
+            "covered_pct": 21.167,
+            "step": 316,
+            "t_s": 5.2667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          }
+        },
+        "med": {
+          "D10-stream": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 2.12,
+            "covered_pct": 21.167,
+            "step": 316,
+            "t_s": 5.2667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 3,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 2.12,
+            "covered_pct": 21.167,
+            "step": 316,
+            "t_s": 5.2667,
+            "surviving_layers": 2,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          }
+        },
+        "low": {
+          "D10-stream": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.039,
+            "covered_pct": 21.167,
+            "step": 324,
+            "t_s": 5.4,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 2,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.039,
+            "covered_pct": 21.167,
+            "step": 324,
+            "t_s": 5.4,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 2,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 0,
+      "breakdown": {
+        "D10-stream": {
+          "step": 316,
+          "t": 5.2667,
+          "layers": 3,
+          "p95": 3,
+          "p95Multi": 3,
+          "max": 4,
+          "fragmentsPerCovered": 2.12,
+          "coveredPct": 21.167,
+          "hotPixels": 14074,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "stream.waterMesh",
+              "kind": "mesh",
+              "fragments": 25783,
+              "coveredPct": 19.894,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "stream.refractMesh",
+              "kind": "mesh",
+              "fragments": 15579,
+              "coveredPct": 12.021,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "stream.causticsMesh",
+              "kind": "mesh",
+              "fragments": 14074,
+              "coveredPct": 10.86,
+              "max": 1,
+              "hotMean": 1,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "batch0[stream.splashEntry]",
+              "kind": "batch",
+              "fragments": 23,
+              "coveredPct": 0.018,
+              "max": 1,
+              "hotMean": 0.002,
+              "layersWithout": 3,
+              "p95Without": 3
+            },
+            {
+              "name": "stream.wetMesh",
+              "kind": "mesh",
+              "fragments": 2702,
+              "coveredPct": 2.085,
+              "max": 1,
+              "hotMean": 0,
+              "layersWithout": 3,
+              "p95Without": 3
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D10-stream": {
+          "particles": 40,
+          "emitters": 1,
+          "draw_calls": 5,
+          "draw_calls_max": 5,
+          "texture_kb": 3346,
+          "duration_ms": null,
+          "bright_coverage_pct": 0.133,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0015,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 40,
+          "frame_draw_calls": 107,
+          "bright_coverage_pct": 0.133,
+          "peak_concurrent_effects": 1,
+          "overdraw_layers": 4,
+          "overdraw_hot_area": 0.0015,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      },
+      "med": {
+        "D10-stream": {
+          "particles": 24,
+          "emitters": 1,
+          "draw_calls": 5,
+          "draw_calls_max": 5,
+          "texture_kb": 1996,
+          "duration_ms": null,
+          "bright_coverage_pct": 0.065,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0015,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 24,
+          "frame_draw_calls": 83,
+          "bright_coverage_pct": 0.065,
+          "peak_concurrent_effects": 1,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0015,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      },
+      "low": {
+        "D10-stream": {
+          "particles": 12,
+          "emitters": 1,
+          "draw_calls": 3,
+          "draw_calls_max": 5,
+          "texture_kb": 1331,
+          "duration_ms": null,
+          "bright_coverage_pct": 0.027,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 12,
+          "frame_draw_calls": 34,
+          "bright_coverage_pct": 0.027,
+          "peak_concurrent_effects": 1,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 0
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "移动端降级路线：low 档关闭折射扰动网格、河床焦散贴花与涡量约束，按每米 12.5 格（100×40 速度、200×80 状态，30 Hz，1330 KB RT）运行，水珠降至 12 颗，overdraw ≤ 2 且显存与每步 pass 留足余量。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {}
+    },
+    "exported_by": "python tests/browser/lab_check.py --only-d10 --d10-budget-out demo/engine/demos/d10.budget.json，2026-12-14，Playwright 无头（channel=chrome），?fx=D10&tier=high|med|low&meter=full&seed=1，每档 8.1 s，中景与近景各量一遍取大者；overdraw 每 4 步量整轮 8 s，中景与近景取大者。",
+    "fluid": {
+      "rt_kb": {
+        "high": 3346,
+        "med": 1996,
+        "low": 1330.1
+      },
+      "caps_85_kb": {
+        "high": 3480,
+        "med": 2600,
+        "low": 1740
+      },
+      "caps_90_kb": {
+        "high": 3686,
+        "med": 2764,
+        "low": 1843
+      },
+      "total_ratio": {
+        "high": 0.8169,
+        "med": 0.6497,
+        "low": 0.6495
+      },
+      "sims": {
+        "high": [
+          {
+            "backend": "gpu",
+            "tier": "high",
+            "res": [
+              240,
+              96
+            ],
+            "stateRes": [
+              480,
+              192
+            ],
+            "k": 2,
+            "dx": 0.03333333333333333,
+            "jacobi": 20,
+            "jacobiGranted": 20,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.42,
+            "hz": 60,
+            "passesPerStep": 27,
+            "steps": 90,
+            "vramKB": 2041,
+            "allocatedKB": 3346,
+            "cpuMsStep": {
+              "p50": 1.4000000059604645,
+              "p95": 3.0999999940395355
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": null,
+            "mixWeight": 1,
+            "activeRes": [
+              240,
+              96
+            ],
+            "activeStateRes": [
+              480,
+              192
+            ]
+          }
+        ],
+        "med": [
+          {
+            "backend": "gpu",
+            "tier": "med",
+            "res": [
+              160,
+              64
+            ],
+            "stateRes": [
+              320,
+              128
+            ],
+            "k": 2,
+            "dx": 0.05,
+            "jacobi": 12,
+            "jacobiGranted": 12,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0.3,
+            "hz": 60,
+            "passesPerStep": 19,
+            "steps": 90,
+            "vramKB": 916,
+            "allocatedKB": 1996,
+            "cpuMsStep": {
+              "p50": 0.800000011920929,
+              "p95": 1.6000000089406967
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": null,
+            "mixWeight": 1,
+            "activeRes": [
+              160,
+              64
+            ],
+            "activeStateRes": [
+              320,
+              128
+            ]
+          }
+        ],
+        "low": [
+          {
+            "backend": "gpu",
+            "tier": "low",
+            "res": [
+              100,
+              40
+            ],
+            "stateRes": [
+              200,
+              80
+            ],
+            "k": 2,
+            "dx": 0.08,
+            "jacobi": 6,
+            "jacobiGranted": 6,
+            "granted": true,
+            "present": true,
+            "offReason": null,
+            "epoch": 2,
+            "tierSwitchPasses": 0,
+            "vorticity": 0,
+            "hz": 30,
+            "passesPerStep": 12,
+            "steps": 45,
+            "vramKB": 359.75,
+            "allocatedKB": 1330.064453125,
+            "cpuMsStep": {
+              "p50": 0.9000000059604645,
+              "p95": 1.2999999970197678
+            },
+            "overflow": 0,
+            "note": "",
+            "fallbackLevel": 0,
+            "anchorShift": null,
+            "mixWeight": 0.75,
+            "activeRes": [
+              100,
+              40
+            ],
+            "activeStateRes": [
+              200,
+              80
+            ]
+          }
+        ]
+      },
+      "wall_s": 916.15
+    },
+    "sprite_kb": {
+      "high": 0,
+      "med": 0,
+      "low": 0
+    },
+    "d10": {
+      "readings": {
+        "mid": {
+          "high": {
+            "tier": "high",
+            "backend": "WebGPU",
+            "simT": 8.12,
+            "wallMs": 10468,
+            "frames": 482,
+            "avgFrameMs": 21.72,
+            "maxFrameMs": 2251.2,
+            "peakBrightPct": 0.062,
+            "peakCoveragePct": 15.13,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "alarmReasons": [],
+            "meterSamples": 483,
+            "peakDrawCalls": 107,
+            "peakParticles": 40,
+            "gpuPeakMs": 0.634144
+          },
+          "med": {
+            "tier": "med",
+            "backend": "WebGPU",
+            "simT": 8.12,
+            "wallMs": 12351,
+            "frames": 482,
+            "avgFrameMs": 25.63,
+            "maxFrameMs": 4092.5,
+            "peakBrightPct": 0.014,
+            "peakCoveragePct": 15.13,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "alarmReasons": [],
+            "meterSamples": 483,
+            "peakDrawCalls": 83,
+            "peakParticles": 24,
+            "gpuPeakMs": 0.569312
+          },
+          "low": {
+            "tier": "low",
+            "backend": "WebGPU",
+            "simT": 8.12,
+            "wallMs": 12147,
+            "frames": 482,
+            "avgFrameMs": 25.2,
+            "maxFrameMs": 3828.5,
+            "peakBrightPct": 0.008,
+            "peakCoveragePct": 15.13,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "alarmReasons": [],
+            "meterSamples": 484,
+            "peakDrawCalls": 34,
+            "peakParticles": 12,
+            "gpuPeakMs": 0.6059199999999999
+          }
+        },
+        "close": {
+          "high": {
+            "tier": "high",
+            "backend": "WebGPU",
+            "simT": 8.12,
+            "wallMs": 10655,
+            "frames": 482,
+            "avgFrameMs": 22.11,
+            "maxFrameMs": 2424.5,
+            "peakBrightPct": 0.133,
+            "peakCoveragePct": 25.52,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "alarmReasons": [],
+            "meterSamples": 482,
+            "peakDrawCalls": 107,
+            "peakParticles": 40,
+            "gpuPeakMs": 0.7338559999999998
+          },
+          "med": {
+            "tier": "med",
+            "backend": "WebGPU",
+            "simT": 8.12,
+            "wallMs": 12570,
+            "frames": 483,
+            "avgFrameMs": 26.02,
+            "maxFrameMs": 4330.9,
+            "peakBrightPct": 0.065,
+            "peakCoveragePct": 25.51,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "alarmReasons": [],
+            "meterSamples": 481,
+            "peakDrawCalls": 83,
+            "peakParticles": 24,
+            "gpuPeakMs": 0.489504
+          },
+          "low": {
+            "tier": "low",
+            "backend": "WebGPU",
+            "simT": 8.12,
+            "wallMs": 11063,
+            "frames": 481,
+            "avgFrameMs": 23,
+            "maxFrameMs": 2815.5,
+            "peakBrightPct": 0.027,
+            "peakCoveragePct": 25.5,
+            "peakFlashesPerS": 0,
+            "alarms": 0,
+            "alarmReasons": [],
+            "meterSamples": 483,
+            "peakDrawCalls": 34,
+            "peakParticles": 12,
+            "gpuPeakMs": 0.265856
+          }
+        }
+      },
+      "bright_by_cam": {
+        "low": {
+          "D10-stream": {
+            "mid": 0.008,
+            "close": 0.027
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.008,
+            "close": 0.027
+          }
+        },
+        "med": {
+          "D10-stream": {
+            "mid": 0.014,
+            "close": 0.065
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.014,
+            "close": 0.065
+          }
+        },
+        "high": {
+          "D10-stream": {
+            "mid": 0.062,
+            "close": 0.133
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 0
+          },
+          "scene": {
+            "mid": 0.062,
+            "close": 0.133
+          }
+        }
+      },
+      "bright_limit_pct": 8.0,
+      "overdraw_limit_with_margin": {
+        "high": 4,
+        "med": 3,
+        "low": 2
+      },
+      "overdraw_by_cam": {
+        "high": {
+          "D10-stream": {
+            "mid": 3,
+            "close": 4
+          },
+          "scene": {
+            "mid": 3,
+            "close": 4
+          }
+        },
+        "med": {
+          "D10-stream": {
+            "mid": 3,
+            "close": 3
+          },
+          "scene": {
+            "mid": 3,
+            "close": 3
+          }
+        },
+        "low": {
+          "D10-stream": {
+            "mid": 2,
+            "close": 2
+          },
+          "scene": {
+            "mid": 2,
+            "close": 2
+          }
+        }
+      },
+      "meta": {
+        "tiers": {
+          "high": {
+            "res": [
+              240,
+              96
+            ],
+            "stateRes": [
+              480,
+              192
+            ],
+            "allocatedKB": 3346,
+            "passesPerStep": 27,
+            "vorticity": 0.42,
+            "nan": 0,
+            "residual": 0.1396,
+            "residualMax": 0.54,
+            "distortionOn": true,
+            "fluidMetaOk": true,
+            "console": []
+          },
+          "med": {
+            "res": [
+              160,
+              64
+            ],
+            "stateRes": [
+              320,
+              128
+            ],
+            "allocatedKB": 1996,
+            "passesPerStep": 19,
+            "vorticity": 0.3,
+            "nan": 0,
+            "residual": 0.2788,
+            "residualMax": 0.54,
+            "distortionOn": true,
+            "fluidMetaOk": true,
+            "console": []
+          },
+          "low": {
+            "res": [
+              100,
+              40
+            ],
+            "stateRes": [
+              200,
+              80
+            ],
+            "allocatedKB": 1330.064453125,
+            "passesPerStep": 12,
+            "vorticity": 0,
+            "nan": 0,
+            "residual": 0.464,
+            "residualMax": 0.71,
+            "distortionOn": false,
+            "fluidMetaOk": true,
+            "console": []
+          }
+        },
+        "runtimeSwitch": {
+          "webgpu": {
+            "ok": true,
+            "lowTier": "low",
+            "hiTier": "high",
+            "lowPasses": 12,
+            "hiPasses": 27,
+            "lowKB": 1314.4,
+            "hiKB": 3256,
+            "lowNan": 0,
+            "hiNan": 0,
+            "console": [],
+            "shared": []
+          },
+          "webgl": {
+            "ok": true,
+            "lowTier": "low",
+            "hiTier": "high",
+            "lowPasses": 12,
+            "hiPasses": 27,
+            "lowKB": 1314.4,
+            "hiKB": 3256,
+            "lowNan": 0,
+            "hiNan": 0,
+            "console": [],
+            "shared": []
+          }
+        },
+        "wake": {
+          "upMean": 0.013565963070567061,
+          "dnMean": 0.2294655199515015,
+          "ratio": 16.91479762681602,
+          "rockMax": 0,
+          "rockN": 2026,
+          "vLeft": 0.20493361529181986,
+          "vRight": 0.16937492221009498,
+          "vSides": 0.18715426875095742,
+          "vCenter": 0.16084818479393712,
+          "vRatio": 1.1635460418202486,
+          "clearWaterPct": 88.97253037506603,
+          "vGeo": {
+            "nearLY": 0.118,
+            "nearRY": -0.165,
+            "nearSpan": 0.283,
+            "farLY": 0.085,
+            "farRY": -0.165,
+            "farSpan": 0.25,
+            "nearLMax": 0.2341,
+            "nearRMax": 0.3281,
+            "farLMax": 0.5791,
+            "farRMax": 0.7124
+          },
+          "stickX": -0.45216666666666483,
+          "stickY": -0.3101483329011632,
+          "vGeoOk": true,
+          "karmanCurls": [
+            -8.4062,
+            -32.125,
+            -56.0,
+            -11.1016,
+            -5.6367,
+            1.2295,
+            -60.125,
+            -16.7344,
+            33.375
+          ],
+          "karmanFlips": 3
+        },
+        "ring": [
+          {
+            "t": 5.35,
+            "ok": true,
+            "center": [
+              -0.09,
+              -0.4
+            ],
+            "centerErrM": 0.0,
+            "rExp": 0.2305,
+            "rObs": 0.25,
+            "rErrM": 0.0195,
+            "rErrCells": 0.58,
+            "peakDiff255": 44.25,
+            "rockInteriorDiffMax": 0
+          },
+          {
+            "t": 5.55,
+            "ok": true,
+            "center": [
+              0.15,
+              -0.4
+            ],
+            "centerErrM": 0.0,
+            "rExp": 0.4713,
+            "rObs": 0.4667,
+            "rErrM": 0.0046,
+            "rErrCells": 0.14,
+            "peakDiff255": 37.53,
+            "rockInteriorDiffMax": 0
+          },
+          {
+            "t": 5.75,
+            "ok": true,
+            "center": [
+              0.39,
+              -0.4
+            ],
+            "centerErrM": 0.0,
+            "rExp": 0.7121,
+            "rObs": 0.7,
+            "rErrM": 0.0121,
+            "rErrCells": 0.36,
+            "peakDiff255": 24.62,
+            "rockInteriorDiffMax": 0
+          }
+        ],
+        "look": {
+          "noonWeber": 0.4629,
+          "foamLum": 0.6305,
+          "waterLum": 0.431,
+          "foamN": 563,
+          "waterN": 1200,
+          "glintNoonPct": 0.2626,
+          "glintDarkPct": 0.2372,
+          "glintNoon": {
+            "px": 1369,
+            "pct": 0.2626,
+            "clusters": 828,
+            "medianClusterPx": 1,
+            "p90ClusterPx": 3,
+            "maxClusterPx": 28
+          },
+          "glintDark": {
+            "px": 1237,
+            "pct": 0.2372,
+            "clusters": 767,
+            "medianClusterPx": 1,
+            "p90ClusterPx": 3,
+            "maxClusterPx": 24
+          },
+          "glintOffCtrlPct": 0.0,
+          "refractMad": 2.2873,
+          "causticsMad": 0.9058,
+          "borderAlpha": 0.0,
+          "wet54": 1,
+          "wet78": 0.3889,
+          "seam": {
+            "ok": true,
+            "seamDiff": 1.4616,
+            "p95": 1.4864,
+            "limit": 2.2296
+          },
+          "cams": {
+            "iso": {
+              "visPx": 38677,
+              "ok": true
+            },
+            "top": {
+              "visPx": 36801,
+              "ok": true
+            }
+          }
+        },
+        "flashMatrix": {
+          "s3-mid-g0.8": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.054,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-mid-g2.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.041,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g0.8": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.133,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-close-g2.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.138,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g0.8": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.13,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s3-noon-g2.0": {
+            "seed": 3,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.117,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g0.8": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.057,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-mid-g2.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.041,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-close-g0.8": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.152,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "s7-close-g2.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.182,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "s7-noon-g0.8": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.125,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s7-noon-g2.0": {
+            "seed": 7,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.117,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g0.8": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.057,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-mid-g2.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.046,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g0.8": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.144,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-close-g2.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.165,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g0.8": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.127,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "s11-noon-g2.0": {
+            "seed": 11,
+            "tier": "high",
+            "ok": true,
+            "peakBrightPct": 0.117,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        }
+      }
+    }
+  }
+}

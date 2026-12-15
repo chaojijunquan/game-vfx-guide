@@ -125,3 +125,15 @@ export function withVfxRng( rng, fn ) {
 
 `def.lod`、`pool: 'shared'`、spawn 的 `quaternion / seed / element / tint`（朝向先用 `handle.setTransform`）、默认 tier `'auto'`、`disposeTextureCache()`、跨实例深度排序、不平地面贴花。
 「元素 × 招式」：色表在 [../examples/threejs/palette.js](../examples/threejs/palette.js)（`PALETTE`、`elementRamp`、`deriveSlots`），按元素查表在配方里做；Director 级的元素参数还没有。
+
+## 10 面片流体核心（`fluid/`）与硬契约（v1.1）
+
+代码位于 `examples/threejs/fluid/`（真源 `code/threejs/fluid/`）：`fluid-core.js`（纯函数、`FluidSimBase`、pass 登记表 `fluidRegistry`、`PlumeTracker`、`fluidFallback`）、`fluid-cpu.js` / `fluid-cpu-sim.js`（CPU 后端）、`fluid-passes.js` / `fluid-sim.js`（GPU 后端 `createFluidSim`、`detectHalfFloat`）、`fluid-material.js`（`fluidFireMaterials`、`smokeShade`、`fluidDustMaterial`、`fluidDebugMaterial`）、`fluid-billboard.js`（`FluidSlab`）。
+
+1. **创建与名额**：`createFluidSim(renderer, { size, anchor, mode, channels, tier, director, priority, maxPool, regrant, statics, boundary, exit, frame, reaction, uploads, high, med, low })`。显式写 `maxPool`；运行前 `acquire() → { ok, reason, jacobi }`，返回 `ok: false` 时走配方退路（如图集冲击）；回收调 `release()`。
+2. **朝向与显示**：`FluidSlab(sim, { mode: 'yaw' | 'velocity' | 'fixed' | 'ground', anchor, plume, cap })`。火/烟双网格用核心 `fluidFireMaterials(sim, { hdrMax, gain, groundY })`；先 `slab.setMaterials(...)` 再 `addMesh`（挂 MRT）。运行中切 `?view=sim` 只走 `slab.swapMaterial(mesh, next)`，严禁直赋 `.material =`。
+3. **每帧驱动**：`setAmbient(A)` → `setFrameMotion(v)`（配 `frame: { gain, carry, relMax }`）→ `slab.orient(camera, dt)`（`velocity` 模式由 `velocityBasis` 处理迎面 `|v⊥|/|v|` 缩短）→ `sim.setSources(...)` → `sim.step(dt)`。`low` 档 GPU 30 Hz 由核心两步插值（`mixWeight 0.25 / 0.75`）。
+4. **换档**：`onTier(tier)` 只调 `const res = sim.setTier(tier)` 并消费 `{ ok, reason, restarted }` 切 `visible`；`regrant: 'never'` 用于短命火球/爆燃，`'restart'` 用于常驻火焰，`tier-off` 时软形状退路接手。
+5. **交接与反应钩子**：跨面片交接在命中同一步先 `head.release()` 再 `blast.acquire()`，随后 `blast.copyFrom(head, { map: 'world' })`（含面内旋转与速度换基）。`reaction = { tsl, cpu }` 在状态平流后注入泡沫（`foamReaction`）、电离转烟（`ionReaction`）或扬尘（`dustLiftReaction`）；`cpu` 半边放无 three 依赖的 `*-core.js`。
+6. **出口与世界系接力**：开边界配 `exit: { band, rate, noise }` 防硬切；`plume` 开启后只从 `slab.plume.exits()` 生成世界系烟团，颜色用 `smokeShade`（普通混合）。
+7. **纯显示开关**：`?layers=` / `?handoff=0` 只改网格与发射器 `visible`、光强和扭曲开关，严禁停止发射（会改变 `inst.rng` 随机流）。

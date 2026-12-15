@@ -634,6 +634,19 @@ S6 最依赖 bloom，也最容易超过 10% 高亮红线：emissive 面积要单
 | AP14 | 单颗粒 `maxScreenSize 0.5`（最多占半屏） | G2 §1.1 | `rollshade` README Options | 由 Director 按屏占比预算另行约束 |
 | AP15 | CPU 逐像素整屏实时生成（3.7–74 ms / 帧） | G1 A19 | `pixelfx-godot` PERFORMANCE.md | 改走 GPU（X01–X04）或离线烘焙（X11） |
 | AP16 | 拖尾不按攻击窗口发射（起手、收招也留痕）；30 fps 采样 | G2 §1.7 | `XSXB-Slash/docs/SPEC.md` §2 第 2、4 条 | `emitting` 由动画事件驱动；采样 ≥60 fps 加 T1+ |
+| AP17 | 无重量霓虹爆炸：亮底硬糊高饱和加法发光 + 平扁单环与火云同帧糊成扁饼，缺前景漆黑碎屑或暗烟剪影 | 设计法则借自桥本敬史监修卡通爆炸对比（2026-12-13） | 仅借物理时序与明暗思路，无外部素材入库 | 环境/天空降曝光以暗衬亮（减法），双层冲击波先扩、热对流蘑菇云后升，前景补高密度漆黑碎屑与翻滚暗烟剪影，白色只留最热芯 |
+
+### 6.8 F 流体（面片二维欧拉流体，`code/threejs/fluid/`）
+
+| ID | 一句话 | 来源笔记 § | 原仓路径 |
+|---|---|---|---|
+| F01 | 流体火把 / 火盆：面片上的二维欧拉火，烟暗层 + 火加法层 + 出口世界系接力烟团（D9 已收口） | p2-notes §18–§19 | 自写 `F01-fluid-fire.js` + `fire-fluid-core.js`（思路参考 Stam 1999、PavelDoGreat/WebGL-Fluid-Simulation，MIT） |
+| F02 | 水流：流图法线、泡沫反应钩子、解析环波、独立折射与焦散（D10 已收口） | p2-notes §20 | 自写 `F02-water-stream.js` + `water-core.js` |
+| F03 | 流体火球：沿速度参照系火团、迎面缩短、尾端世界系接力烟团（D11 已收口） | p2-notes §21 | 自写 `F03-fluid-fireball.js` + `fireball-core.js` |
+| F04 | 流体爆燃：命中世界系 `copyFrom` 交接、膨胀冲量 + 贴地对称射流 + 中央浮升蘑菇柱（D11 已收口） | p2-notes §21 | 自写 `F04-fluid-blast.js` |
+| F05 | 电离烟：电离转灰烟的反应钩子（D12 已收口） | p2-notes §22 | 自写 `F05-ion-smoke.js` |
+| F06 | 风刃尾流：显式 `grid` CPU 场驱动扬尘与叶片（D13 已收口） | p2-notes §23 | 自写 `F06-wind-wake.js` + `wind-core.js` |
+| F07 | 尘卷：底窄上宽漏斗 + 圆柱映射螺旋硬色阶尘带 + 扬尘与柱顶发散（D13 已收口） | p2-notes §23 | 自写 `F07-dust-devil.js` |
 
 ## 7 矩阵覆盖缺口（P2 / P3 要自建的部分）
 

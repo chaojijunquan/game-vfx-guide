@@ -100,3 +100,12 @@ play → stop → replay → dispose，每步记下面的读数：
 | 首帧编译差 | … | 帧耗时 |
 | 全屏弱提亮 | … | meterPeaks 两段 |
 | 刀光 UV | … | 截图 |
+
+
+## 10 面片流体补充取证
+
+1. **防遮丑伪彩**：追加 `?view=sim`（或对应示范的 `nowater` / 纯模拟视图）截取密度、速度、温度、压力与散度；成品图只证明最终合成，伪彩才证明流体确实在算。
+2. **双后端与同式对拍**：运行 `tests/browser/fluid_check.py` 做 WebGPU / WebGL2 对照；`--hook /code/threejs/recipes/<配方>.js --export <导出>` 检查导入期副作用。Git Bash 下前缀 `MSYS_NO_PATHCONV=1`，防止 `/code/...` 被改写成 Windows 路径。
+3. **出口与接力**：导出 `exit_cut_metrics`（尾流离口处不能硬切）与 `handoff_continuity`（命中爆燃从飞行火球世界系接力，读数须落在 0.3–1.5 合理区间，并逐帧看烟团不断裂）。
+4. **同帧增量测闪点面积**：同帧分别开 / 关闪点显示，比较 `peakVfxPx > 24`、`≥243` 与 `peakVfxPx` 增量；禁止用恒零常量充当正午高光测量。对照组必须为 0，实验组须非零且不超过上限。
+5. **遮挡与三档连拍**：同时检查 `?d11=compare` 的 D1 / D11 是否共线遮挡，并核对 `high / med / low` 与 WebGPU / WebGL2 两组 480 帧（共 3×480 帧 PNG）及 `k3_summary.json`，确认无周期跳动、无 NaN、无 `fallbackCount` 静默增长。

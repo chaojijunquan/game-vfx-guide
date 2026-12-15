@@ -32,6 +32,9 @@ FIGS = {
     "fig12": "fig12-pixel-pipeline",
     "fig13": "fig13-rng-vfx-seeding",
     "fig14": "fig14-antipattern-strips",
+    "fig15": "fig15-fluid-pass-chain",
+    "fig16": "fig16-slab-orientation",
+    "fig17": "fig17-ambient-frame",
 }
 
 

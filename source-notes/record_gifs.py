@@ -119,6 +119,25 @@ SCENES: dict[str, dict] = {
         clip("D6", 0.0, 2.6, ("暗场", "dark"), crop=MID),
         clip("D6", 0.0, 2.6, ("正午", "noon"), "bg=noon", crop=MID),
     ]},
+    "fluid_fire": {"file": "gif15-fluid-fire-ring.gif", "layout": "seq", "size": (480, 270), "fps": 16, "clips": [
+        clip("D9", 2.1, 3.5, ("D9 金属环穿火盆（流体障碍搅动）", "D9 ring through brazier"), "seed=7", crop=(80, 45, 800, 450)),
+        clip("D9", 6.7, 7.6, ("D9 火把急停甩过头", "D9 torch overshoot"), "seed=7", crop=(80, 45, 800, 450)),
+        clip("D9", 2.2, 3.2, ("D9 ?view=sim 流体场视图", "D9 ?view=sim fluid view"), "seed=7&view=sim", crop=(80, 45, 800, 450)),
+    ]},
+    "fluid_stream": {"file": "gif16-fluid-stream.gif", "layout": "seq", "size": (480, 270), "fps": 16, "clips": [
+        clip("D10", 2.2, 3.6, ("D10 溪流绕石 · 木棍 V 形尾流", "D10 stream + rocks + stick wake"), "seed=7"),
+        clip("D10", 5.1, 6.7, ("D10 落石溅水 · 平移环波 · 湿岸", "D10 splash + ring wave + wet bank"), "seed=7"),
+    ]},
+    "fluid_fireball": {"file": "gif17-fluid-fireball-vs-particles.gif", "layout": "seq", "size": (480, 270), "fps": 18, "clips": [
+        clip("D11", 0.25, 2.65, ("D11 流体火球（上）vs D1 图集（下）", "D11 fluid (top) vs D1 atlas (bottom)"), "d11=compare&seed=7&once=1"),
+    ]},
+    "lightning": {"file": "gif18-lightning-afterglow.gif", "layout": "seq", "size": (480, 270), "fps": 18, "clips": [
+        clip("D12", 0.55, 2.75, ("D12 分形先导 → 主击冲击波 → 电离烟", "D12 leader → strike → ion smoke"), "seed=7", crop=(80, 20, 800, 450)),
+    ]},
+    "wind_blade": {"file": "gif19-wind-blade-dust-devil.gif", "layout": "seq", "size": (480, 270), "fps": 16, "clips": [
+        clip("D13", 0.20, 1.65, ("D13 新月风刃 + 地面流体尾流", "D13 wind blade + ground wake"), "seed=7"),
+        clip("D13", 3.20, 5.00, ("D13 赛璐璐尘卷 + 旋涡尘裙", "D13 cel dust devil + skirt"), "seed=7"),
+    ]},
 }
 
 

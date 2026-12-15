@@ -110,3 +110,12 @@ const timer = setInterval(() => {
 - D1 `?reduced=flash`（t = 1.25）：峰值块相对亮度 0.822 → 0.589（§9.3）。减闪段一定要单独读。
 - D7 闪光来源靠逐层隐藏对照查出：加法残影每个亮起、淡出都是整片同向翻转，冲刺段一上一下就是 2 次跳变；改成抖动不透明后，冲刺段同时翻转块数从 145 / 141 降到 36 / 28（门槛 63）。读数在 1、2 之间随采样相位摆时，要多种子、多机位重跑（D7 共 42 组），不能只跑一次（§16.2、§16.3）。
 - D7 首轮「≤1 次/秒」的结论只跑了种子 1 / 5，复审换种子 13 / 30 读到 2，被更正。单样本结论要封顶 3.5，原因就在这里（§16.2）。
+
+
+## 7 面片流体运行时探针字段
+
+- `inspect().fluid` / `__lab.budgetJson()._meta.fluid`：读取 `rt_kb`、`caps_85_kb`、`stepPassBudget`、各网格 `res` / `stateRes` / `jacobiGranted` / `passesPerStep` / `hz` 与 `cpuMs`；预算脚本只看常规字段，流体显存与 pass 须单独断言。
+- 在途网格：`registry.used <= budget`；同时核对每个网格 `granted === true`、`offReason === null`，防止超预算后静默少跑模拟。
+- 数值健康：分别运行 `probe('state')`、`probe('curl')`、`probe('obstacle')`、`probe('residual')`、`probe('nan')`；`nan` 必须全零，残差与边界障碍读数须留档。
+- 对照与回退：`compareHits` 验证 D1 / D11 对照命中未被遮挡；`fallbackCount` 与 `dimCount` 在稳定循环中不得持续增长。
+- 纯显示开关：开 / 关折射、焦散、闪点前后，模拟状态哈希必须一致；哈希变化说明显示开关误改了模拟或 RNG。

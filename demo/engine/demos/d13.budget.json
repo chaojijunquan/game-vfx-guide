@@ -1,0 +1,1406 @@
+{
+  "platform": "pc",
+  "tier": "high",
+  "effects": [
+    {
+      "id": "D13-wind",
+      "particles": 0,
+      "emitters": 0,
+      "draw_calls": 5,
+      "draw_calls_max": 8,
+      "post_passes": 2,
+      "texture_kb": 1004,
+      "duration_ms": 7000,
+      "flash_times_ms": [
+        850
+      ],
+      "start_ms": 0,
+      "has_low_tier_fallback": true,
+      "layer_count": 6,
+      "layer_lint": [],
+      "bright_coverage_pct": 3.068,
+      "fullscreen_flash": false,
+      "overdraw_layers": 3,
+      "overdraw_hot_area": 0
+    }
+  ],
+  "scene": {
+    "peak_concurrent_effects": 2,
+    "global_particles": 0,
+    "frame_draw_calls": 49,
+    "gpu_frame_ms": 0.381,
+    "bright_coverage_pct": 3.068
+  },
+  "accessibility": {
+    "reduced_flash": true,
+    "reduced_motion": true
+  },
+  "_meta": {
+    "source": "demo/vfx-lab.html 实测导出（__lab.budgetJson()，组装见 demo/engine/budget.js）",
+    "backend": "WebGPU",
+    "seed": 1,
+    "bg": "dark",
+    "meter": "full",
+    "meter_samples": 493,
+    "peak_flashes_per_s": 1,
+    "fullscreen_alarms": 0,
+    "draw_calls_frame": {
+      "frame_peak": 49,
+      "vfx_peak": 5,
+      "non_vfx_peak": 47,
+      "no_effect_peak": 37
+    },
+    "overdraw_layers": "overdraw_layers = 层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道。GPU 诊断模式实测（code/threejs/overdraw.js，lab_check.py --budget-out 逐步量），明细（最大值、fragments/covered、取值帧、surviving 计数、逐单元拆分）在 _meta.overdraw。原来的 CPU 包围盒上界估计已去掉（不是预算口径）",
+    "layer_lint": "layer_count / layer_lint 来自 director.layerManifest(id)（def.layerList + layer-lint.js lintLayers）；冲击的子特效（焦痕）不并入，hdr 是按材质系数估算的值",
+    "gpu_frame_ms": "renderer.resolveTimestampsAsync(\"render\") 每 10 帧取最近一帧的峰值（浏览器时间戳有量化，偏乐观）",
+    "particles_note": "D13-wind = wake（纯网格 5 个；只在 low / med / high 出） + devil（纯网格 3 个；只在 low / med / high 出），本档峰值 0 颗（发射参数是配方的 high 档基数，med / low 乘发射乘子 0.6 / 0.3）",
+    "textures": {
+      "D13-wind": []
+    },
+    "texture_kb": "texture_kb = 特效组里各预设的网格材质、quarks 批材质与源材质上实际挂着的贴图（深度贴图、渲染目标除外）按贴图去重，每张按 RGBA8 + mipmap 估（textures.js textureKB）；清单在 textures",
+    "draw_calls": "单特效 draw_calls = 这个特效组里各实例在同一个固定步里真会画的网格数 + 用到且有在场粒子的 quarks 批数（组内同一个批只算一次），取整段峰值（Director.trackFootprint / footprint）：档位关掉的网格、出场前后隐藏的网格、没有粒子的批都不算；结构上限（网格数 + 批数）另记在 draw_calls_max。整帧 frame_draw_calls 是 renderer.info.render.drawCalls 的峰值，另含场景物体、后处理的全屏绘制和软粒子深度载体；几个特效共用一个批时整帧里只画一次，所以各特效 draw_calls 相加可能多于整帧里特效那一部分（_meta.draw_calls_frame：vfx_peak 是全部特效去重后的峰值，non_vfx_peak 是每帧「整帧 − 当帧特效」的峰值，frame_peak <= vfx_peak + non_vfx_peak）",
+    "duration_ms": "duration_ms = 特效组里各预设实例从 spawn 到正常回收（update 返回 false）的最长寿命（Director 按固定步记），要至少完整播完一次才有；没量到就不写这个字段（预算脚本记缺失），不回退到估算值",
+    "overdraw": {
+      "metric": "层数读数 = 第 N 高像素的层数（rasterized 计数；N = 参考分辨率 320×180 下 64，按离屏目标像素数等比缩放、至少 16；覆盖像素少于 N 时取覆盖区逐像素 p95；source-notes/skill-content-plan.md §5.1。口径修订：ENG-2b-FIX 把只取覆盖区 p95 改成 max(覆盖区 p95, 层数 >= 2 的 p95)，两者都会被大而薄的面片稀释，ENG-2b-FIX2 改成第 N 高，加层只增不减），取整段特效里最大的那一帧；量法 §3.4：特效材质输出换成常量 1/255、One + One 加法混合，只画特效，渲到 1/4 分辨率（宽高各 1/2）离屏目标读回 R 通道",
+      "backend": "WebGPU",
+      "scale": 0.5,
+      "size": [
+        480,
+        270
+      ],
+      "every_steps": 6,
+      "until_step": 420,
+      "tiers": {
+        "high": {
+          "D13-wind": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 5,
+            "fragments_per_covered": 1.077,
+            "covered_pct": 16.599,
+            "step": 48,
+            "t_s": 0.8,
+            "surviving_layers": 2,
+            "surviving_p95": 1,
+            "surviving_max": 4,
+            "peak_max": 5,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 2,
+            "p95_multi": 3,
+            "max": 5,
+            "fragments_per_covered": 1.077,
+            "covered_pct": 16.599,
+            "step": 48,
+            "t_s": 0.8,
+            "surviving_layers": 2,
+            "surviving_p95": 1,
+            "surviving_max": 4,
+            "peak_max": 5,
+            "saturated": false,
+            "hot_area_limit": 5,
+            "hot_area_pct": 0
+          }
+        },
+        "med": {
+          "D13-wind": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 1,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.061,
+            "covered_pct": 15.526,
+            "step": 36,
+            "t_s": 0.6,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 3,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 3,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 3,
+            "covered_p95": 1,
+            "p95_multi": 3,
+            "max": 4,
+            "fragments_per_covered": 1.061,
+            "covered_pct": 15.526,
+            "step": 36,
+            "t_s": 0.6,
+            "surviving_layers": 1,
+            "surviving_p95": 1,
+            "surviving_max": 3,
+            "peak_max": 4,
+            "saturated": false,
+            "hot_area_limit": 4,
+            "hot_area_pct": 0
+          }
+        },
+        "low": {
+          "D13-wind": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.023,
+            "covered_pct": 16.218,
+            "step": 42,
+            "t_s": 0.7,
+            "surviving_layers": 1,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          },
+          "scene": {
+            "layers": 2,
+            "layers_from": "nth",
+            "nth_n": 144,
+            "layers_multi": 2,
+            "covered_p95": 1,
+            "p95_multi": 2,
+            "max": 3,
+            "fragments_per_covered": 1.023,
+            "covered_pct": 16.218,
+            "step": 42,
+            "t_s": 0.7,
+            "surviving_layers": 1,
+            "surviving_p95": 2,
+            "surviving_max": 3,
+            "peak_max": 3,
+            "saturated": false,
+            "hot_area_limit": 3,
+            "hot_area_pct": 0
+          }
+        }
+      },
+      "shared_batches": [],
+      "unsupported": [],
+      "discard_materials": 0,
+      "breakdown": {
+        "D13-wind": {
+          "step": 48,
+          "t": 0.8,
+          "layers": 3,
+          "p95": 2,
+          "p95Multi": 3,
+          "max": 5,
+          "fragmentsPerCovered": 1.077,
+          "coveredPct": 16.599,
+          "hotPixels": 231,
+          "sumCheckMaxAbsDiff": 0,
+          "units": [
+            {
+              "name": "wake.bladeMesh",
+              "kind": "mesh",
+              "fragments": 2300,
+              "coveredPct": 1.608,
+              "max": 3,
+              "hotMean": 1.299,
+              "layersWithout": 2,
+              "p95Without": 1
+            },
+            {
+              "name": "wake.distortMesh",
+              "kind": "mesh",
+              "fragments": 1004,
+              "coveredPct": 0.775,
+              "max": 1,
+              "hotMean": 0.939,
+              "layersWithout": 2,
+              "p95Without": 1
+            },
+            {
+              "name": "wake.wakeMesh",
+              "kind": "mesh",
+              "fragments": 19543,
+              "coveredPct": 15.079,
+              "max": 1,
+              "hotMean": 0.671,
+              "layersWithout": 2,
+              "p95Without": 2
+            },
+            {
+              "name": "wake.leafMesh",
+              "kind": "mesh",
+              "fragments": 330,
+              "coveredPct": 0.237,
+              "max": 3,
+              "hotMean": 0.26,
+              "layersWithout": 3,
+              "p95Without": 2
+            }
+          ]
+        }
+      },
+      "saturated": [],
+      "note": "surviving = 输出看得见的片元（按材质原来的混合方式比：普通混合看 a、加法 SrcAlpha + One 看 max(rgb) × a、纯加法看 max(rgb)、预乘看 max(a, rgb)，> 0.02 算看得见；meters.js survivingRule），只作参考，不对上限；saturated 列出读数封顶 255 层的组；离屏目标没有深度缓冲，特效之间、特效与场景之间都不做深度剔除。layers 是层数读数（预算口径，第 N 高，nth_n = N；layers_from = nth / covered），参考读数：layers_multi = max(覆盖区 p95, 层数 >= 2 的 p95)（上一版口径），covered_p95 = 覆盖区 p95，p95_multi = 层数 >= 2 的像素的 p95；hot_area_pct = 层数超过本档 PC 上限（hot_area_limit）的像素占屏比，参考读数、不进判定；扭曲波等扰动网格照常计入。breakdown 是峰值帧逐单元拆开：hotMean = 这个单元在本组层数 >= layers 的像素上平均贡献几层，layersWithout / p95Without = 去掉它之后本组的层数读数 / 覆盖区 p95；sumCheckMaxAbsDiff = 逐单元层数图相加与整组一起画的最大差（应为 0）"
+    },
+    "tiers": {
+      "high": {
+        "D13-wind": {
+          "particles": 0,
+          "emitters": 0,
+          "draw_calls": 5,
+          "draw_calls_max": 8,
+          "texture_kb": 1004,
+          "duration_ms": 7000,
+          "bright_coverage_pct": 3.068,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 0,
+          "frame_draw_calls": 49,
+          "bright_coverage_pct": 3.068,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 1
+      },
+      "med": {
+        "D13-wind": {
+          "particles": 0,
+          "emitters": 0,
+          "draw_calls": 5,
+          "draw_calls_max": 8,
+          "texture_kb": 550,
+          "duration_ms": 7000,
+          "bright_coverage_pct": 2.856,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0015,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 0,
+          "frame_draw_calls": 51,
+          "bright_coverage_pct": 2.856,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 3,
+          "overdraw_hot_area": 0.0015,
+          "overdraw_cam": "close",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 1
+      },
+      "low": {
+        "D13-wind": {
+          "particles": 0,
+          "emitters": 0,
+          "draw_calls": 4,
+          "draw_calls_max": 8,
+          "texture_kb": 247,
+          "duration_ms": 7000,
+          "bright_coverage_pct": 3.008,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "scene": {
+          "global_particles": 0,
+          "frame_draw_calls": 27,
+          "bright_coverage_pct": 3.008,
+          "peak_concurrent_effects": 2,
+          "overdraw_layers": 2,
+          "overdraw_hot_area": 0,
+          "overdraw_cam": "mid",
+          "bright_cam": "close"
+        },
+        "peak_flashes_per_s": 1
+      }
+    },
+    "mobile_tier": {
+      "tier": "low",
+      "note": "CPU 尾流逐档 96×24 / 64×16 / 48×12；GPU 尘卷 32 / 24 / 16 格每米，low 30 Hz 两步插值；三档保留螺旋尘带，折射边仅 high/med。本文件的顶层数字是 high 档；low 档读数在 tiers.low，按 vfx_budget_check.py 的 mobile / high 上限对照 draw call、发射器与 overdraw 层数",
+      "limits": {
+        "draw_calls": 15,
+        "emitters": 4,
+        "overdraw_layers": 3
+      },
+      "over_limit": {}
+    },
+    "exported_by": "python tests/browser/lab_check.py --only-d13 --d13-budget-out demo/engine/demos/d13.budget.json，2026-12-15，Playwright 无头（channel=chrome）；中近景取大，overdraw 每 6 步扫 7 s。",
+    "fluid": {
+      "rt_kb": {
+        "high": 1003.3,
+        "med": 549.58,
+        "low": 246.69
+      },
+      "caps_85_kb": {
+        "high": 3480,
+        "med": 2600,
+        "low": 1740
+      },
+      "caps_90_kb": {
+        "high": 3686,
+        "med": 2764,
+        "low": 1843
+      },
+      "total_ratio": {
+        "high": 0.2449,
+        "med": 0.1789,
+        "low": 0.1205
+      },
+      "sims": {
+        "high": {
+          "sims": [
+            {
+              "name": "wake-cpu",
+              "cpuMs": 1.8057,
+              "cpuPassesPerStep": 13,
+              "backend": "cpu",
+              "tier": "high",
+              "res": [
+                96,
+                24
+              ],
+              "stateRes": [
+                96,
+                24
+              ],
+              "k": 1,
+              "dx": 0.10416666666666667,
+              "jacobi": 6,
+              "jacobiGranted": 6,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 3,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.42,
+              "hz": 60,
+              "passesPerStep": 0,
+              "steps": 73,
+              "vramKB": 106,
+              "allocatedKB": 180,
+              "cpuMsStep": {
+                "p50": 1.699999988079071,
+                "p95": 2.5
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                96,
+                24
+              ],
+              "activeStateRes": [
+                96,
+                24
+              ]
+            },
+            {
+              "name": "devil-gpu",
+              "backend": "gpu",
+              "tier": "high",
+              "res": [
+                77,
+                122
+              ],
+              "stateRes": [
+                154,
+                244
+              ],
+              "k": 2,
+              "dx": 0.03116883116883117,
+              "jacobi": 12,
+              "jacobiGranted": 12,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 3,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.58,
+              "hz": 60,
+              "passesPerStep": 19,
+              "steps": 73,
+              "vramKB": 823.296875,
+              "allocatedKB": 823.296875,
+              "cpuMsStep": {
+                "p50": 0.4000000059604645,
+                "p95": 0.800000011920929
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 1,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                77,
+                122
+              ],
+              "activeStateRes": [
+                154,
+                244
+              ]
+            }
+          ],
+          "totalAllocatedKB": 1003.3,
+          "totalStepPasses": 19
+        },
+        "med": {
+          "sims": [
+            {
+              "name": "wake-cpu",
+              "cpuMs": 0.7822,
+              "cpuPassesPerStep": 11,
+              "backend": "cpu",
+              "tier": "med",
+              "res": [
+                64,
+                16
+              ],
+              "stateRes": [
+                64,
+                16
+              ],
+              "k": 1,
+              "dx": 0.15625,
+              "jacobi": 4,
+              "jacobiGranted": 4,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 3,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.42,
+              "hz": 60,
+              "passesPerStep": 0,
+              "steps": 73,
+              "vramKB": 56,
+              "allocatedKB": 80,
+              "cpuMsStep": {
+                "p50": 0.7000000178813934,
+                "p95": 0.9000000059604645
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                64,
+                16
+              ],
+              "activeStateRes": [
+                64,
+                16
+              ]
+            },
+            {
+              "name": "devil-gpu",
+              "backend": "gpu",
+              "tier": "med",
+              "res": [
+                58,
+                91
+              ],
+              "stateRes": [
+                116,
+                182
+              ],
+              "k": 2,
+              "dx": 0.041379310344827586,
+              "jacobi": 8,
+              "jacobiGranted": 8,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 3,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.58,
+              "hz": 60,
+              "passesPerStep": 15,
+              "steps": 73,
+              "vramKB": 469.578125,
+              "allocatedKB": 469.578125,
+              "cpuMsStep": {
+                "p50": 0.3999999761581421,
+                "p95": 0.5
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 1,
+              "anchorShift": null,
+              "mixWeight": 1,
+              "activeRes": [
+                58,
+                91
+              ],
+              "activeStateRes": [
+                116,
+                182
+              ]
+            }
+          ],
+          "totalAllocatedKB": 549.58,
+          "totalStepPasses": 15
+        },
+        "low": {
+          "sims": [
+            {
+              "name": "wake-cpu",
+              "cpuMs": 0.6027,
+              "cpuPassesPerStep": 9,
+              "backend": "cpu",
+              "tier": "low",
+              "res": [
+                48,
+                12
+              ],
+              "stateRes": [
+                48,
+                12
+              ],
+              "k": 1,
+              "dx": 0.20833333333333334,
+              "jacobi": 3,
+              "jacobiGranted": 3,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 3,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.42,
+              "hz": 30,
+              "passesPerStep": 0,
+              "steps": 37,
+              "vramKB": 37.375,
+              "allocatedKB": 36.015625,
+              "cpuMsStep": {
+                "p50": 1,
+                "p95": 3.0999999940395355
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 0,
+              "anchorShift": null,
+              "mixWeight": 0.25,
+              "activeRes": [
+                48,
+                12
+              ],
+              "activeStateRes": [
+                48,
+                12
+              ]
+            },
+            {
+              "name": "devil-gpu",
+              "backend": "gpu",
+              "tier": "low",
+              "res": [
+                38,
+                61
+              ],
+              "stateRes": [
+                76,
+                122
+              ],
+              "k": 2,
+              "dx": 0.06315789473684211,
+              "jacobi": 4,
+              "jacobiGranted": 4,
+              "granted": true,
+              "present": true,
+              "offReason": null,
+              "epoch": 3,
+              "tierSwitchPasses": 0,
+              "vorticity": 0.58,
+              "hz": 30,
+              "passesPerStep": 10,
+              "steps": 37,
+              "vramKB": 210.67578125,
+              "allocatedKB": 210.677734375,
+              "cpuMsStep": {
+                "p50": 0.699999988079071,
+                "p95": 1
+              },
+              "overflow": 0,
+              "note": "",
+              "fallbackLevel": 1,
+              "anchorShift": null,
+              "mixWeight": 0.25,
+              "activeRes": [
+                38,
+                61
+              ],
+              "activeStateRes": [
+                76,
+                122
+              ]
+            }
+          ],
+          "totalAllocatedKB": 246.69,
+          "totalStepPasses": 10
+        }
+      }
+    },
+    "d13": {
+      "readings": {
+        "mid": {
+          "high": {
+            "peakBrightPct": 1.085,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "med": {
+            "peakBrightPct": 0.96,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          },
+          "low": {
+            "peakBrightPct": 1.457,
+            "peakFlashesPerS": 0,
+            "alarms": 0
+          }
+        },
+        "close": {
+          "high": {
+            "peakBrightPct": 3.068,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "med": {
+            "peakBrightPct": 2.856,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          },
+          "low": {
+            "peakBrightPct": 3.008,
+            "peakFlashesPerS": 1,
+            "alarms": 0
+          }
+        }
+      },
+      "bright_by_cam": {
+        "low": {
+          "D13-wind": {
+            "mid": 1.457,
+            "close": 3.008
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 1
+          },
+          "scene": {
+            "mid": 1.457,
+            "close": 3.008
+          }
+        },
+        "high": {
+          "D13-wind": {
+            "mid": 1.085,
+            "close": 3.068
+          },
+          "flashes": {
+            "mid": 1,
+            "close": 1
+          },
+          "scene": {
+            "mid": 1.085,
+            "close": 3.068
+          }
+        },
+        "med": {
+          "D13-wind": {
+            "mid": 0.96,
+            "close": 2.856
+          },
+          "flashes": {
+            "mid": 0,
+            "close": 1
+          },
+          "scene": {
+            "mid": 0.96,
+            "close": 2.856
+          }
+        }
+      },
+      "bright_limit_pct": 8,
+      "overdraw_limit_with_margin": {
+        "high": 4,
+        "med": 3,
+        "low": 2
+      },
+      "meta": {
+        "tiers": {
+          "high": {
+            "wakeGrid": [
+              96,
+              24
+            ],
+            "devilGrid": [
+              77,
+              122
+            ],
+            "devilHz": 60,
+            "leaves": 40,
+            "speedLines": 10,
+            "distortion": true,
+            "visible090": true,
+            "hitDiffPx": 55221,
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 19,
+              "budget": 64,
+              "allocatedKB": 1003.3,
+              "vramCapKB": 3480,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            }
+          },
+          "med": {
+            "wakeGrid": [
+              64,
+              16
+            ],
+            "devilGrid": [
+              58,
+              91
+            ],
+            "devilHz": 60,
+            "leaves": 24,
+            "speedLines": 8,
+            "distortion": true,
+            "visible090": true,
+            "hitDiffPx": 53883,
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 15,
+              "budget": 44,
+              "allocatedKB": 549.6,
+              "vramCapKB": 2600,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            }
+          },
+          "low": {
+            "wakeGrid": [
+              48,
+              12
+            ],
+            "devilGrid": [
+              38,
+              61
+            ],
+            "devilHz": 30,
+            "leaves": 12,
+            "speedLines": 6,
+            "distortion": false,
+            "visible090": true,
+            "hitDiffPx": 35109,
+            "fluidMeta": {
+              "ok": true,
+              "stepPasses": 10,
+              "budget": 24,
+              "allocatedKB": 246.7,
+              "vramCapKB": 1740,
+              "framePasses": null,
+              "simsPeak": null
+            },
+            "nan": {
+              "ok": true,
+              "nan": 0
+            }
+          }
+        },
+        "blade": {
+          "diffPx": 11154,
+          "maxFieldError": 0,
+          "maxWindSpeed": 14.39822275672285,
+          "wakeLag": 1.8414,
+          "gate": {
+            "spawns": 1,
+            "casts": 1,
+            "rejects": 0,
+            "approved": 1,
+            "lastGrantT": 0.8333333333333343,
+            "activeWake": 1,
+            "activeDevils": 1
+          },
+          "wakeFade260": 0,
+          "recycles": {
+            "7.0": {
+              "ok": true,
+              "mean": 0.0,
+              "fracOver": 0.0,
+              "max": 0.0
+            },
+            "7.1": {
+              "ok": true,
+              "mean": 0.0,
+              "fracOver": 0.0,
+              "max": 0.0
+            }
+          }
+        },
+        "devil": {
+          "pixelShape": {
+            "ok": true,
+            "skirtPx": 217,
+            "neckPx": 58,
+            "topPx": 79.8,
+            "rows": 256
+          },
+          "simCoverage": {
+            "ok": true,
+            "coverage": 0.4952,
+            "rowFrac": 1.0,
+            "nonzeroPx": 11957
+          },
+          "exitCut": {
+            "ok": true,
+            "cols": 156,
+            "stripFrac": 0.295,
+            "spread": 246,
+            "quadH": 276
+          },
+          "bands": {
+            "ok": true,
+            "peaks": 3,
+            "bins": [
+              4,
+              11,
+              13
+            ],
+            "pixels": 19550,
+            "hist": [
+              0,
+              7,
+              232,
+              592,
+              8124,
+              101,
+              579,
+              907,
+              916,
+              419,
+              157,
+              5538,
+              0,
+              1978,
+              0,
+              0
+            ]
+          },
+          "rotations": {
+            "high": {
+              "shifts": [
+                0,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              "sameSignRatio": 1.0,
+              "nonzero": 8
+            },
+            "med": {
+              "shifts": [
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                0,
+                0,
+                2
+              ],
+              "sameSignRatio": 1.0,
+              "nonzero": 4
+            },
+            "low": {
+              "shifts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                1,
+                1,
+                1
+              ],
+              "sameSignRatio": 1.0,
+              "nonzero": 4
+            }
+          },
+          "angularSignRatio": 1
+        },
+        "layers": {
+          "wake": {
+            "ok": true,
+            "url": "72dd6df0",
+            "runtime": "72dd6df0",
+            "layersReadBack": [
+              "wake"
+            ]
+          },
+          "devil": {
+            "ok": true,
+            "url": "f1087d9c",
+            "runtime": "f1087d9c",
+            "layersReadBack": [
+              "devil",
+              "spiral"
+            ]
+          }
+        },
+        "matrix": {
+          "s3-mid-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 1.663,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s3-mid-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 1.671,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s3-mid-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 1.598,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s3-close-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 4.188,
+            "flashes": 3,
+            "alarms": 0
+          },
+          "s3-close-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 3.939,
+            "flashes": 2,
+            "alarms": 0
+          },
+          "s3-close-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 4.047,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s3-noon-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 1.777,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s3-noon-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 1.709,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s3-noon-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 1.687,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s7-mid-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 1.652,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s7-mid-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 1.592,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s7-mid-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 1.584,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s7-close-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 4.297,
+            "flashes": 3,
+            "alarms": 0
+          },
+          "s7-close-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 4.091,
+            "flashes": 2,
+            "alarms": 0
+          },
+          "s7-close-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 4.064,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s7-noon-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 1.788,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s7-noon-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 1.682,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s7-noon-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 1.714,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s11-mid-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 1.676,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s11-mid-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 1.641,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s11-mid-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 1.592,
+            "flashes": 2,
+            "alarms": 0
+          },
+          "s11-close-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 4.259,
+            "flashes": 3,
+            "alarms": 0
+          },
+          "s11-close-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 3.931,
+            "flashes": 2,
+            "alarms": 0
+          },
+          "s11-close-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 3.939,
+            "flashes": 1,
+            "alarms": 0
+          },
+          "s11-noon-g0.3": {
+            "ok": true,
+            "gate": {
+              "spawns": 28,
+              "casts": 25,
+              "rejects": 18,
+              "approved": 7,
+              "lastGrantT": 8.033333333333312,
+              "activeWake": 23,
+              "activeDevils": 23
+            },
+            "bright": 1.777,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s11-noon-g0.5": {
+            "ok": true,
+            "gate": {
+              "spawns": 17,
+              "casts": 15,
+              "rejects": 10,
+              "approved": 5,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 14,
+              "activeDevils": 14
+            },
+            "bright": 1.682,
+            "flashes": 0,
+            "alarms": 0
+          },
+          "s11-noon-g1.0": {
+            "ok": true,
+            "gate": {
+              "spawns": 9,
+              "casts": 8,
+              "rejects": 4,
+              "approved": 4,
+              "lastGrantT": 7.833333333333311,
+              "activeWake": 7,
+              "activeDevils": 7
+            },
+            "bright": 1.679,
+            "flashes": 0,
+            "alarms": 0
+          }
+        }
+      }
+    }
+  }
+}

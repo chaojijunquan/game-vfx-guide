@@ -382,6 +382,199 @@ const FIGS = {
     b += T(20, 380, 'AP03 只抬到约 (60, 90, 153)，vfx_probe 抓不到，要看实验室 FULLSCREEN_FLASH 警报或 mean_rel_lum 陡升；AP04 灰 80 底上被抬到约 141。', { size: 12, cls: 'mut' });
     return fig('反例静态帧条：全屏闪类（AP01 · AP03 · AP04）', '整帧改色、全屏叠层一律 P0；改写成局部、降亮或减闪模式下关闭', svg(1000, 392, b),
       '反例与改写：skills/game-vfx-eval/references/anti-pattern-gallery.md AP01–AP04；出处登记：source-notes/vfx-matrix.md §6.7。AP02 与 AP01 同类，略。');
+  },
+  // ---- fig15 面片流体单步 Pass 链与半浮点格式 ----
+  fig15() {
+    const acc = css('--acc'), hi = css('--hi'), ok = css('--ok');
+    let b = '';
+    // 左：半浮点渲染目标与多分辨率约定
+    b += box(20, 20, 232, 238, { stroke: acc });
+    b += T(34, 48, '渲染目标与半浮点格式', { size: 15, weight: 700 });
+    const rts = [
+      ['速度场 u\'', 'RG16F · nx × ny（双缓冲）'],
+      ['状态场 S', 'RGBA16F · k·nx × k·ny（k=2–4）'],
+      ['压力 / 散度', 'R16F · nx × ny（暖启动 0.8）'],
+      ['旋度 curl', 'R16F（high/med；low 现算）'],
+      ['障碍 SDF', 'RGBA16F（静态烘焙 + 4 动态）']
+    ];
+    rts.forEach(([k, v], i) => {
+      const y = 76 + i * 36;
+      b += T(34, y, k, { size: 13, weight: 700, cls: 'acc' }) + T(34, y + 16, v, { size: 11.5, cls: 'mut' });
+    });
+    b += `<path class="arrowAcc" d="M254,84 L284,84"/>`;
+    // 上排 3 步
+    const r1 = [
+      ['① 障碍 SDF 与边界', 'statics 烘焙 + ≤4 动态体', '球/胶囊/环/杯/新月；贴边 1.5 格清零'],
+      ['② 状态平流 + 反应', '单调三次 · 4 子步防人字纹', '燃烧冷却 + reaction 钩子 + 出口侵蚀'],
+      ['③ 速度平流 + 外力', 'u\' 自平流 + 浮力/烟重', '涡量约束 + 环境风 + 运动参照系 + 冲量']
+    ];
+    r1.forEach(([h, a, c], i) => {
+      const x = 286 + i * 238;
+      b += box(x, 20, 218, 108) + T(x + 12, 46, h, { size: 14, weight: 700 }) + T(x + 12, 72, a, { size: 12.5 }) + T(x + 12, 96, c, { size: 11, cls: 'mut' });
+      if (i < 2) b += `<path class="arrow" d="M${x + 220},74 L${x + 236},74"/>`;
+    });
+    // 折返箭头 ③ → ④
+    b += `<path class="arrow" d="M871,130 C871,146 395,134 395,148"/>`;
+    // 下排 3 步
+    const r2 = [
+      ['④ 散度 + Jacobi 投影', '一致 D∘G · 迭代 20 / 12 / 6', '残差 ≤ 0.54/0.54/0.71 · 闭腔 |p|≤0.28'],
+      ['⑤ 减压力梯度', 'u\'\' = u\' − ∇p', '固体内速度归零 · open 零法向梯度'],
+      ['⑥ 显示材质（displayNodes）', 'FIRE_RAMP_S4 / smokeShade', 'water / fluidDustMaterial · 非加法烟']
+    ];
+    r2.forEach(([h, a, c], i) => {
+      const x = 286 + i * 238;
+      b += box(x, 150, 218, 108, i === 2 ? { stroke: hi } : {}) + T(x + 12, 176, h, { size: 14, weight: 700 }) + T(x + 12, 202, a, { size: 12.5 }) + T(x + 12, 226, c, { size: 11, cls: 'mut' });
+      if (i < 2) b += `<path class="arrow" d="M${x + 220},204 L${x + 236},204"/>`;
+    });
+    // 底部：stepPassBudget 登记表与三档预算栏
+    b += box(20, 276, 960, 108);
+    b += T(34, 302, '每步 Pass 登记表（fluidRegistry）与三档硬预算', { size: 14, weight: 700, fill: ok });
+    b += lines(34, 326, [
+      '• 同 director 共享 stepPassBudget：high 64 / med 44 / low 24 pass；单特效 85% 显存上限：3480 / 2600 / 1740 KB（Jacobi 下限 8 / 6 / 4）。',
+      '• acquire() → { ok, jacobi } 按剩余预算动态批复；池满或放不下 Jacobi 下限时自动走贴图退路（如 D11 连放退回 D1 冲击），运行中换档整池重排。',
+      '• 数值护栏：ε 减法耗散（HALF_EPS = 2⁻¹⁴）、速度/温度/标量封顶（40 / 8 / 16）、GPU 与 CPU 双后端同式对拍（fluid_check.py）。'
+    ], { size: 12, lh: 20 });
+    return fig('面片流体单步 Pass 链与半浮点格式（fluid-sim.js / fluid-passes.js）', '2D Stable Fluids 跑在面向相机的面片上：多分辨率半浮点目标 + 4 子步反应 + 登记表硬限每步 pass', svg(1000, 396, b),
+      '常数与实现：code/threejs/fluid/fluid-core.js（FLUID_TIERS、SOURCE_SUBSTEPS、fluidRegistry）、fluid-passes.js、fluid-sim.js、fluid-material.js；设计书 FLUID-DESIGN §4、§6。');
+  },
+  // ---- fig16 FluidSlab 朝向、运动倾斜与俯视盖片 ----
+  fig16() {
+    const acc = css('--acc'), hi = css('--hi'), ok = css('--ok'), mut = css('--mut'), ln = css('--line');
+    let b = '';
+    // 左栏 ①：竖立公告板 + yaw 阻尼 + 贴地软淡 + 出口侵蚀带
+    b += box(20, 20, 306, 304) + T(34, 46, '① 竖立公告板与贴地 / 出口软边', { size: 14.5, weight: 700 });
+    // 示意：地面线 + 竖直面片 + 出口侵蚀虚线框 + 相机视线
+    b += `<line x1="40" y1="204" x2="306" y2="204" style="stroke:${ln};stroke-width:2"/>` + T(266, 220, 'groundY', { size: 11, cls: 'mut' });
+    b += `<rect x="138" y="84" width="94" height="120" rx="3" style="fill:${acc};fill-opacity:0.14;stroke:${acc};stroke-width:1.8"/>`;
+    b += `<rect x="148" y="96" width="74" height="96" rx="2" style="fill:none;stroke:${hi};stroke-dasharray:4 3;stroke-width:1.4"/>`;
+    b += `<rect x="138" y="190" width="94" height="14" style="fill:${ok};fill-opacity:0.25"/>`;
+    b += `<circle cx="62" cy="144" r="6" style="fill:${hi}"/>` + T(40, 166, '相机', { size: 11.5, cls: 'mut' });
+    b += `<path class="arrow" d="M70,144 L132,144"/>` + T(84, 136, 'yaw', { size: 11, cls: 'mut' });
+    b += T(185, 76, '出口侵蚀带（band 0.15–0.24）', { size: 11, fill: hi, anchor: 'middle' });
+    b += T(185, 201, 'groundSoft', { size: 10.5, fill: ok, anchor: 'middle', weight: 700 });
+    b += lines(34, 242, [
+      '• yaw 阻尼转向（或 fixed 转过 >35° 解锁）',
+      '• 底部 groundSoft 淡出，消除地面硬直切',
+      '• 开放边缘加噪声侵蚀，不露矩形片轮廓',
+      '• ground 水平模式用于 D10 溪流 / D13 尾流'
+    ], { size: 11.8, lh: 19, cls: 'mut' });
+
+    // 中栏 ②：沿速度面片 mode:'velocity' 与迎面缩短
+    b += box(346, 20, 308, 304) + T(360, 46, '② 沿速度面片与迎面缩短', { size: 14.5, weight: 700 });
+    // 上半：侧飞
+    b += T(362, 68, '侧飞：|v⊥| / |v| ≥ 0.25（motionScale = 1）', { size: 11.5, weight: 700, cls: 'acc' });
+    b += `<rect x="374" y="86" width="166" height="42" rx="4" style="fill:${acc};fill-opacity:0.16;stroke:${acc};stroke-width:1.6"/>`;
+    b += `<circle cx="508" cy="107" r="7.5" style="fill:${acc}"/>`;
+    b += `<path class="arrowAcc" d="M518,107 L578,107"/>` + T(584, 111, 'T = v⊥', { size: 11.5, cls: 'acc', weight: 700 });
+    b += `<path class="arrow" d="M508,97 L508,82"/>` + T(515, 84, 'B', { size: 11, cls: 'mut' });
+    b += T(436, 111, '拖尾区（anchor 75%）', { size: 10.5, cls: 'mut', anchor: 'middle' });
+    // 下半：迎面退化
+    b += T(362, 148, '迎面：|v⊥| / |v| < 0.25（cam=fps 退化）', { size: 11.5, weight: 700, fill: hi });
+    b += `<rect x="446" y="168" width="44" height="48" rx="4" style="fill:${hi};fill-opacity:0.18;stroke:${hi};stroke-width:1.6"/>`;
+    b += `<circle cx="468" cy="192" r="8" style="fill:${acc}"/>`;
+    b += `<path class="arrow" d="M468,182 L468,162"/>` + T(500, 188, 'L 回落屏幕上方向', { size: 11, cls: 'mut' });
+    b += T(500, 206, 'F × |v⊥|/|v| 缩短', { size: 11, fill: hi, weight: 700 });
+    b += lines(360, 242, [
+      '• 右手正交基：T = normalize(v⊥)，B = V × T',
+      '• 迎面直飞自动收短投影，不露拉长薄片',
+      '• D11 实测：fps 宽 21 px vs 侧视 164 px',
+      '• 静止蓄力对齐出手方向，发射零转向跳变'
+    ], { size: 11.8, lh: 19, cls: 'mut' });
+
+    // 右栏 ③：55°–72° 俯仰向俯视盖片过渡
+    b += box(674, 20, 306, 304) + T(688, 46, '③ 55°–72° 俯视盖片过渡（cap）', { size: 14.5, weight: 700 });
+    // 仰角扇区图
+    const ox = 720, oy = 198, R = 104;
+    b += `<line x1="${ox}" y1="${oy}" x2="${ox + R + 18}" y2="${oy}" style="stroke:${ln};stroke-width:1.6"/>`;
+    b += `<line x1="${ox}" y1="${oy}" x2="${ox}" y2="${oy - R - 14}" style="stroke:${ln};stroke-width:1.6"/>`;
+    // 55° 射线与 72° 射线
+    const rad = (d) => d * Math.PI / 180;
+    const p55 = [ox + R * Math.cos(rad(55)), oy - R * Math.sin(rad(55))];
+    const p72 = [ox + R * Math.cos(rad(72)), oy - R * Math.sin(rad(72))];
+    b += `<path d="M${ox},${oy} L${p55[0].toFixed(1)},${p55[1].toFixed(1)} A${R},${R} 0 0 0 ${p72[0].toFixed(1)},${p72[1].toFixed(1)} Z" style="fill:${acc};fill-opacity:0.25"/>`;
+    b += `<path d="M${ox},${oy} L${p72[0].toFixed(1)},${p72[1].toFixed(1)} A${R},${R} 0 0 0 ${ox},${oy - R} Z" style="fill:${ok};fill-opacity:0.25"/>`;
+    b += `<line x1="${ox}" y1="${oy}" x2="${p55[0].toFixed(1)}" y2="${p55[1].toFixed(1)}" style="stroke:${acc};stroke-width:1.6;stroke-dasharray:4 3"/>`;
+    b += `<line x1="${ox}" y1="${oy}" x2="${p72[0].toFixed(1)}" y2="${p72[1].toFixed(1)}" style="stroke:${ok};stroke-width:1.6"/>`;
+    b += T(ox + R + 16, oy + 4, '0°', { size: 11, cls: 'mut' }) + T(ox - 12, oy - R - 10, '90°', { size: 11, cls: 'mut' });
+    b += T(p55[0] + 6, p55[1] + 4, '55° 起混', { size: 11, cls: 'acc', weight: 700 });
+    b += T(p72[0] + 8, p72[1] - 4, '72° 全盖', { size: 11, fill: ok, weight: 700 });
+    // 水平盖片小示意
+    b += `<ellipse cx="904" cy="148" rx="46" ry="18" style="fill:${ok};fill-opacity:0.22;stroke:${ok};stroke-width:1.6"/>`;
+    b += T(904, 152, '水平盖片', { size: 11.5, fill: ok, anchor: 'middle', weight: 700 });
+    b += T(904, 180, '种子偏心 + 径向柔边', { size: 11, cls: 'mut', anchor: 'middle' });
+    b += lines(688, 242, [
+      '• 0°–55°：只画竖立面片（cap 权重 = 0）',
+      '• 55°–72°：竖片渐隐、水平盖片平滑接管',
+      '• 72°–90°（cam=top）：防竖片缩成纸片刀口',
+      '• 仅对火焰/尘柱按需开启（如 D9 火盆）'
+    ], { size: 11.8, lh: 19, cls: 'mut' });
+
+    // 底注栏
+    b += box(20, 338, 960, 44);
+    b += T(34, 365, '统一规范：setMaterials 先于 addMesh · 渲染顺序 RENDER_ORDER（烟 0 / 火 5）· 调试视图 ?view=sim 切换只走 slab.swapMaterial(mesh, next)', { size: 12.5, cls: 'mut' });
+    return fig('FluidSlab 朝向、运动倾斜与俯视盖片（fluid-billboard.js）', '一套面片容器覆盖竖立火盆、沿速度火球、俯视盖片过渡与水平水面，消除刀口穿帮与底边硬切', svg(1000, 394, b),
+      '实现：code/threejs/fluid/fluid-billboard.js（FluidSlab、cap 过渡）、fluid-core.js（yawStep / pitchPolicy / motionTilt）、recipes/fireball-core.js（velocityBasis）。');
+  },
+  // ---- fig17 环境来流、运动参照系与出口世界系接力 ----
+  fig17() {
+    const acc = css('--acc'), hi = css('--hi'), ok = css('--ok'), mut = css('--mut'), ln = css('--line');
+    let b = '';
+    // 左半：速度分解 + carry 急停甩过头曲线
+    b += box(20, 20, 470, 338) + T(36, 48, '① 环境来流与运动参照系（§4.4）', { size: 15, weight: 700 });
+    b += box(36, 62, 438, 60, { stroke: acc, r: 6 });
+    b += T(255, 86, '平流合速度  v_adv = A + u\' − F', { size: 15, weight: 700, cls: 'acc', anchor: 'middle' });
+    b += T(255, 108, 'A 环境来流（setAmbient） · u\' 求解扰动 · F = gain·v_frame（|F|≤9）', { size: 11.5, cls: 'mut', anchor: 'middle' });
+
+    // 急停甩过头波形图
+    b += T(36, 146, 'carry 快起慢落低通（τ = 0.16 s）造急停甩过头', { size: 13, weight: 700 });
+    const gx = 54, gy = 256, gw = 404, gh = 92;
+    b += `<line x1="${gx}" y1="${gy}" x2="${gx + gw}" y2="${gy}" style="stroke:${ln};stroke-width:1.4"/>`;
+    b += `<line x1="${gx}" y1="${gy}" x2="${gx}" y2="${gy - gh}" style="stroke:${ln};stroke-width:1.4"/>`;
+    // 发射体速度阶跃（蓝色虚线）
+    b += `<path d="M${gx},${gy} L${gx + 40},${gy} L${gx + 52},${gy - 72} L${gx + 210},${gy - 72} L${gx + 218},${gy} L${gx + gw},${gy}" style="fill:none;stroke:${hi};stroke-width:2;stroke-dasharray:5 3"/>`;
+    // carry 随动动量低通曲线（橙色实线：快起、急停后慢落拖出甩过头）
+    b += `<path d="M${gx},${gy} L${gx + 40},${gy} C${gx + 55},${gy - 56} ${gx + 75},${gy - 66} ${gx + 210},${gy - 68} C${gx + 252},${gy - 64} ${gx + 298},${gy - 18} ${gx + 392},${gy - 2}" style="fill:none;stroke:${acc};stroke-width:2.6"/>`;
+    // 急停标线
+    b += `<line x1="${gx + 214}" y1="${gy - gh + 4}" x2="${gx + 214}" y2="${gy}" style="stroke:${ok};stroke-width:1.4;stroke-dasharray:3 3"/>`;
+    b += T(gx + 218, gy - gh + 14, '急停时刻（F → 0）', { size: 11, fill: ok, weight: 700 });
+    b += T(gx + 130, gy - 78, '发射体速度 v_frame', { size: 11, fill: hi, anchor: 'middle' });
+    b += T(gx + 318, gy - 44, '随动余速甩过头', { size: 11.5, cls: 'acc', weight: 700, anchor: 'middle' });
+    b += T(gx + gw - 4, gy + 16, 't →', { size: 11, cls: 'mut', anchor: 'end' });
+    b += lines(36, 288, [
+      '• 沿运动方向「只补不减」（PULL_KEEP_REF = 0.4 m/s）：',
+      '  急停瞬间保留气体前冲惯性，随后随低通自然回正（如 D9 火把）',
+      '• D10 溪流用 A = [1.2, 0, 0] + 势流初值直接开流，无需入流边'
+    ], { size: 11.8, lh: 19, cls: 'mut' });
+
+    // 右半：锚点漂移 + 出口侵蚀 → K01 世界系接力
+    b += box(510, 20, 470, 338) + T(526, 48, '② 锚点漂移与出口世界系接力（§4.8）', { size: 15, weight: 700 });
+    // 面片 + 侵蚀带 + 出口事件 + K01 世界系烟团
+    b += `<rect x="536" y="76" width="166" height="128" rx="4" style="fill:${acc};fill-opacity:0.12;stroke:${acc};stroke-width:1.8"/>`;
+    b += `<rect x="668" y="76" width="34" height="128" style="fill:${hi};fill-opacity:0.20"/>`;
+    b += `<line x1="668" y1="76" x2="668" y2="204" style="stroke:${hi};stroke-dasharray:4 3;stroke-width:1.5"/>`;
+    b += T(600, 96, '流体面片内', { size: 12, weight: 700, anchor: 'middle' });
+    b += T(600, 116, 'PlumeTracker', { size: 11.5, cls: 'acc', anchor: 'middle' });
+    b += T(600, 134, '锚点漂移 ≤ max', { size: 11, cls: 'mut', anchor: 'middle' });
+    b += T(600, 152, '（火盆 0.30 / 火把 0.38 m）', { size: 10.5, cls: 'mut', anchor: 'middle' });
+    b += T(685, 194, '侵蚀带', { size: 10.5, fill: hi, anchor: 'middle', weight: 700 });
+    // 出口箭头与 K01 烟团
+    b += `<path class="arrowAcc" d="M686,128 L758,128"/>` + T(722, 118, 'exits()', { size: 11.5, cls: 'acc', weight: 700, anchor: 'middle' });
+    b += `<circle cx="792" cy="128" r="24" style="fill:${mut};fill-opacity:0.22;stroke:${mut};stroke-dasharray:3 2"/>`;
+    b += `<circle cx="848" cy="118" r="30" style="fill:${mut};fill-opacity:0.18;stroke:${mut};stroke-dasharray:3 2"/>`;
+    b += `<circle cx="914" cy="108" r="34" style="fill:${mut};fill-opacity:0.12;stroke:${mut};stroke-dasharray:3 2"/>`;
+    b += T(854, 172, 'K01 世界系接力烟团（普通混合）', { size: 12, weight: 700, anchor: 'middle' });
+    b += T(854, 190, '出生 α=0 过带淡入 · 留在世界飘散', { size: 11, cls: 'mut', anchor: 'middle' });
+    b += box(526, 214, 438, 128, { r: 6 });
+    b += T(540, 238, '防硬切与防鼓包四条硬规', { size: 13, weight: 700, fill: ok });
+    b += lines(540, 260, [
+      '1. 烟团只从 slab.plume.exits() 出生，位置/速度/浓度同源',
+      '2. 颜色统一走核心 smokeShade / SMOKE_LOOK，不另写常数',
+      '3. 连续性：outer/inner 中位数 ∈ [0.3, 1.5]，maxBulge ≤ 1.2',
+      '4. ?handoff=0 与 ?layers= 只改显示，发射与随机流逐位不变'
+    ], { size: 11.8, lh: 20 });
+
+    return fig('环境来流、运动参照系与出口世界系接力', '把风与运动折进平流合速度，急停由低通余速自然甩出；出面片的烟交给 K01 在世界空间无鼓包接力', svg(1000, 372, b),
+      '实现：code/threejs/fluid/fluid-core.js（frameVelocities、PlumeTracker、CARRY_TAU、PULL_KEEP_REF、SMOKE_LOOK）；验证：tests/browser/lab_sections/common.py（exit_cut_metrics、handoff_continuity）。');
   }
 };
 

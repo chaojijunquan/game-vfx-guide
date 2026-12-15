@@ -16,7 +16,7 @@ description: >-
 
 - 上限表、红线、字段怎么填：[references/budget-tiers.md](references/budget-tiers.md)
 - 超标后先砍什么：[references/degrade-ladder.md](references/degrade-ladder.md)
-- 外部仓实测与本仓 D1–D8 实测：[references/perf-data.md](references/perf-data.md)
+- 外部仓实测与本仓 D1–D8 及 D9–D13 流体实测：[references/perf-data.md](references/perf-data.md)
 - 自动降档参数与接法：[references/runtime-governor.md](references/runtime-governor.md)
 - 审计脚本：[scripts/vfx_budget_check.py](scripts/vfx_budget_check.py)，样例 [scripts/budget.example.json](scripts/budget.example.json)
 
@@ -25,6 +25,7 @@ description: >-
 1. **定平台和档**：`platform` 取 mobile / pc，`tier` 取设备实际跑的档（low / med / high）。拿不准设备时先按 high 写，运行时交给调速器。
    完成标准：JSON 头两个字段确定；手机跑 low 内容就填 mobile / low，不借 mobile / high 的宽上限。
 2. **填预算 JSON**：数从实测来（Director 的 `stats()`、`footprint()`、`textures()`，eval 的高亮屏占比与闪光时刻），不估。三条红线字段必填，没有闪光写 `[]`。
+   流体特效把 `_meta.fluid.rt_kb` 计入 `texture_kb`（≤ 85% 上限 3480 / 2600 / 1740 KB），核对每步 pass 合计 ≤ `stepPassBudget`（64 / 44 / 24）、显式 `grid` 的 CPU ms/步、`tier-off` 与名额满图集退路。
    完成标准：每个特效都有红线三字段和 `has_low_tier_fallback`；多个特效有闪光时都写 `start_ms`。
 3. **跑审计**：先 `python scripts/vfx_budget_check.py --self-test`，再 `python scripts/vfx_budget_check.py --input budget.json`（要 `--input`，位置参数会退出 2）。
    完成标准：拿到结论和退出码。0 = PASS；1 = FAIL 或 INCOMPLETE；2 = 读取失败或参数错。
@@ -42,6 +43,7 @@ description: >-
 - 改上限要写出处（原文、实测或「自定」加理由）；平台默认值的起点是 technical-artist 的那张表（draw call 150 / 2000，粒子 200 / 1000，overdraw 3 / 5）。
 - 脚本和样例不改；要改上限，在项目里另放一份上限表并在报告里写明差异。
 - 施法零分配、零新增着色器程序、光源数量固定；切档不重编译着色器。
+- 流体 overdraw 按 PC 4 / 3 / 2（移动 3 / 3 / 2）留余量，low 档优先用单张合并火烟材质替火+烟双层，并关闭独立折射/焦散层。
 
 ## 交回物
 

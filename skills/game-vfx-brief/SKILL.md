@@ -20,7 +20,7 @@ description: >-
 - [need-presets.md](references/need-presets.md)：逐个 N 的时长、节拍、预警规则、`hit` 建议值对照。
 - [translation-table.md](references/translation-table.md)：形容词 → 施工词。
 - [effect-anatomy.md](references/effect-anatomy.md)：六段时间结构、分层模板、元素色表、读图规则、红线。
-- [selection-questions.md](references/selection-questions.md)：选型 7 问、粒子路线、来源策略。
+- [selection-questions.md](references/selection-questions.md)：选型 7 问、粒子路线（含面片流体 vs 传统粒子/图集与 D9–D13 档位）、来源策略。
 - [templates/vfx-task-card.md](templates/vfx-task-card.md)：任务卡模板。
 
 ## 步骤
@@ -36,6 +36,7 @@ description: >-
    顿帧、震屏只写 `hit` 事件建议值，标「执行归 game-hit-feel-add」。
    完成标准：每条特效一行红线自检，全部有数值目标。
 5. **选型、预算档、来源策略**：答 selection-questions 的 7 问，定粒子路线、目标档 L / M / H、每特效粒子子上限、来源策略（复用 / 改造 / 自写）。
+   主角近中景特效（火盆、溪流、主役火球/爆燃、电离烟、尘卷，对应 D9–D13）选面片二维欧拉流体并写明 `stepPassBudget` 与 overdraw 4/3/2；高频连发或移动端 low 选传统粒子/图集或图集退路。
    完成标准：卡上有档位、子上限、来源策略三栏；来源策略只写方向，具体找哪个库由 game-vfx-add 第 1 步填实。
 6. **出卡**：按模板写任务卡，附 V1–V8 目标分和 budget JSON 草稿。
    完成标准：add 拿到卡能直接施工，budget 拿到 JSON 草稿能直接跑检查。

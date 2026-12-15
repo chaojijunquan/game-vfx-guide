@@ -375,7 +375,11 @@ BROWSER_CHECK = ROOT / "tests" / "browser" / "lab_check.py"
 # 实验室六项 + 引擎检查两种后端。早期只有 D1–D6 时本机约 6–8 分钟，原来给 1800 s；
 # 八个示范（D7、D8 补齐）后全量 lab_check 本机实测约 47 分钟，1800 s 会中途超时误判 FAIL，
 # 所以放宽到 5400 s（90 分钟，约 2 倍余量）。只改超时，检查项和阈值都没动。
-BROWSER_TIMEOUT_S = 5400
+# 流体 D9–D13（FLUID-DESIGN §0.3 第 2 条的写死判据：T_全量 + T_流体 > 0.85 × 5400 = 4590 s 才改 7200，只改超时）：
+# 2026-12-13 实测 T_全量 = 2799 s（verify_repo --allow-missing-assets --browser 整体墙钟，含 D9–D13 占位）；
+# T_流体 = 按 S-F11 吞吐与 §14 各节断言推算的五节合计 2314 s（按软上限 D9 10 分钟 + 四节各 6 分钟算是 2040 s）；
+# 合计 5113 s（按软上限 4839 s）> 4590 s 且 < 0.85 × 7200 = 6120 s，所以改成 7200。
+BROWSER_TIMEOUT_S = 7200
 
 
 def check_browser() -> None:

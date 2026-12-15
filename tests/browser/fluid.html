@@ -1,0 +1,1433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<link rel="icon" href="data:," />
+<title>流体核心对拍页（fluid_check 用）</title>
+<!--
+  不依赖实验室的最小页（FLUID-DESIGN v1.6 §12.3）：自己的渲染器，只引用 code/threejs/fluid/ 与 rng.js。
+  开关（每个参数在 URL 里只出现一次）：forceWebGL=1 · hook=<模块路径> · export=<导出名>（--hook 模式：动态 import 配方导出的 { tsl, cpu }）。
+  tests/browser/fluid_check.py 通过 window.__fluid 调各项检查，每项返回 JSON 读数，阈值在 Python 那边判。
+  Math.random 在任何模块载入前换成计数包装（rng.js 的 NATIVE_RANDOM 会抓到它），用来核对「运行期零新建对象」（generateUUID 调 Math.random）。
+-->
+<script>
+	window.__rand = 0;
+	( () => { const r = Math.random; Math.random = function () { window.__rand ++; return r(); }; } )();
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/demo/vendor/three/build/three.webgpu.js",
+    "three/webgpu": "/demo/vendor/three/build/three.webgpu.js",
+    "three/tsl": "/demo/vendor/three/build/three.tsl.js",
+    "three/addons/": "/demo/vendor/three/examples/jsm/",
+    "three.quarks": "/demo/vendor/three.quarks/dist/three.quarks.esm.js",
+    "three.quarks/webgpu": "/demo/vendor/three.quarks/dist/three.quarks.webgpu.esm.js",
+    "quarks.core": "/demo/vendor/quarks.core/dist/quarks.core.esm.js"
+  }
+}
+</script>
+<style>body { margin: 0; background: #000; } canvas { display: block; }</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { Fn, uv, texture, uniformArray, vec2, vec4, float, uint, int, ivec2, floor, screenCoordinate } from 'three/tsl';
+import * as C from '/code/threejs/fluid/fluid-core.js';
+import * as F from '/code/threejs/fluid/fluid-cpu.js';
+import { FluidSim, createFluidSim, detectHalfFloat, fluidDetected, cpuQuantizeFor } from '/code/threejs/fluid/fluid-sim.js';
+import { TEST_REACTION, pcgHashUNode, constPass, writeUniforms } from '/code/threejs/fluid/fluid-passes.js';
+import { sampleState, worldVelocity, obstacleFade, smokeLitNormal, smokeShade, fluidFireMaterials, fluidDebugMaterial } from '/code/threejs/fluid/fluid-material.js';
+
+const qs = new URLSearchParams( location.search );
+const forceWebGL = qs.get( 'forceWebGL' ) === '1';
+const renderer = new THREE.WebGPURenderer( { antialias: false, forceWebGL, trackTimestamp: false } );
+renderer.setSize( 256, 256 );
+renderer.setPixelRatio( 1 );
+document.body.append( renderer.domElement );
+await renderer.init();
+const backend = renderer.backend.isWebGLBackend ? 'webgl' : 'webgpu';
+const H = 1 / 60;
+// §4.7：启动时探测一次（按渲染器缓存），之后 createFluidSim('auto') 按结果选回退级别
+const DETECT = await detectHalfFloat( renderer );
+// CPU 参考的半精度量化跟着本机 GPU 写半浮点目标的舍入走（第 3 次返修：本机两后端都是向零截断，CPU 用就近舍入时端到端最大差 0.027 就是这个差）
+const CPU_Q = cpuQuantizeFor( renderer );
+const QF = C.halfQuantizer( CPU_Q );
+
+// ---------------------------------------------------------------------------
+// 工具
+// ---------------------------------------------------------------------------
+const nextFrame = () => new Promise( ( r ) => requestAnimationFrame( () => r() ) );
+const fnv = ( arr ) => {
+
+	const u8 = new Uint8Array( arr.buffer, arr.byteOffset, arr.byteLength );
+	let h = 0x811c9dc5;
+	for ( let i = 0; i < u8.length; i ++ ) h = Math.imul( h ^ u8[ i ], 16777619 ) >>> 0;
+	return h.toString( 16 );
+
+};
+
+/** 两份同配置的 sim：GPU（FluidSim）与 CPU（CpuSimCore，quantize 按本机 GPU 的舍入：'half' 或 'half-rtz'）。 */
+function pair( o ) {
+
+	const gpu = new FluidSim( renderer, Object.assign( { uploads: { velocity: true, state: true }, residualProbe: true }, o ) );
+	const cpu = new F.CpuSimCore( Object.assign( {}, o, { quantize: CPU_Q } ) );
+	for ( const s of [ gpu, cpu ] ) s.reset( o.seed ?? 11 );
+	return { gpu, cpu };
+
+}
+
+/** 每步同样的输入（源、碰撞体、风、参照系、反应参数、冲量）。 */
+function drive( s, k, o ) {
+
+	if ( o.sources ) s.setSources( o.sources );
+	if ( o.colliders ) s.setColliders( o.colliders( k ) );
+	if ( o.wind ) s.setAmbient( o.wind( k ) );
+	if ( o.move ) s.setFrameMotion( o.move( k ) );
+	if ( o.frame ) s.setFrame( o.frame( k ) );
+	if ( o.shift ) s.setAnchorShift( ...o.shift( k ) );
+	s.setReactionParams( [ 0.7, 0.1, 0, 0 ] );
+	if ( o.impulse && k % 7 === 3 ) s.impulse( o.impulse );
+
+}
+
+const seeded = ( seed ) => {
+
+	let a = seed >>> 0;
+	return () => ( ( a = Math.imul( a ^ ( a >>> 15 ), 0x2c1b3c6d ) + 0x9e3779b9 >>> 0 ) / 4294967296 );
+
+};
+
+/** 固定种子的光滑随机初值（速度 ≤ ~1.5 m/s、状态 0–1.5），两后端同一份。 */
+function randomInit( seed ) {
+
+	const r = seeded( seed );
+	const ph = Array.from( { length: 12 }, () => r() * 6.283 );
+	return {
+		velocity: ( x, y ) => [ 0.8 * Math.sin( 4.1 * x + ph[ 0 ] ) * Math.cos( 3.3 * y + ph[ 1 ] ) + 0.4 * Math.sin( 9.7 * y + ph[ 2 ] ), 0.7 * Math.cos( 5.2 * x + ph[ 3 ] ) * Math.sin( 2.9 * y + ph[ 4 ] ) + 0.3 ],
+		state: ( x, y ) => [ Math.max( 0, 1.2 * Math.sin( 6.1 * x + ph[ 5 ] ) * Math.sin( 5.3 * y + ph[ 6 ] ) ), Math.max( 0, 0.9 * Math.cos( 4.4 * x + ph[ 7 ] ) * Math.cos( 3.8 * y + ph[ 8 ] ) ),
+			0.5 + 0.4 * Math.sin( 7.7 * x + 3.1 * y + ph[ 9 ] ), 0.3 + 0.2 * Math.cos( 2.2 * x + ph[ 10 ] ) ],
+		project: false
+	};
+
+}
+
+/** 把 GPU 当前的速度、两份状态、压力（暖启动）读回写进 CPU（输入逐位相同），之后两边各走一步再比中间量。 */
+async function syncCpu( gpu, cpu ) {
+
+	const f = cpu.fluid, g = f.g;
+	const v = await gpu.probe( 'velocity' ), sc = await gpu.probe( 'state' ), sp = await gpu.probe( 'statePrev' ), p = await gpu.probe( 'pressure' );
+	const vel = f.vel[ f.vi ];
+	for ( let c = 0; c < g.nx * g.ny; c ++ ) {
+
+		vel[ c * 2 ] = v[ c * 4 ]; vel[ c * 2 + 1 ] = v[ c * 4 + 1 ];
+		f.p[ f.pi ][ c ] = p[ c * 4 ];
+
+	}
+
+	for ( let c = 0; c < g.sx * g.sy * 4; c ++ ) {
+
+		f.state[ f.si ][ c ] = sc[ c ];
+		f.state[ 1 - f.si ][ c ] = sp[ c ];
+
+	}
+
+}
+
+/**
+ * 着色器程序计数（第 2 次返修 P1：three r187 的 WebGPURenderer.Info 没有 programs 字段，原先读 renderer.info.programs 恒为 null、Python 见 None 就放行）。
+ * 改读渲染器内部的 Pipelines：programs.{vertex,fragment,compute} 按着色器源码去重缓存（两后端共用这一层），新源码 = 新编译；caches 是管线缓存（只记录）。
+ * 读不到就抛错，不返回 null（缺了这个计数「不重编译」就没有证据）。
+ */
+function programCount() {
+
+	const p = renderer._pipelines;
+	if ( ! p || ! p.programs || ! p.programs.fragment ) throw new Error( 'renderer._pipelines.programs 不存在：three 版本变了，programCount 要跟着改' );
+	return { stages: p.programs.vertex.size + p.programs.fragment.size + p.programs.compute.size, fragment: p.programs.fragment.size, caches: p.caches.size };
+
+}
+
+let controlSerial = 0;
+/** 对照：建一张源码前所未见的 pass 材质渲一次，programCount 必须增加（证明计数器能看见重编译）。 */
+async function recompileControl() {
+
+	const before = programCount();
+	controlSerial ++;
+	// 每次不同的字面常数直接写进着色器源码 → 新程序（constPass 用 uniform，源码与清零 pass 相同、不算新程序；也不用 Math.random，免得动计数）
+	const m = new THREE.NodeMaterial();
+	m.fragmentNode = vec4( float( 0.1 + controlSerial / 1024 ), float( 0.25 ), float( 0.5 ), float( 1 ) );
+	const rt = new THREE.RenderTarget( 4, 4, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+	const q = new THREE.QuadMesh( m );
+	renderer.setRenderTarget( rt ); q.render( renderer ); renderer.setRenderTarget( null );
+	await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 1, 1 );
+	const after = programCount();
+	rt.dispose(); m.dispose(); q.geometry.dispose();
+	return { before: before.stages, after: after.stages, detected: after.stages > before.stages };
+
+}
+
+/**
+ * 显示节点读回器（§12.3「换到 low 后的头两帧用显示材质同一个 sampleState 节点（含两步插值）读回」）：
+ * 构造时建一张 fragmentNode = sampleState(displayNodes, 像素心 uv) 的材质与 Float 目标，读回时按当前 stateSize setSize（不新建 three 对象）。
+ * mass() = 温度通道总和 × 状态像素面积（与 probe('state') 的质量同口径）。
+ */
+function displayReader( s ) {
+
+	const n = s.displayNodes();
+	const mat = new THREE.NodeMaterial();
+	mat.fragmentNode = sampleState( n, screenCoordinate.xy.div( n.stateSize ) );
+	const rt = new THREE.RenderTarget( 1, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+	const q = new THREE.QuadMesh( mat );
+	const read = async () => {
+
+		const g = s.grid();
+		rt.setSize( g.sx, g.sy );
+		renderer.setRenderTarget( rt ); q.render( renderer ); renderer.setRenderTarget( null );
+		const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, g.sx, g.sy );
+		let m = 0;
+		for ( let i = 0; i < buf.length; i += 4 ) m += buf[ i ];
+		return { mass: m * ( g.dx / g.k ) ** 2, mixWeight: n.mixWeight.value };
+
+	};
+
+	return { read, dispose: () => {
+
+		rt.dispose(); mat.dispose(); q.geometry.dispose();
+
+	} };
+
+}
+
+/** 半精度在 x 处的 ulp（次正规 2⁻²⁴）。 */
+const halfUlp = ( x ) => {
+
+	const a = Math.abs( x );
+	if ( a < 2 ** - 14 ) return 2 ** - 24;
+	return 2 ** ( Math.floor( Math.log2( a ) ) - 10 );
+
+};
+
+function maxDiff( a, astride, b, bstride, n, chans ) {
+
+	let m = 0, at = - 1, ulp = 0, mag = 0;
+	for ( let i = 0; i < n; i ++ ) for ( const c of chans ) {
+
+		const g = a[ i * astride + c ], e = b[ i * bstride + c ];
+		const d = Math.abs( g - e );
+		if ( ! ( d <= m ) ) {
+
+			m = d; at = i; mag = Math.abs( e );
+
+		}
+
+	}
+
+	// ulp：最大差处按该处 CPU 值的半精度 ulp 折算（只记录）
+	ulp = m / halfUlp( mag );
+	return { max: m, at, ulp, mag };
+
+}
+
+/** 同步后一步的逐 pass 读数：障碍、旋度、散度、压力、velocity''、velocity、状态。 */
+async function compareStep( gpu, cpu ) {
+
+	const f = cpu.fluid, g = f.g, nc = g.nx * g.ny, np = g.sx * g.sy;
+	const out = {};
+	out.obstacle = maxDiff( await gpu.probe( 'obstacle' ), 4, f.obs, 4, nc, [ 0, 1, 2 ] );
+	if ( C.FLUID_TIERS[ gpu.tier ].curl ) out.curl = maxDiff( await gpu.probe( 'curl' ), 4, f.curl, 1, nc, [ 0 ] );
+	out.divergence = maxDiff( await gpu.probe( 'divPre' ), 4, f.div, 1, nc, [ 0 ] );
+	out.pressure = maxDiff( await gpu.probe( 'pressure' ), 4, f.p[ f.pi ], 1, nc, [ 0 ] );
+	out.velocityProj = maxDiff( await gpu.probe( 'velocityPrev' ), 4, f.vel[ 1 - f.vi ], 2, nc, [ 0, 1 ] );
+	out.velocity = maxDiff( await gpu.probe( 'velocity' ), 4, f.velocity, 2, nc, [ 0, 1 ] );
+	out.state = maxDiff( await gpu.probe( 'state' ), 4, f.stateCur, 4, np, [ 0, 1, 2, 3 ] );
+	const vals = Object.values( out );
+	out.worst = Math.max( ...vals.map( ( r ) => r.max ) );
+	out.worstUlp = Math.max( ...vals.map( ( r ) => r.ulp ) );
+	return out;
+
+}
+
+// 逐 pass 对拍的几种配置（§12.3：k = 1 / 3 / 4、解析静态前倾 30° + 漂移、烘焙静态、动态碰撞体、盒平均浮力与膨胀、源 expand、测试反应钩子、出口侵蚀、low 噪声旋度）
+const T30 = ( () => {
+
+	const t = 30 * Math.PI / 180;
+	return { origin: [ - 0.5 + 0.12, 0, 0 ], T: [ 1, 0, 0 ], B: [ 0, Math.cos( t ), - Math.sin( t ) ], N: [ 0, Math.sin( t ), Math.cos( t ) ] };
+
+} )();
+const CONFIGS = {
+	k1: { size: [ 1, 1 ], tier: 'high', cellsPerM: 40, k: 1, channels: 'fire', boundary: { left: 'open', right: 'open', top: 'open', bottom: 'wall' },
+		sources: [ { at: [ 0, 0.2 ], r: [ 0.12, 0.05 ], fuel: 1.2, heat: 1.0, velocity: [ 0, 0.6 ], noise: 0.4, expand: 0.5 } ], wind: () => [ 0.4, 0, 0 ] },
+	k3hook: { size: [ 1, 1 ], tier: 'high', cellsPerM: 32, k: 3, channels: 'fire', reaction: TEST_REACTION, boundary: { left: 'open', right: 'open', top: 'open', bottom: 'open' },
+		sources: [ { at: [ 0, 0.25 ], r: [ 0.1, 0.06 ], fuel: 1.0, heat: 1.0, velocity: [ 0, 0.5 ], noise: 0.45 } ], move: ( k ) => [ k < 20 ? - 0.8 : 0, 0, 0 ],
+		impulse: { at: [ 0.1, 0.4 ], radius: 0.08, velocity: [ 0.3, 0.2 ], expand: 1.5, heat: 0.2, soot: 0.1 } },
+	k4cup: { size: [ 1.2, 1.1 ], tier: 'med', cellsPerM: 30, k: 4, channels: 'fire', statics: [ { kind: 'cup', at: [ 0, 0, 0 ], R: 0.3, height: 0.4, wall: 0.04 } ],
+		sources: [ { at: [ 0, 0.3 ], r: [ 0.18, 0.05 ], fuel: 1.2, heat: 1.0, velocity: [ 0, 0.5 ], noise: 0.4 } ], frame: () => T30, shift: () => [ 0.12, 0.3 ],
+		colliders: ( k ) => [ { kind: 'torus', at: [ 0.05 * Math.sin( k * 0.1 ), 0.55, 0 ], R: 0.15, r: 0.04, velocity: [ 0.3, 0, 0 ] } ] },
+	// 第 4 次返修：源回拉「只补不减」的扣减分支（发射体慢速横移、carry 目标 −0.1 m/s，随机初值里源区比目标快的格要扣），变异对照 'pull' 用它
+	k1pull: { size: [ 1, 1 ], tier: 'high', cellsPerM: 40, k: 1, channels: 'fire', boundary: { left: 'open', right: 'open', top: 'open', bottom: 'wall' },
+		sources: [ { at: [ 0, 0.3 ], r: [ 0.2, 0.12 ], fuel: 1.2, heat: 1.0, velocity: [ 0, 0.6 ], noise: 0.4 } ], move: () => [ - 0.2, 0, 0 ] },
+	k1stop: { exit: { top: { band: 0.15, noise: 0.9 } }, size: [ 1, 1 ], tier: 'high', cellsPerM: 40, k: 1, channels: 'fire',
+		sources: [ { at: [ 0, 0.3 ], r: [ 0.16, 0.08 ], fuel: 1.2, heat: 1.0, velocity: [ 0, 0.6 ], noise: 0.4 } ],
+		move: ( k ) => k < 9 ? [ - 1.2, 0.9, 0 ] : [ 0, 0, 0 ] },
+	lowBake: { size: [ 1, 0.8 ], tier: 'low', cellsPerM: 30, k: 4, channels: 'custom', mode: 'ground', statics: [ { bake: ( x, y ) => Math.hypot( x - 0.1, y - 0.35 ) - 0.08 } ],
+		sources: [ { at: [ - 0.2, 0.3 ], r: [ 0.1, 0.1 ], fuel: 0.5, heat: 1.0, soot: 0.6, velocity: [ 0.6, 0 ], noise: 0.3 } ], wind: () => [ 0.5, 0, 0 ] }
+};
+
+/** carry 目标低通状态（§4.4 方案 A，第 4 次返修）也随步号一起对齐：CPU 预热期不推进，不对齐的话第一次 step 会从「首步直取」重新起。 */
+function syncLP( gpu, cpu ) {
+
+	const l = gpu.carryLP;
+	cpu.carryLP = { on: l.on, ct: l.ct.slice(), fe: l.fe.slice() };
+
+}
+
+async function perPass( name, warmSteps = 12 ) {
+
+	const o = CONFIGS[ name ];
+	const { gpu, cpu } = pair( o );
+	gpu.warm();
+	for ( const s of [ gpu, cpu ] ) s.init( randomInit( 5 ) );
+	for ( let k = 0; k < warmSteps; k ++ ) {
+
+		drive( gpu, k, o );
+		gpu.step( H );
+		// CPU 预热期不推进、不喂输入（冲量会在 CPU 里排队到第一次 step），只对齐步号、时间与噪声偏移；数值之后被 GPU 读回覆盖
+		cpu.steps = gpu.steps; cpu.advanced = gpu.advanced; cpu.time = gpu.time; cpu.noiseOffset = gpu.noiseOffset.slice(); syncLP( gpu, cpu );
+
+	}
+
+	const rows = [];
+	for ( let r = 0; r < 3; r ++ ) {
+
+		await syncCpu( gpu, cpu );
+		const k = warmSteps + r;
+		drive( gpu, k, o ); drive( cpu, k, o );
+		const lowSkip = gpu.hzFor() <= 30 && gpu.steps % 2 === 1;
+		gpu.step( H ); cpu.step( H );
+		if ( lowSkip ) {
+
+			rows.push( { skipped: true } );
+			continue;
+
+		}
+
+		rows.push( await compareStep( gpu, cpu ) );
+
+	}
+
+	const live = rows.filter( ( r ) => ! r.skipped );
+	const worst = Math.max( ...live.map( ( r ) => r.worst ) ), worstUlp = Math.max( ...live.map( ( r ) => r.worstUlp ) );
+	gpu.dispose();
+	return { name, tier: o.tier, k: o.k, rows, worst, worstUlp };
+
+}
+
+// ---------------------------------------------------------------------------
+// 各项检查（window.__fluid.*）
+// ---------------------------------------------------------------------------
+const api = {
+	backend,
+	async detect() {
+
+		return detectHalfFloat( renderer );
+
+	},
+	/** S-F2 方向：在 (0.2, 0.2) 注入（冲量），读回最大值落在左下象限。 */
+	async direction() {
+
+		const s = createFluidSim( renderer, { size: [ 1, 1 ], tier: 'high', cellsPerM: 32, k: 1, channels: 'custom' } );
+		s.reset( 1 );
+		s.anchorUV = [ 0, 0 ];
+		s.impulse( { at: [ 0.2, 0.2 ], radius: 0.06, heat: 1, velocity: [ 0, 0 ] } );
+		s.step( H );
+		const st = await s.probe( 'state' ), g = s.grid();
+		let best = - 1, bi = 0, bj = 0;
+		for ( let j = 0; j < g.sy; j ++ ) for ( let i = 0; i < g.sx; i ++ ) if ( st[ ( j * g.sx + i ) * 4 ] > best ) {
+
+			best = st[ ( j * g.sx + i ) * 4 ]; bi = i; bj = j;
+
+		}
+
+		s.dispose();
+		return { ok: bi < g.sx / 2 && bj < g.sy / 2, at: [ bi, bj ], size: [ g.sx, g.sy ], peak: best };
+
+	},
+	perPass,
+	async perPassAll() {
+
+		const out = {};
+		for ( const n of Object.keys( CONFIGS ) ) out[ n ] = await perPass( n );
+		return out;
+
+	},
+	/** 端到端：关燃烧的光滑场 30 步逐点比；开燃烧的只比统计量（总量、质心、温度分位）。 */
+	async endToEnd() {
+
+		const smooth = { size: [ 1, 1 ], tier: 'high', cellsPerM: 32, k: 3, channels: 'custom', forces: { buoyancy: 1.5 },
+			sources: [ { at: [ 0, 0.25 ], r: [ 0.12, 0.08 ], fuel: 0, heat: 0.8, soot: 0.5, velocity: [ 0, 0.4 ], noise: 0 } ] };
+		const a = pair( smooth );
+		for ( let k = 0; k < 30; k ++ ) for ( const s of [ a.gpu, a.cpu ] ) {
+
+			drive( s, k, smooth ); s.step( H );
+
+		}
+
+		const gs = await a.gpu.probe( 'state' ), cs = a.cpu.fluid.stateCur, g = a.cpu.fluid.g;
+		let mx = 0, sum = 0, n = 0;
+		for ( let i = 0; i < g.sx * g.sy; i ++ ) for ( let c = 0; c < 3; c ++ ) {
+
+			const d = Math.abs( gs[ i * 4 + c ] - cs[ i * 4 + c ] );
+			mx = Math.max( mx, d ); sum += d; n ++;
+
+		}
+
+		a.gpu.dispose();
+		const burn = { size: [ 1.2, 1.4 ], tier: 'med', cellsPerM: 32, k: 4, channels: 'fire',
+			sources: [ { at: [ 0, 0.2 ], r: [ 0.15, 0.06 ], fuel: 3, heat: 1.6, velocity: [ 0, 0.8 ], noise: 0.45 } ] };
+		const b = pair( burn );
+		for ( let k = 0; k < 90; k ++ ) for ( const s of [ b.gpu, b.cpu ] ) {
+
+			drive( s, k, burn ); s.step( H );
+
+		}
+
+		const stats = ( st, g2 ) => {
+
+			let tot = 0, cx = 0, cy = 0;
+			const temps = [];
+			for ( let J = 0; J < g2.sy; J ++ ) for ( let I = 0; I < g2.sx; I ++ ) {
+
+				const T = st[ ( J * g2.sx + I ) * 4 ];
+				tot += T; cx += T * I; cy += T * J;
+				if ( T > 0.05 ) temps.push( T );
+
+			}
+
+			temps.sort( ( x, y ) => x - y );
+			const q = ( p ) => temps.length ? temps[ Math.floor( ( temps.length - 1 ) * p ) ] : 0;
+			return { total: tot, cx: cx / Math.max( tot, 1e-9 ) / g2.sx, cy: cy / Math.max( tot, 1e-9 ) / g2.sy, q50: q( 0.5 ), q90: q( 0.9 ) };
+
+		};
+
+		const g2 = b.cpu.fluid.g;
+		const sg = stats( await b.gpu.probe( 'state' ), g2 ), sc = stats( b.cpu.fluid.stateCur, g2 );
+		const rel = ( x, y ) => Math.abs( x - y ) / Math.max( Math.abs( y ), 1e-6 );
+		b.gpu.dispose();
+		return { smooth: { max: mx, mean: sum / n }, burn: { gpu: sg, cpu: sc, rel: { total: rel( sg.total, sc.total ), cx: Math.abs( sg.cx - sc.cx ), cy: Math.abs( sg.cy - sc.cy ), q50: rel( sg.q50, sc.q50 ), q90: rel( sg.q90, sc.q90 ) } } };
+
+	},
+	/** 最坏输入 600 步（风 9 m/s、expand 6、8 个源、low 30 Hz）后 NaN = 0。 */
+	async worst() {
+
+		const o = { size: [ 1.4, 1.3 ], tier: 'low', channels: 'fire' };
+		const s = createFluidSim( renderer, o );
+		s.reset( 3 );
+		const src = Array.from( { length: 8 }, ( _, i ) => ( { at: [ - 0.5 + i * 0.14, 0.2 + 0.05 * ( i % 3 ) ], r: [ 0.08, 0.06 ], fuel: 3, heat: 2, soot: 1, velocity: [ 0, 2 ], noise: 0.5, expand: 6 } ) );
+		for ( let k = 0; k < 600; k ++ ) {
+
+			s.setSources( src ); s.setAmbient( [ 9 * Math.cos( k * 0.05 ), 0, 0 ] ); s.setFrameMotion( [ 0, 0, 0 ] );
+			s.step( H );
+
+		}
+
+		const nan = await s.probe( 'nan' );
+		const st = await s.probe( 'state' );
+		let maxT = 0;
+		for ( let i = 0; i < st.length; i += 4 ) maxT = Math.max( maxT, st[ i ] );
+		s.dispose();
+		return { nan, maxT };
+
+	},
+	/** S-F10：测试开关注入 0/0，下一步读回 NaN = 0 且被清成 0。 */
+	async nanInject() {
+
+		const s = createFluidSim( renderer, { size: [ 1, 1 ], tier: 'high', cellsPerM: 32, k: 1, channels: 'custom', sources: [] } );
+		s.reset( 1 );
+		s.setSources( [ { at: [ 0, 0.3 ], r: 0.2, heat: 1, soot: 1, velocity: [ 0, 0.5 ] } ] );
+		for ( let k = 0; k < 5; k ++ ) s.step( H );
+		s.setNanTest( true );
+		s.step( H );
+		s.setNanTest( false );
+		const nan = await s.probe( 'nan' );
+		const st = await s.probe( 'state' );
+		let maxT = 0;
+		for ( let i = 0; i < st.length; i += 4 ) maxT = Math.max( maxT, Math.abs( st[ i ] ) );
+		s.dispose();
+		return { nan, maxTempAfter: maxT };
+
+	},
+	/** S-F4：一个动画帧里跑 50 步 vs 50 个动画帧各 1 步，读回逐位相同。 */
+	async multiStep() {
+
+		const o = { size: [ 1, 1 ], tier: 'high', cellsPerM: 32, k: 3, channels: 'fire', sources: [ { at: [ 0, 0.2 ], r: [ 0.12, 0.05 ], fuel: 2, heat: 1.4, velocity: [ 0, 0.8 ], noise: 0.45 } ] };
+		const run = async ( spread ) => {
+
+			const s = createFluidSim( renderer, o );
+			s.reset( 9 );
+			for ( let k = 0; k < 50; k ++ ) {
+
+				drive( s, k, o ); s.setAmbient( [ 0.5 * Math.sin( k * 0.2 ), 0, 0 ] );
+				s.step( H );
+				if ( spread ) await nextFrame();
+
+			}
+
+			const h = fnv( await s.probe( 'state' ) ) + ':' + fnv( await s.probe( 'velocity' ) );
+			s.dispose();
+			return h;
+
+		};
+
+		const a = await run( false ), b = await run( true );
+		return { same: a === b, a, b };
+
+	},
+	/** 残差：与 FLUID_RESIDUAL_MAX 标定同一场景（fluid-cpu.test.mjs #2：1.0 × 1.2、每米 40 / 30 / 20 格、seed 3）30–60 步最大值 ≤ 上限（三档）。
+	 *  上限只是回归护栏、不是收敛证明，且随场景变（另一组 1.4 × 1.3 火场 CPU 实测 0.757 / 0.752 / 0.811，GPU 同值）。 */
+	async residual() {
+
+		const out = {};
+		for ( const tier of C.TIER_NAMES ) {
+
+			const o = { size: [ 1.0, 1.2 ], tier, channels: 'fire', residualProbe: true, cellsPerM: { high: 40, med: 30, low: 20 }[ tier ] };
+			const s = new FluidSim( renderer, o );
+			s.reset( 3 );
+			let worst = 0;
+			for ( let k = 0; k < 60; k ++ ) {
+
+				s.setSources( [ { at: [ 0, 0.15 ], r: [ 0.15, 0.05 ], fuel: 3, heat: 1.6, velocity: [ 0, 0.6 ], noise: 0.45 } ] );
+				const adv = s.step( H );
+				if ( adv && k >= 30 ) worst = Math.max( worst, await s.probe( 'residual' ) );
+
+			}
+
+			out[ tier ] = { residual: worst, max: C.FLUID_RESIDUAL_MAX[ tier ] };
+			s.dispose();
+
+		}
+
+		return out;
+
+	},
+	/** 重复 seek：reset + 120 步两次哈希相同；先跨帧实时跑 3 s（180 步）再 reset 重放 120 步也相同；重放期间 Math.random 调用 0 次。 */
+	async seekRepeat() {
+
+		const o = { size: [ 1.2, 1.2 ], tier: 'high', channels: 'fire', reaction: TEST_REACTION, statics: [ { kind: 'cup', at: [ 0, 0, 0 ], R: 0.25, height: 0.3, wall: 0.04 } ] };
+		const s = createFluidSim( renderer, o );
+		s.warm();
+		const replay = async ( seed ) => {
+
+			s.reset( seed );
+			for ( let k = 0; k < 120; k ++ ) {
+
+				s.setSources( [ { at: [ 0, 0.25 ], r: [ 0.15, 0.05 ], fuel: 3, heat: 1.6, velocity: [ 0, 1 ], noise: 0.45 } ] );
+				s.setColliders( [ { kind: 'sphere', at: [ 0.1 * Math.sin( k * 0.05 ), 0.6, 0 ], R: 0.08, velocity: [ 0.3, 0, 0 ] } ] );
+				s.setReactionParams( [ 0.5 ] );
+				s.step( H );
+
+			}
+
+			return fnv( await s.probe( 'state' ) );
+
+		};
+
+		const r0 = window.__rand;
+		const a = await replay( 21 );
+		const b = await replay( 21 );
+		for ( let k = 0; k < 180; k ++ ) {
+
+			s.step( H );
+			if ( k % 3 === 0 ) await nextFrame();
+
+		}
+
+		const c = await replay( 21 );
+		const rand = window.__rand - r0;
+		const d = await replay( 22 );
+		s.dispose();
+		return { twice: a === b, afterRealtime: a === c, otherSeedDiffers: a !== d, randomCalls: rand, hash: a };
+
+	},
+	/** pcgHash GPU = CPU（含大格号 > 2²⁴、step 4095 / 4096 回绕、seed 0xFFFFFFFF）。 */
+	async pcgTable() {
+
+		const cases = [ [ 0, 0, 0 ], [ 0x1000000 + 17, 4095, 7 ], [ 0xfffffff0, 4096 & 4095, 0xffffffff ], [ 123456789, 1234, 0x9e3779b9 ] ];
+		const rt = new THREE.RenderTarget( 32, 4, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+		const base = uniformArray( cases.map( ( c ) => new THREE.Vector4( c[ 0 ] >>> 16, c[ 0 ] & 0xffff, c[ 1 ], 0 ) ), 'vec4' );
+		const seeds = uniformArray( cases.map( ( c ) => new THREE.Vector4( c[ 2 ] >>> 16, c[ 2 ] & 0xffff, 0, 0 ) ), 'vec4' );
+		const m = new THREE.NodeMaterial();
+		m.fragmentNode = Fn( () => {
+
+			const ij = ivec2( floor( screenCoordinate.xy ) );
+			const b = base.element( ij.y ), sd = seeds.element( ij.y );
+			const cell = uint( b.x ).shiftLeft( uint( 16 ) ).bitOr( uint( b.y ) ).add( uint( ij.x ) );
+			const seed = uint( sd.x ).shiftLeft( uint( 16 ) ).bitOr( uint( sd.y ) );
+			return vec4( pcgHashUNode( cell, uint( b.z ), seed ), float( ij.x ), float( ij.y ), 1 );
+
+		} )();
+		const q = new THREE.QuadMesh( m );
+		renderer.setRenderTarget( rt ); q.render( renderer ); renderer.setRenderTarget( null );
+		const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 32, 4 );
+		let mismatch = 0, maxOut = 0, n = 0;
+		for ( let row = 0; row < 4; row ++ ) for ( let x = 0; x < 32; x ++ ) {
+
+			const mrow = renderer.backend.isWebGLBackend ? 3 - row : row;
+			const v = buf[ ( mrow * 32 + x ) * 4 ];
+			const [ cell, step, seed ] = cases[ row ];
+			const e = C.pcgHashU( ( cell + x ) >>> 0, step, seed );
+			if ( v !== e ) mismatch ++;
+			maxOut = Math.max( maxOut, v ); n ++;
+
+		}
+
+		rt.dispose(); m.dispose();
+		return { n, mismatch, maxOut, belowOne: maxOut < 1 };
+
+	},
+	/** 显示节点读回（S-F12）：1、2、3 步后用 sampleState 节点渲一张（逐像素心），与 GPU 状态读回比；programs 数与 Math.random 调用不变、材质引用不变。 */
+	async displayNodes() {
+
+		const o = { size: [ 1, 1 ], tier: 'high', cellsPerM: 24, k: 3, channels: 'fire' };
+		const s = new FluidSim( renderer, o );
+		s.reset( 2 );
+		s.warm();
+		// 显示节点读回：按屏幕像素心取 uv（和 worldVel 同口径），只验「节点绑的是最新那份 ping-pong」；网格 uv 朝向由截图看
+		const g = s.grid();
+		const mat = new THREE.NodeMaterial();
+		mat.fragmentNode = sampleState( s.displayNodes(), screenCoordinate.xy.div( vec2( g.sx, g.sy ) ) );
+		const rt = new THREE.RenderTarget( g.sx, g.sy, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+		const quad = new THREE.QuadMesh( mat );
+		// 先渲一次编译
+		renderer.setRenderTarget( rt ); quad.render( renderer ); renderer.setRenderTarget( null );
+		const prog0 = programCount().stages;
+		const r0 = window.__rand;
+		const rows = [];
+		for ( let n = 1; n <= 3; n ++ ) {
+
+			s.setSources( [ { at: [ 0, 0.2 ], r: [ 0.15, 0.06 ], fuel: 2, heat: 1.4, velocity: [ 0, 0.8 ], noise: 0.45 } ] );
+			s.step( H );
+			renderer.setRenderTarget( rt ); quad.render( renderer ); renderer.setRenderTarget( null );
+			const shown = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, g.sx, g.sy );
+			const truth = await s.probe( 'state' );
+			let mx = 0;
+			for ( let j = 0; j < g.sy; j ++ ) for ( let i = 0; i < g.sx; i ++ ) {
+
+				const mrow = renderer.backend.isWebGLBackend ? g.sy - 1 - j : j;
+				for ( let c = 0; c < 4; c ++ ) mx = Math.max( mx, Math.abs( shown[ ( mrow * g.sx + i ) * 4 + c ] - truth[ ( j * g.sx + i ) * 4 + c ] ) );
+
+			}
+
+			rows.push( { step: n, maxDiff: mx, nodeIsLatest: s.displayNodes().state.value === s.rt.state[ s.par ].texture } );
+
+		}
+
+		const prog1 = programCount().stages;
+		const out = { rows, programsBefore: prog0, programsAfter: prog1, randomCalls: window.__rand - r0, materialSame: quad.material === mat };
+		out.control = await recompileControl(); // 在 sim 还活着时做（dispose 后 Pipelines 会把没人用的程序删掉，计数回落）
+		rt.dispose(); s.dispose(); mat.dispose();
+		return out;
+
+	},
+	/** worldVelocity（显示节点）与 CPU sampleVelocity 同点比：CPU 端用 GPU 读回的同一份速度（逐位相同输入）。 */
+	async worldVel() {
+
+		const o = { size: [ 1, 1 ], tier: 'high', cellsPerM: 20, k: 1, channels: 'custom', uploads: { velocity: true } };
+		const s = new FluidSim( renderer, o );
+		s.reset( 3 ); s.setAmbient( [ 0.7, 0, 0 ] );
+		s.init( { velocity: ( x, y ) => [ 0.7 + 0.5 * Math.sin( 7 * y ), 0.3 * Math.cos( 5 * x ) ], project: false } );
+		const cpu = new F.CpuSimCore( Object.assign( {}, o, { quantize: CPU_Q } ) );
+		cpu.reset( 3 ); cpu.setAmbient( [ 0.7, 0, 0 ] );
+		const v = await s.probe( 'velocity' ), g = cpu.fluid.g;
+		for ( let c = 0; c < g.nx * g.ny; c ++ ) {
+
+			cpu.fluid.velocity[ c * 2 ] = v[ c * 4 ]; cpu.fluid.velocity[ c * 2 + 1 ] = v[ c * 4 + 1 ];
+
+		}
+
+		const N = 16;
+		const m = new THREE.NodeMaterial();
+		m.fragmentNode = Fn( () => {
+
+			const p = screenCoordinate.xy.div( N );
+			return vec4( worldVelocity( s.displayNodes(), p ), 0, 1 );
+
+		} )();
+		const rt = new THREE.RenderTarget( N, N, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+		const q = new THREE.QuadMesh( m );
+		renderer.setRenderTarget( rt ); q.render( renderer ); renderer.setRenderTarget( null );
+		const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, N, N );
+		let mx = 0;
+		const anc = cpu.anchorGrid();
+		for ( let j = 0; j < N; j ++ ) for ( let i = 0; i < N; i ++ ) {
+
+			const mrow = renderer.backend.isWebGLBackend ? N - 1 - j : j;
+			const x = ( i + 0.5 ) / N * g.size[ 0 ], y = ( j + 0.5 ) / N * g.size[ 1 ];
+			const e = cpu.sampleVelocity( x - anc[ 0 ], y - anc[ 1 ] );
+			mx = Math.max( mx, Math.abs( buf[ ( mrow * N + i ) * 4 ] - e[ 0 ] ), Math.abs( buf[ ( mrow * N + i ) * 4 + 1 ] - e[ 1 ] ) );
+
+		}
+
+		rt.dispose(); m.dispose(); s.dispose();
+		return { maxDiff: mx };
+
+	},
+	/** 固定冷烟场，直接读真实材质覆盖率。uv.y 由着色器回传，不假设读回行序。 */
+	async topSmoke() {
+
+		const s = new FluidSim( renderer, { size: [ 2, 2.3 ], tier: 'high', channels: 'fire', cellsPerM: 16, k: 1,
+			exit: { top: { band: 0.15 } }, uploads: { state: true } } );
+		s.reset( 7 );
+		s.init( { state: () => [ 0, 0, 1, 0 ], project: false } );
+		const mats = fluidFireMaterials( s, { jitter: false } );
+		const m = new THREE.NodeMaterial();
+		m.fragmentNode = vec4( mats.smoke.opacityNode, uv().y, sampleState( s.displayNodes() ).z, 1 );
+		const rt = new THREE.RenderTarget( 8, 230, { type: THREE.FloatType, depthBuffer: false } );
+		try {
+
+			renderer.setRenderTarget( rt );
+			new THREE.QuadMesh( m ).render( renderer );
+			renderer.setRenderTarget( null );
+			const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 8, 230 );
+			const height = s.grid().size[ 1 ], inner = 1 - s.edges().top.bandM / height;
+			const expected = C.smokeAlphaCpu( { soot: 1 } );
+			let n = 0, sum = 0, maxDiff = 0;
+			for ( let i = 0; i < buf.length; i += 4 ) {
+
+				const y = buf[ i + 1 ];
+				if ( y > inner || y < inner - 0.05 / height ) continue;
+				maxDiff = Math.max( maxDiff, Math.abs( buf[ i ] - expected ), Math.abs( buf[ i + 2 ] - 1 ) );
+				sum += buf[ i ]; n ++;
+
+			}
+			return { n, inner, alpha: sum / Math.max( n, 1 ), expected, maxDiff };
+
+		} finally {
+
+			renderer.setRenderTarget( null );
+			rt.dispose(); m.dispose(); mats.fire.dispose(); mats.smoke.dispose(); s.dispose();
+
+		}
+
+	},
+	/** 两格 SDF 横跨 1 格软边，四个显示像素应读到两个中间覆盖率。 */
+	async obstacleEdge() {
+
+		const map = new THREE.DataTexture( new Float32Array( [ 1.5, 0, 0, 0, 2.5, 0, 0, 0 ] ), 2, 1, THREE.RGBAFormat, THREE.FloatType );
+		map.needsUpdate = true;
+		const m = new THREE.NodeMaterial();
+		const f = obstacleFade( { obstacle: texture( map ), gridSize: vec2( 2, 1 ) }, vec2( screenCoordinate.x.div( 4 ), 0.5 ) );
+		m.fragmentNode = vec4( f, 0, 0, 1 );
+		const rt = new THREE.RenderTarget( 4, 1, { type: THREE.FloatType, depthBuffer: false } );
+		try {
+
+			renderer.setRenderTarget( rt );
+			new THREE.QuadMesh( m ).render( renderer );
+			renderer.setRenderTarget( null );
+			const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 4, 1 );
+			return [ buf[ 0 ], buf[ 4 ], buf[ 8 ], buf[ 12 ] ];
+
+		} finally {
+
+			renderer.setRenderTarget( null );
+			rt.dispose(); m.dispose(); map.dispose();
+
+		}
+
+	},
+	/** 当前帧向右变浓，上一帧向左变浓。low 两帧的受光法线应分别偏右、偏左。 */
+	async smokeNormal() {
+
+		const ramp = ( reverse, stride ) => {
+
+			const data = new Uint8Array( 4 * 4 );
+			for ( let x = 0; x < 4; x ++ ) data[ 4 * x + 2 ] = ( reverse ? 3 - x : x ) * stride;
+			const t = new THREE.DataTexture( data, 4, 1 );
+			t.needsUpdate = true;
+			return t;
+
+		};
+		const maps = [ ramp( false, 85 ), ramp( true, 85 ), ramp( false, 5 ), ramp( true, 5 ) ];
+		const normal = ( i ) => {
+
+			const n = { state: texture( maps[ i ] ), statePrev: texture( maps[ i + 1 ] ), stateSize: vec2( 4, 1 ), mixWeight: screenCoordinate.x.div( 2 ) };
+			return smokeLitNormal( n, vec2( 0.5 ), 2, true ).x;
+
+		};
+		const m = new THREE.NodeMaterial();
+		m.fragmentNode = vec4( normal( 0 ), normal( 2 ), 0, 1 );
+		const rt = new THREE.RenderTarget( 2, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+		try {
+
+			renderer.setRenderTarget( rt );
+			new THREE.QuadMesh( m ).render( renderer );
+			renderer.setRenderTarget( null );
+			const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, 2, 1 );
+			return { x25: buf[ 0 ], x75: buf[ 4 ], ripple: Math.max( Math.abs( buf[ 1 ] ), Math.abs( buf[ 5 ] ) ) };
+
+		} finally {
+
+			renderer.setRenderTarget( null );
+			rt.dispose(); m.dispose(); maps.forEach( ( t ) => t.dispose() );
+
+		}
+
+	},
+	/** 烟色同源（#28）：TSL smokeShade 渲一张输入表读回，与 smokeShadeCpu 差（×255）。 */
+	async smokeTable() {
+
+		const rows = [];
+		for ( const density of [ 0.1, 0.5, 1 ] ) for ( const up of [ [ 0, 1 ], [ 1, 0 ] ] ) for ( const fireLight of [ 0, 0.5, 1 ] ) for ( const amb of [ { color: [ 0.3, 0.32, 0.36 ], noon: 0 }, { color: [ 0.9, 0.92, 0.95 ], noon: 1 } ] ) rows.push( { density, up, fireLight, ambient: amb } );
+		const n = rows.length;
+		const arr = uniformArray( rows.flatMap( ( r ) => [ new THREE.Vector4( r.density, r.up[ 0 ], r.up[ 1 ], r.fireLight ), new THREE.Vector4( ...r.ambient.color, r.ambient.noon ) ] ), 'vec4' );
+		const m = new THREE.NodeMaterial();
+		m.fragmentNode = Fn( () => {
+
+			const i = int( floor( screenCoordinate.x ) );
+			const a = arr.element( i.mul( 2 ) ), b = arr.element( i.mul( 2 ).add( 1 ) );
+			return smokeShade( { density: a.x, up: a.yz, fireLight: a.w, ambientColor: b.xyz, noon: b.w } );
+
+		} )();
+		const rt = new THREE.RenderTarget( n, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false } );
+		const q = new THREE.QuadMesh( m );
+		renderer.setRenderTarget( rt ); q.render( renderer ); renderer.setRenderTarget( null );
+		const buf = await renderer.readRenderTargetPixelsAsync( rt, 0, 0, n, 1 );
+		let mx = 0;
+		rows.forEach( ( r, i ) => {
+
+			const e = C.smokeShadeCpu( r );
+			for ( let c = 0; c < 4; c ++ ) mx = Math.max( mx, Math.abs( buf[ i * 4 + c ] - e[ c ] ) * 255 );
+
+		} );
+		rt.dispose(); m.dispose();
+		return { n, maxDiff255: mx };
+
+	},
+	/** ACES 读回：与实验室相同设置（ACESFilmic、曝光 1、sRGB 输出）把 HDR 色块画到画布，返回色块矩形与 acesFilmicSRGB 期望值，Python 截图比。 */
+	async acesPatches() {
+
+		const list = [];
+		for ( const k of [ 1, 2, 3 ] ) list.push( { name: `2200K×${k}`, rgb: C.FIRE_RAMP_2200K.map( ( v ) => v * k ) } );
+		for ( const k of [ 2.5, 3 ] ) list.push( { name: `cream×${k}`, rgb: C.FIRE_RAMP_CREAM.map( ( v ) => v * k ) } );
+		for ( let u = 0; u <= 1.0001; u += 0.1 ) for ( const k of [ 1, 2, 3 ] ) list.push( { name: `u${u.toFixed( 1 )}×${k}`, rgb: C.fireRampCpu( u ).map( ( v ) => v * k ) } );
+		const S = 16, cols = 8, W = cols * S, Hh = Math.ceil( list.length / cols ) * S;
+		renderer.setSize( W, Hh );
+		renderer.toneMapping = THREE.ACESFilmicToneMapping;
+		renderer.toneMappingExposure = 1;
+		renderer.outputColorSpace = THREE.SRGBColorSpace;
+		const scene = new THREE.Scene();
+		const cam = new THREE.OrthographicCamera( 0, W, Hh, 0, - 1, 1 );
+		const geo = new THREE.PlaneGeometry( S, S );
+		list.forEach( ( p, i ) => {
+
+			const mat = new THREE.MeshBasicNodeMaterial();
+			mat.colorNode = vec4( ...p.rgb, 1 );
+			const m = new THREE.Mesh( geo, mat );
+			const cx = ( i % cols ) * S + S / 2, cy = Math.floor( i / cols ) * S + S / 2;
+			m.position.set( cx, Hh - cy, 0 );
+			scene.add( m );
+			p.rect = [ cx - S / 2 + 4, cy - S / 2 + 4, S - 8, S - 8 ];
+			p.expect = C.acesFilmicSRGB( p.rgb );
+
+		} );
+		renderer.render( scene, cam );
+		await nextFrame();
+		renderer.render( scene, cam );
+		return { list: list.map( ( p ) => ( { name: p.name, rect: p.rect, expect: p.expect } ) ), size: [ W, Hh ] };
+
+	},
+	/** 运行中换档三连（v1.5 / v1.6）：两个在场 sim + 池内 sim + tiers { low: false } 的 sim 共用一个 director。 */
+	async tierSwitch() {
+
+		const director = {};
+		const base = { size: [ 1.4, 1.3 ], channels: 'fire', director, priority: 1, tier: 'high' };
+		const src = [ { at: [ 0, 0.2 ], r: [ 0.1, 0.06 ], fuel: 3, heat: 1.6, velocity: [ 0, 1 ], noise: 0.45 } ];
+		const a = createFluidSim( renderer, base ), b = createFluidSim( renderer, base );
+		const pool = createFluidSim( renderer, base );
+		const off = createFluidSim( renderer, Object.assign( {}, base, { director: {}, tiers: { low: false } } ) );
+		for ( const s of [ a, b, pool, off ] ) s.warm();
+		for ( const s of [ a, b ] ) {
+
+			s.acquire(); s.reset( 7 );
+
+		}
+
+		const run = async ( n ) => {
+
+			for ( let k = 0; k < n; k ++ ) for ( const s of [ a, b ] ) {
+
+				s.setSources( src ); s.step( H );
+
+			}
+
+		};
+
+		await run( 60 );
+		const view = displayReader( a );
+		await view.read(); // 先编译显示读回材质（之后计数不该再增）
+		const mass = async ( s ) => {
+
+			const st = await s.probe( 'state' ), g = s.grid();
+			let m = 0;
+			for ( let i = 0; i < st.length; i += 4 ) m += st[ i ];
+			return m * ( g.dx / g.k ) ** 2;
+
+		};
+
+		const tex0 = renderer.info.memory.textures, prog0 = programCount().stages, r0 = window.__rand;
+		const seq = [];
+		for ( const t of [ 'med', 'low', 'high' ] ) {
+
+			const before = await mass( a );
+			const ra = a.setTier( t ), rb = b.setTier( t ), rp = pool.setTier( t );
+			const after = await mass( a );
+			// 换档后头两帧的显示总量：走显示材质同一个 sampleState 节点（含 low 两步插值 mix(statePrev, state, w)，推进帧 0.25、不推进帧 0.75）
+			const disp = [];
+			for ( let f = 0; f < 2; f ++ ) {
+
+				await run( 1 );
+				disp.push( await view.read() );
+
+			}
+
+			await run( 28 );
+			const nan = await a.probe( 'nan' ) + await b.probe( 'nan' );
+			const used = [ a, b ].reduce( ( u, s ) => u + ( s.active() ? s.passesFor( t, s.jacobiGranted ) : 0 ), 0 );
+			seq.push( { tier: t, ra, rb, rp, jacobi: [ a.jacobiGranted, b.jacobiGranted ], passes: used, budget: C.FLUID_TIERS[ t ].stepPassBudget,
+				massBefore: before, massAfter: after, massRel: Math.abs( after - before ) / Math.max( before, 1e-9 ),
+				dispMass: disp.map( ( d ) => d.mass ), dispMix: disp.map( ( d ) => d.mixWeight ), dispRel: Math.max( ...disp.map( ( d ) => Math.abs( d.mass - before ) / Math.max( before, 1e-9 ) ) ), nan,
+				poolSize: [ pool.rt.vel[ 0 ].width, pool.rt.vel[ 0 ].height ], poolExpect: [ pool.gridFor( t ).nx, pool.gridFor( t ).ny ] } );
+
+		}
+
+		const texAfter = renderer.info.memory.textures, progAfter = programCount().stages, randAfter = window.__rand - r0;
+		view.dispose();
+		// tier-off 的 sim（自己一个 director，和 Node #13 同口径）：先 acquire（在场），low 1 × 1，升回 high restarted；30 步后与同 seed 新起的逐位相同
+		off.acquire(); off.reset( 5 );
+		for ( let k = 0; k < 20; k ++ ) {
+
+			off.setSources( src ); off.step( H );
+
+		}
+
+		const offLow = off.setTier( 'low' ), offLowSize = [ off.rt.vel[ 0 ].width, off.rt.state[ 0 ].width ];
+		const offHigh = off.setTier( 'high' );
+		for ( let k = 0; k < 30; k ++ ) {
+
+			off.setSources( src ); off.step( H );
+
+		}
+
+		const fresh = createFluidSim( renderer, Object.assign( {}, base, { director: {}, tiers: { low: false } } ) );
+		fresh.acquire(); fresh.reset( 5 );
+		for ( let k = 0; k < 30; k ++ ) {
+
+			fresh.setSources( src ); fresh.step( H );
+
+		}
+
+		const restartSame = fnv( await off.probe( 'state' ) ) === fnv( await fresh.probe( 'state' ) );
+		const out = { seq, texturesBefore: tex0, texturesAfter: texAfter, programsBefore: prog0, programsAfter: progAfter, randomCalls: randAfter, offLow, offLowSize, offHigh, restartSame };
+		out.control = await recompileControl();
+		for ( const s of [ a, b, pool, off, fresh ] ) s.dispose();
+		// 对照 2（量法有效性）：其他 sim 全部释放后（Pipelines 按源码共享程序，活着的 sim 编过的程序别的 sim 直接复用），
+		// 一个没调 warm() 的 sim 在 high 跑 3 步（步进 pass 已编译）再换到 med——换档用的重采样 / 拷贝 pass 第一次用，程序数必须增加；
+		// 正式序列里 warm() 编过它们所以不增。证明这条检查真能抓到「换档时现编译」
+		const cold = createFluidSim( renderer, Object.assign( {}, base, { director: {} } ) );
+		cold.acquire(); cold.reset( 1 );
+		for ( let k = 0; k < 3; k ++ ) {
+
+			cold.setSources( src ); cold.step( H );
+
+		}
+
+		await cold.probe( 'nan' );
+		const c0 = programCount().stages;
+		cold.setTier( 'med' );
+		cold.setSources( src ); cold.step( H );
+		await cold.probe( 'nan' );
+		const c1 = programCount().stages;
+		out.coldControl = { before: c0, after: c1, detected: c1 > c0 };
+		cold.dispose();
+		return out;
+
+	},
+	/** 泄漏：建 / 销毁 20 次，贴图数回到原值。 */
+	async leak() {
+
+		const t0 = renderer.info.memory.textures;
+		for ( let i = 0; i < 20; i ++ ) {
+
+			const s = createFluidSim( renderer, { size: [ 1, 1 ], tier: 'med', channels: 'fire', cellsPerM: 24 } );
+			s.reset( i );
+			s.setSources( [ { at: [ 0, 0.2 ], r: 0.1, fuel: 1, heat: 1, velocity: [ 0, 1 ] } ] );
+			s.step( H );
+			s.dispose();
+
+		}
+
+		await nextFrame();
+		const after = renderer.info.memory.textures;
+		// 正向对照（第 3 次返修 P2）：建 3 个不释放 → 贴图数必须涨（证明计数器不是空过），再释放 → 回到 after
+		const held = [];
+		for ( let i = 0; i < 3; i ++ ) {
+
+			const s = createFluidSim( renderer, { size: [ 1, 1 ], tier: 'med', channels: 'fire', cellsPerM: 24 } );
+			s.reset( i );
+			s.setSources( [ { at: [ 0, 0.2 ], r: 0.1, fuel: 1, heat: 1, velocity: [ 0, 1 ] } ] );
+			s.step( H );
+			held.push( s );
+
+		}
+
+		await nextFrame();
+		const held3 = renderer.info.memory.textures;
+		for ( const s of held ) s.dispose();
+		await nextFrame();
+		return { before: t0, after, control: { held3, released: renderer.info.memory.textures, grew: held3 > after } };
+
+	},
+	/** console：一帧内 2000 个 pass（seek 式连跑 ~75 步）后由 Python 数 console 条数（WebGL 的 beginQuery 警告）。 */
+	async flood() {
+
+		const s = createFluidSim( renderer, { size: [ 1, 1 ], tier: 'high', channels: 'fire', cellsPerM: 24 } );
+		s.reset( 1 );
+		let passes = 0;
+		while ( passes < 2000 ) {
+
+			s.setSources( [ { at: [ 0, 0.2 ], r: 0.1, fuel: 1, heat: 1, velocity: [ 0, 1 ] } ] );
+			s.step( H );
+			passes += s.passesFor( 'high', s.jacobiGranted );
+
+		}
+
+		await nextFrame();
+		s.dispose();
+		return { passes };
+
+	},
+	/** S-F3 / S-F11：每 pass CPU 开销（墙钟，含提交）与 seek 重放吞吐（每秒步数）。 */
+	async perf() {
+
+		const out = {};
+		for ( const tier of C.TIER_NAMES ) {
+
+			const s = createFluidSim( renderer, { size: [ 2.0, 2.3 ], tier, channels: 'fire', cellsPerM: { high: 54, med: 36, low: 24 }[ tier ], statics: [ { kind: 'cup', at: [ 0, 0, 0 ], R: 0.36, height: 0.5, wall: 0.04 } ] } );
+			s.warm(); s.reset( 1 );
+			const src = [ { at: [ 0, 0.42 ], r: [ 0.24, 0.07 ], fuel: 3, heat: 1.6, velocity: [ 0, 1.6 ], noise: 0.45 } ];
+			for ( let k = 0; k < 10; k ++ ) {
+
+				s.setSources( src ); s.step( H );
+
+			}
+
+			// 第 2 次返修 P2：吞吐只算步进，不把读回算进去。同步只读 1 个 1 × 1 的分块（等 GPU 做完），读回开销另外量
+			const sync = () => s.probe( 'state', { rect: [ 0, 0, 1, 1 ] } );
+			await sync();
+			const ts = performance.now();
+			await sync();
+			const syncMs = performance.now() - ts; // 一次单块读回的固定开销（从总时间里扣掉）
+			const n = 600, t0 = performance.now();
+			for ( let k = 0; k < n; k ++ ) {
+
+				s.setSources( src ); s.step( H );
+
+			}
+
+			const submitMs = performance.now() - t0; // JS 提交（不等 GPU）
+			await sync(); // 等 GPU 做完
+			const ms = performance.now() - t0 - syncMs;
+			const adv = tier === 'low' ? n / 2 : n;
+			const pps = s.passesFor( tier, s.jacobiGranted );
+			// 读回开销（S-F11 推算 T_流体 时单列）：整场状态 + 速度一次（= probe('nan') 的量），按 32 × 32 分块数折每块
+			const g = s.grid(), tiles = Math.ceil( g.sx / 32 ) * Math.ceil( g.sy / 32 ) + Math.ceil( g.nx / 32 ) * Math.ceil( g.ny / 32 );
+			const tr = performance.now();
+			await s.probe( 'nan' );
+			const readMs = performance.now() - tr;
+			const inf = s.info();
+			// 每步耗时取「GPU 做完」与「JS 提交」的较大者（WebGL 读回按帧轮询，单次 ±16 ms 的抖动会让前者偏小）
+			const stepMs = Math.max( ms, submitMs );
+			out[ tier ] = { stepsPerSec: n / ( stepMs / 1000 ), msPerStep: stepMs / adv, gpuDoneMsPerStep: ms / adv, jsMsPerStep: submitMs / adv, passesPerStep: pps, usPerPass: stepMs * 1000 / ( adv * pps ),
+				fullReadMs: readMs, readTiles: tiles, msPerTile: readMs / tiles, syncMs,
+				res: inf.res, stateRes: inf.stateRes, jacobi: inf.jacobiGranted, allocatedKB: inf.allocatedKB, cpuMsStep: inf.cpuMsStep };
+			s.dispose();
+
+		}
+
+		return out;
+
+	},
+	/** §4.7 回退阶梯：本机探测级别；第 2 级（强制 RGBA16F）与第 1 级同输入 30 步读回逐位相同；第 3 级（假探测结果 → CPU）能跑、HUD 文本对。 */
+	async fallback() {
+
+		const o = { size: [ 1, 1 ], tier: 'high', cellsPerM: 32, k: 3, channels: 'fire', sources: [ { at: [ 0, 0.2 ], r: [ 0.12, 0.05 ], fuel: 2, heat: 1.4, velocity: [ 0, 0.8 ], noise: 0.45 } ] };
+		const run = async ( s ) => {
+
+			s.reset( 4 );
+			for ( let k = 0; k < 30; k ++ ) {
+
+				drive( s, k, o ); s.step( H );
+
+			}
+
+			return s;
+
+		};
+
+		const auto = await run( createFluidSim( renderer, o ) );
+		const forced = await run( createFluidSim( renderer, Object.assign( { backend: 'gpu', halfFormats: 'rgba' }, o ) ) );
+		// 只比有意义的通道：状态 4 通道、速度 xy（RG 目标读回的 zw 恒为 0 / 1，RGBA 目标的 zw 是 pass 输出的占位值，不参与计算）
+		const xy = ( a ) => a.filter( ( _, i ) => ( i & 3 ) < 2 );
+		const ha = fnv( await auto.probe( 'state' ) ) + ':' + fnv( xy( await auto.probe( 'velocity' ) ) ) + ':' + fnv( ( await auto.probe( 'pressure' ) ).filter( ( _, i ) => ( i & 3 ) === 0 ) );
+		const hf = fnv( await forced.probe( 'state' ) ) + ':' + fnv( xy( await forced.probe( 'velocity' ) ) ) + ':' + fnv( ( await forced.probe( 'pressure' ) ).filter( ( _, i ) => ( i & 3 ) === 0 ) );
+		const cpu = await run( createFluidSim( renderer, Object.assign( { detect: { ok: false, formats: { R: false, RG: false, RGBA: false } } }, o ) ) );
+		const out = { detected: fluidDetected( renderer ), autoLevel: auto.info().fallbackLevel, autoNote: auto.info().note, autoBackend: auto.backend,
+			rgbaLevel: forced.info().fallbackLevel, rgbaNote: forced.info().note, rgbaSame: ha === hf, rgbaKB: forced.info().allocatedKB, nativeKB: auto.info().allocatedKB,
+			cpuLevel: cpu.info().fallbackLevel, cpuNote: cpu.info().note, cpuBackend: cpu.backend, cpuHz: cpu.hzFor( 'high' ), cpuRes: cpu.info().res, cpuSteps: cpu.info().steps };
+		for ( const s of [ auto, forced, cpu ] ) s.dispose();
+		return out;
+
+	},
+	/** 渲染器与显卡（S-F3 / S-F11 判读用：硬件还是软件渲染）。 */
+	async gpuInfo() {
+
+		if ( renderer.backend.isWebGLBackend ) {
+
+			const gl = renderer.backend.gl, ext = gl.getExtension( 'WEBGL_debug_renderer_info' );
+			return { backend, vendor: ext ? gl.getParameter( ext.UNMASKED_VENDOR_WEBGL ) : gl.getParameter( gl.VENDOR ), renderer: ext ? gl.getParameter( ext.UNMASKED_RENDERER_WEBGL ) : gl.getParameter( gl.RENDERER ) };
+
+		}
+
+		const ad = await navigator.gpu.requestAdapter();
+		const i = ad && ad.info ? ad.info : {};
+		return { backend, vendor: i.vendor, architecture: i.architecture, device: i.device, description: i.description, fallbackAdapter: !! ( i.isFallbackAdapter ?? ad?.isFallbackAdapter ) };
+
+	},
+	/**
+	 * 逐 pass 隔离对拍（第 3 次返修起是硬项，量法照审查意见：隔离 + 按 ulp 判，近零处一个很小的绝对下限）：
+	 * GPU 按 _advance 的顺序一个 pass 一个 pass 跑、每个 pass 后读回；CPU 同一 pass 的输入全部取 GPU 上一 pass 的读回（半精度位逐位相同），
+	 * 输出按本机 GPU 的舍入量化（CPU_Q）后比——每行只反映这一个 pass 的差，不带前面 pass 的舍入，也不经 1/dx 放大。
+	 * 逐元素判（u = 该处半精度 ulp，取两边绝对值较大者）：|差| ≤ tol.abs（近零下限）或 ≤ min(tol.ulp·u, max(tol.design, u)) 算合格，否则记一处违例（violations）。
+	 *   即量级 < 2 处 ≤ 2 ulp（比设计书的 2e-3 还紧）；量级 ≥ 2 处设计书的 2e-3 不到 1 ulp、表示不了，收紧到 ≤ 1 ulp——设计门槛只在半精度表示不了的地方让位，别处一律不放宽。
+	 * mutate（变异对照，证明量法会红）：'forces' = 只给 GPU 的浮力 × 1.03（审查用过的坏样本，绝对差只有 ~2e-3）；'pull' = 只给 GPU 的源回拉退回原式（keep 0，配 k1pull）；
+	 *   'shift' = 只给 GPU 的参照系速度加 0.05 状态像素 / 步（平流回溯偏 0.05 像素）。CPU 端始终用原参数。
+	 */
+	async perPassIsolated( name, warmSteps = 12, mutate = null, tol = { ulp: 2, abs: 1e-5, design: 2e-3 } ) {
+
+		const o = CONFIGS[ name ];
+		const { gpu, cpu } = pair( o );
+		gpu.warm();
+		for ( const s of [ gpu, cpu ] ) s.init( randomInit( 5 ) );
+		for ( let k = 0; k < warmSteps; k ++ ) {
+
+			drive( gpu, k, o );
+			gpu.step( H );
+			cpu.steps = gpu.steps; cpu.advanced = gpu.advanced; cpu.time = gpu.time; cpu.noiseOffset = gpu.noiseOffset.slice(); syncLP( gpu, cpu );
+
+		}
+
+		// low 30 Hz：凑到推进步
+		if ( gpu.hzFor() <= 30 && gpu.steps % 2 === 1 ) {
+
+			drive( gpu, warmSteps, o ); gpu.step( H );
+			cpu.steps = gpu.steps; cpu.advanced = gpu.advanced; cpu.time = gpu.time; cpu.noiseOffset = gpu.noiseOffset.slice(); syncLP( gpu, cpu );
+
+		}
+
+		const k = gpu.steps;
+		drive( gpu, k, o ); drive( cpu, k, o );
+		const hh = gpu.hzFor() <= 30 ? 2 * H : H;
+		const pkG = gpu.pack( hh ), pkC = cpu.pack( hh );
+		const g = cpu.fluid.g, nc = g.nx * g.ny, np = g.sx * g.sy;
+		const take = ( src, ch, n ) => {
+
+			const out = new Float32Array( n * ch );
+			for ( let i = 0; i < n; i ++ ) for ( let c = 0; c < ch; c ++ ) out[ i * ch + c ] = src[ i * 4 + c ];
+			return out;
+
+		};
+
+		const cmp = ( gArr, cArr, ch, n, stride = ch ) => {
+
+			let mx = 0, ulpMax = 0, at = 0, cnt = 0, le1 = 0, le2 = 0, gt4 = 0, exact = 0, viol = 0, violMaxUlp = 0, violAt = null;
+			for ( let i = 0; i < n; i ++ ) for ( let c = 0; c < ch; c ++ ) {
+
+				const gv = gArr[ i * 4 + c ], cv = QF( cArr[ i * stride + c ] );
+				if ( ! Number.isFinite( gv ) || ! Number.isFinite( cv ) ) {
+
+					viol ++;
+					continue;
+
+				}
+
+				const U1 = halfUlp( Math.max( Math.abs( gv ), Math.abs( cv ) ) );
+				const d = Math.abs( gv - cv ), u = d / U1, lim = Math.min( tol.ulp * U1, Math.max( tol.design, U1 ) );
+				mx = Math.max( mx, d );
+				if ( u > ulpMax ) {
+
+					ulpMax = u; at = cv;
+
+				}
+
+				cnt ++;
+				if ( d === 0 ) exact ++;
+				if ( u <= 1 ) le1 ++;
+				if ( u <= 2 ) le2 ++;
+				if ( u > 4 ) gt4 ++;
+				if ( d > tol.abs && d > lim ) {
+
+					viol ++;
+					if ( u > violMaxUlp ) {
+
+						violMaxUlp = u; violAt = { i, c, gpu: gv, cpu: cv, abs: d };
+
+					}
+
+				}
+
+			}
+
+			const f = ( x ) => x / Math.max( cnt, 1 );
+			return { max: mx, ulpMax, at, n: cnt, exact: f( exact ), le1: f( le1 ), le2: f( le2 ), gt4: f( gt4 ), viol, violMaxUlp, violAt };
+
+		};
+
+		const U = gpu.U, M = gpu.mat, R = gpu.rt, par = gpu.par;
+		const pass = ( mat, rt ) => gpu._withPasses( () => gpu._render( mat, rt ) );
+		writeUniforms( U, pkG );
+		if ( mutate === 'forces' ) U.force.value.x *= 1.03;
+		else if ( mutate === 'shift' ) U.F.value.x += 0.05 * ( g.dx / g.k ) / hh;
+		else if ( mutate === 'pull' ) U.pull.value.z = 0; // 只给 GPU 退回原式（不扣随动动量）
+		else if ( mutate === 'brake' ) U.carryT.value.multiplyScalar( 2.5 ); // 变异仅在测试中重现旧的减速放大
+		else if ( mutate ) throw new Error( `未知变异 ${mutate}` );
+		const rows = {};
+		const vel0 = await gpu._read( 'velocity' ), st0 = await gpu._read( 'state' ), p0 = await gpu._read( 'pressure' );
+		// obstacle
+		pass( M.obstacle[ gpu.tier ], R.obs );
+		const obsG = await gpu._read( 'obstacle' );
+		const obsC = new Float32Array( nc * 4 );
+		F.passObstacle( pkC, obsC );
+		rows.obstacle = cmp( obsG, obsC, 3, nc, 4 );
+		const obsIn = take( obsG, 4, nc ), velIn = take( vel0, 2, nc ), stIn = take( st0, 4, np );
+		// curl
+		let curlIn = new Float32Array( nc );
+		if ( pkG.curl ) {
+
+			pass( M.curl[ par ], R.curl );
+			const curlG = await gpu._read( 'curl' );
+			const curlC = new Float32Array( nc );
+			F.passCurl( pkC, velIn, curlC );
+			rows.curl = cmp( curlG, curlC, 1, nc );
+			curlIn = take( curlG, 1, nc );
+
+		}
+
+		// forces → vel[1 - par]
+		pass( M.forces[ par ], R.vel[ 1 - par ] );
+		const vbG = await gpu._read( 'velocityPrev' );
+		const vbC = new Float32Array( nc * 2 );
+		F.passForces( pkC, velIn, curlIn, stIn, obsIn, vbC );
+		rows.forces = cmp( vbG, vbC, 2, nc );
+		const vbIn = take( vbG, 2, nc );
+		// divergence
+		pass( M.divergence[ par ], R.div );
+		const divG = await gpu._read( 'divergence' );
+		const divC = new Float32Array( nc );
+		F.passDivergence( pkC, vbIn, obsIn, stIn, divC );
+		rows.divergence = cmp( divG, divC, 1, nc );
+		const divIn = take( divG, 1, nc );
+		// Jacobi：每次迭代的输入都取 GPU 上一次迭代的读回
+		let pPrev = take( p0, 1, nc ), jac = null;
+		for ( let n = 0; n < pkG.jacobi; n ++ ) {
+
+			U.warm.value = n === 0 ? 1 : 0;
+			pass( M.jacobi[ gpu.pi ], R.p[ 1 - gpu.pi ] );
+			gpu.pi = 1 - gpu.pi;
+			const pG = await gpu._read( 'pressure' );
+			const pC = new Float32Array( nc );
+			F.passJacobi( pkC, pPrev, divIn, obsIn, pC, n === 0 );
+			const r = cmp( pG, pC, 1, nc );
+			const wavg = ( key ) => ( jac[ key ] * jac.n + r[ key ] * r.n ) / ( jac.n + r.n );
+			jac = ! jac ? r : { max: Math.max( jac.max, r.max ), ulpMax: Math.max( jac.ulpMax, r.ulpMax ), at: r.ulpMax > jac.ulpMax ? r.at : jac.at, n: jac.n + r.n,
+				exact: wavg( 'exact' ), le1: wavg( 'le1' ), le2: wavg( 'le2' ), gt4: wavg( 'gt4' ), viol: jac.viol + r.viol,
+				violMaxUlp: Math.max( jac.violMaxUlp, r.violMaxUlp ), violAt: r.violMaxUlp > jac.violMaxUlp ? r.violAt : jac.violAt };
+			pPrev = take( pG, 1, nc );
+
+		}
+
+		U.warm.value = 0;
+		rows.jacobi = jac;
+		// gradient → vel[par]
+		pass( M.gradient[ par ][ gpu.pi ], R.vel[ par ] );
+		const vaG = await gpu._read( 'velocity' );
+		const vaC = new Float32Array( nc * 2 );
+		F.passGradient( pkC, vbIn, pPrev, obsIn, vaC );
+		rows.gradient = cmp( vaG, vaC, 2, nc );
+		const vaIn = take( vaG, 2, nc );
+		// 状态平流（含内置反应、钩子、注入、出口侵蚀）→ state[1 - par]
+		pass( M.advectState[ par ], R.state[ 1 - par ] );
+		const sG = await gpu._read( 'statePrev' );
+		const sC = new Float32Array( np * 4 );
+		F.passAdvectState( pkC, stIn, vaIn, obsIn, sC, cpu.fluid.advect );
+		rows.advectState = cmp( sG, sC, 4, np );
+		// 速度平流 → vel[1 - par]
+		pass( M.advectVelocity[ par ], R.vel[ 1 - par ] );
+		const vG = await gpu._read( 'velocityPrev' );
+		const vC = new Float32Array( nc * 2 );
+		F.passAdvectVelocity( pkC, vaIn, vC );
+		rows.advectVelocity = cmp( vG, vC, 2, nc );
+		gpu.dispose();
+		const vals = Object.values( rows );
+		return { name, tier: o.tier, k: o.k, mutate, tol, quantize: CPU_Q, rows, worst: Math.max( ...vals.map( ( r ) => r.max ) ), worstUlp: Math.max( ...vals.map( ( r ) => r.ulpMax ) ),
+			violations: vals.reduce( ( a2, r ) => a2 + r.viol, 0 ) };
+
+	},
+	/** S-F8 分岔读数（只记录）：典型火场 0–8 s，每 0.5 s 状态的温度总量与质心。 */
+	async divergence() {
+
+		const s = createFluidSim( renderer, { size: [ 1.4, 1.3 ], tier: 'high', channels: 'fire' } );
+		s.reset( 13 );
+		const rows = [];
+		for ( let k = 1; k <= 480; k ++ ) {
+
+			s.setSources( [ { at: [ 0, 0.2 ], r: [ 0.1, 0.06 ], fuel: 3, heat: 1.6, velocity: [ 0, 1 ], noise: 0.45 } ] );
+			s.setAmbient( [ 0.6 * Math.sin( k / 60 * 1.3 ), 0, 0 ] );
+			s.step( H );
+			if ( k % 30 === 0 ) {
+
+				const st = await s.probe( 'state' ), g = s.grid();
+				let m = 0, cx = 0;
+				for ( let j = 0; j < g.sy; j ++ ) for ( let i = 0; i < g.sx; i ++ ) {
+
+					const T = st[ ( j * g.sx + i ) * 4 ];
+					m += T; cx += T * i;
+
+				}
+
+				rows.push( { t: k / 60, mass: m, cx: cx / Math.max( m, 1e-9 ) / g.sx, hash: fnv( st ) } );
+
+			}
+
+		}
+
+		s.dispose();
+		return rows;
+
+	},
+	/** --hook 模式：动态 import 配方导出的 { tsl, cpu }，只跑「状态平流 + 钩子」逐 pass 对拍与 600 步最坏输入 NaN。 */
+	async hook( path, name, tol = { ulp: 2, abs: 1e-5, design: 2e-3 } ) {
+
+		const mod = await import( path );
+		const reaction = mod[ name ];
+		if ( ! reaction || typeof reaction.cpu !== 'function' || typeof reaction.tsl !== 'function' ) throw new Error( `${path} 没有导出 { tsl, cpu } 形式的 ${name}` );
+		CONFIGS.hookUnderTest = Object.assign( {}, CONFIGS.k3hook, { reaction } );
+		// 第 3 次返修：改用隔离量法（状态平流 + 钩子那一行的输入取 GPU 读回，按 ulp 判），三个不同步号各跑一次
+		const iso = [];
+		for ( const w of [ 12, 13, 14 ] ) iso.push( ( await api.perPassIsolated( 'hookUnderTest', w, null, tol ) ).rows.advectState );
+		const s = createFluidSim( renderer, { size: [ 1.4, 1.3 ], tier: 'low', channels: 'fire', reaction } );
+		s.reset( 3 );
+		for ( let k = 0; k < 600; k ++ ) {
+
+			s.setSources( Array.from( { length: 8 }, ( _, i ) => ( { at: [ - 0.5 + i * 0.14, 0.2 ], r: [ 0.08, 0.06 ], fuel: 3, heat: 2, soot: 1, velocity: [ 0, 2 ], noise: 0.5, expand: 6 } ) ) );
+			s.setAmbient( [ 9 * Math.cos( k * 0.05 ), 0, 0 ] );
+			s.setReactionParams( [ 1, 1, 1, 1, 1, 1, 1, 1 ] );
+			s.step( H );
+
+		}
+
+		const nan = await s.probe( 'nan' );
+		s.dispose();
+		return { advectState: iso, worst: Math.max( ...iso.map( ( x ) => x.max ) ), violations: iso.reduce( ( a2, x ) => a2 + x.viol, 0 ), nan600: nan, quantize: CPU_Q };
+
+	},
+	/**
+	 * 显示截图（看图用）：火 + 烟两张网格渲到画布（ACES、sRGB），调试视图另一张；Python 截图存档。
+	 * view：fire（暗场）| noon | gust | debug | nosmoke（只画火网格，核对烟层是否把火洗白）| tuned（D9 标定场景的 cool 14.54、浮力 8：可见火龄 0.30 s）。
+	 * tier：high | med | low；cam：mid（中景）| close（近景）。
+	 */
+	async showcase( view = 'fire', tier = 'high', cam = 'mid' ) {
+
+		renderer.setSize( 480, 540 );
+		renderer.toneMapping = THREE.ACESFilmicToneMapping;
+		renderer.outputColorSpace = THREE.SRGBColorSpace;
+		const tuned = view === 'tuned';
+		const s = createFluidSim( renderer, { size: [ 2.0, 2.3 ], tier, channels: 'fire', high: { cellsPerM: 54 }, med: { cellsPerM: 36 }, low: { cellsPerM: 24 },
+			statics: [ { kind: 'cup', at: [ 0, 0, 0 ], R: 0.36, height: 0.5, wall: 0.04 } ],
+			// 与 D9 同一 15% 内沿。仅调整展示场的真实耗散，debug 与着色场景用同一模拟配置。
+			exit: { band: 0.15, noise: 0.4, rate: 'auto', top: { band: 0.15, rate: 'auto', noise: 0.9 } },
+			decay: tuned ? { cool: 14.54, soot: 3.5 } : { cool: 7, soot: 3.5, fuel: 1.2 }, forces: tuned ? { buoyancy: 8 } : undefined } );
+		s.warm(); s.reset( 7 );
+		const scene = new THREE.Scene();
+		scene.background = new THREE.Color( view === 'noon' ? 0x8fa6bf : 0x0b0d12 );
+		const camera = new THREE.PerspectiveCamera( 45, 480 / 540, 0.1, 50 );
+		if ( cam === 'close' ) {
+
+			camera.position.set( 0, 0.9, 1.7 ); camera.lookAt( 0, 0.8, 0 );
+
+		} else {
+
+			camera.position.set( 0, 1.2, 3.4 ); camera.lookAt( 0, 1.0, 0 );
+
+		}
+		const geo = new THREE.PlaneGeometry( 2.0, s.grid().size[ 1 ] );
+		const mats = fluidFireMaterials( s, { ambient: view === 'noon' ? { color: [ 0.9, 0.92, 0.95 ], noon: 1 } : { color: [ 0.3, 0.32, 0.36 ], noon: 0 } } );
+		const smoke = new THREE.Mesh( geo, mats.smoke ), fire = new THREE.Mesh( geo, mats.fire );
+		smoke.renderOrder = 0; fire.renderOrder = 5;
+		for ( const m of [ smoke, fire ] ) {
+
+			m.position.set( 0, s.grid().size[ 1 ] / 2, 0 );
+			scene.add( m );
+
+		}
+
+		const dbg = new THREE.Mesh( geo, fluidDebugMaterial( s ) );
+		dbg.position.copy( smoke.position );
+		if ( view === 'debug' ) {
+
+			scene.remove( smoke ); scene.remove( fire ); scene.add( dbg );
+
+		}
+
+		if ( view === 'nosmoke' ) scene.remove( smoke );
+
+		const cupMesh = new THREE.Mesh( new THREE.CylinderGeometry( 0.36, 0.3, 0.5, 32, 1, true ), new THREE.MeshBasicNodeMaterial( { color: 0x3a2c22, side: THREE.DoubleSide } ) );
+		cupMesh.position.set( 0, 0.25, 0.01 );
+		scene.add( cupMesh );
+		s.setFrame( { origin: [ - 1.0, 0, 0 ], T: [ 1, 0, 0 ], B: [ 0, 1, 0 ], N: [ 0, 0, 1 ] } );
+		for ( let k = 0; k < 150; k ++ ) {
+
+			s.setSources( [ { at: [ 0, 0.42 ], r: [ 0.24, 0.07 ], fuel: 3, heat: 1.6, velocity: [ 0, 1.6 ], noise: 0.45 } ] );
+			s.setAmbient( [ view === 'gust' ? 1.8 * Math.min( 1, k / 30 ) : 0, 0, 0 ] );
+			s.step( H );
+
+		}
+
+		renderer.render( scene, camera );
+		await nextFrame();
+		renderer.render( scene, camera );
+		const height = s.grid().size[ 1 ];
+		const pixel = ( x, y ) => {
+
+			const p = new THREE.Vector3( x, y, 0 ).project( camera );
+			return [ ( p.x + 1 ) * 240, ( 1 - p.y ) * 270 ];
+
+		};
+		const quad = [ pixel( - 1, 0 ), pixel( 1, 0 ), pixel( 1, height ), pixel( - 1, height ) ];
+		const innerY = height - s.edges().top.bandM;
+		api.cleanFrame = () => {
+
+			smoke.visible = fire.visible = dbg.visible = false;
+			renderer.render( scene, camera );
+
+		};
+		return { ok: true, info: s.info(), quad, inner: pixel( 0, innerY ), edge: pixel( 0, height ),
+			pxPerM: ( pixel( 0, innerY - 0.05 )[ 1 ] - pixel( 0, innerY )[ 1 ] ) / 0.05 };
+
+	}
+};
+
+if ( qs.get( 'hook' ) ) api.hookRequest = { path: qs.get( 'hook' ), name: qs.get( 'export' ) };
+window.__fluid = api;
+window.__fluidReady = true;
+</script>
+</body>
+</html>
