@@ -8,7 +8,7 @@
 [![three.js r187](https://img.shields.io/badge/three.js-r187%20WebGPU%20%2B%20TSL-049ef4?style=flat-square)](source-notes/adr-001-threejs-baseline.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-4-f3c969?style=flat-square)](skills)
 
-[**交互实验室**](demo/vfx-lab.html) · [完整图文指南](游戏特效指南.md) · [四个 Agent Skill](#四个-agent-skill) · [安装](#安装) · [技术基线 ADR](source-notes/adr-001-threejs-baseline.md)
+[**▶ 在线试玩**](https://chaojijunquan.github.io/game-vfx-guide/) · [源码](demo/vfx-lab.html) · [完整图文指南](游戏特效指南.md) · [四个 Agent Skill](#四个-agent-skill) · [安装](#安装) · [技术基线 ADR](source-notes/adr-001-threejs-baseline.md)
 
 <img src="images/gif00-hero-showcase.gif" alt="五个示范特效高光：D1 火球命中、D2 三连刀光、D4 护盾精防、D6 预警法阵与陨石、D7 像素冲刺斩" width="100%">
 
@@ -29,7 +29,9 @@
 
 ## 交互实验室
 
-![实验室整页：示范列表、三档按钮、减闪减动开关、HUD 读数](images/lab-screenshot.png)
+👉 [**▶ 在线打开交互实验室（GitHub Pages）**](https://chaojijunquan.github.io/game-vfx-guide/) — 无需本地安装，直接切换 D1–D13 示范与三档画质；离线或改代码时再按下方命令启动本地服务器。
+
+<a href="https://chaojijunquan.github.io/game-vfx-guide/"><img src="images/lab-screenshot.png" alt="实验室整页：示范列表、三档按钮、减闪减动开关、HUD 读数" width="100%"></a>
 
 在仓库根目录起一个静态服务器再打开（直接双击 HTML 会被浏览器挡掉 ES 模块）：
 

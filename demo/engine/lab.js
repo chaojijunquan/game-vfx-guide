@@ -21,6 +21,7 @@ import { Hud } from './hud.js';
 import { HitFeelDemo } from './hitfeel-demo.js';
 import { DEMOS } from './demos/index.js';
 import { measureDissipation } from './dissipation.js';
+import { buildDemoSwitchSearch } from './demo-switch.js';
 
 const W = 960, H = 540;
 const PIXEL_RATIO_CAP = { high: 2, med: 1.5, low: 1 }; // §3.3
@@ -333,6 +334,17 @@ async function main() {
 		b.title = d.disabled ? 'P2c 实现' : `${d.covers} · ${d.style} · ${d.recipes}`;
 		if ( d.disabled ) b.append( Object.assign( document.createElement( 'small' ), { textContent: ' P2c 实现' } ) );
 		if ( d === demoUsed ) b.classList.add( 'active' );
+		b.dataset.demo = d.id;
+		if ( ! d.disabled ) {
+
+			b.addEventListener( 'click', () => {
+
+				if ( d === demoUsed ) return;
+				location.search = buildDemoSwitchSearch( location.search, d.id );
+
+			} );
+
+		}
 		demoBox.append( b );
 
 	}
