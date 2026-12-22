@@ -36,7 +36,7 @@ export const PROBE_CONSTANTS = Object.freeze( {
 /** 实验室自有常量（probe 里没有对应项）。 */
 export const LAB_CONSTANTS = Object.freeze( {
 	pulse_min_delta: 0.03, // 全屏弱提亮的检测下限（§5.2「0.03 是检测下限，自定」）
-	pulse_max_per_s: 3, // 「通天大仙」2026-12-08 拍板：整屏提亮每秒 <= 3 次
+	pulse_max_per_s: 3, // 已定口径：整屏提亮每秒 <= 3 次
 	block_cols: 64, // 闪光块网格 64×36（§3.4）；256×144 读回时每块 4×4 像素
 	block_rows: 36,
 	hud_warn_bright_pct: 8, // HUD 高亮屏占比 > 8% 变黄、> 10% 变红
@@ -463,7 +463,7 @@ function median( arr, m ) {
 /**
  * overdraw 诊断模式的常量（设计书 §3.4「overdraw（诊断模式）」行、§5.1 预算表 overdraw 行）：
  *   scale       离屏目标相对画布的边长比例：宽高各 1/2 = 像素数 1/4（「1/4 分辨率」按像素数算，自定）
- *   nth_ref_pixels / nth_ref_n / nth_min  预算口径的层数读数 layers = 第 N 高像素的层数（ENG-2b-FIX2，主会话定）：参考分辨率 320×180
+ *   nth_ref_pixels / nth_ref_n / nth_min  预算口径的层数读数 layers = 第 N 高像素的层数（ENG-2b-FIX2）：参考分辨率 320×180
  *               （1280×720 主画面的 1/4 分辨率离屏目标）下 N = 64，按实际目标像素数等比缩放、取整，至少 16（overdrawNth）。
  *               理由：任何像素的层数只增不减时第 N 高只增不减，再盖几张大而薄的面片读数都不会降（分位数类读数都会被稀释）；
  *               N 取 64 个参考像素（约屏幕的 0.11%）：比单像素最大值稳，一两个孤立热点像素顶不上去，又小到能抓住一小块真热点
@@ -566,7 +566,7 @@ function histQuantile( hist, lo, count ) {
  * 返回 { w, h, covered, coveredPct（分母整张目标）, fragments, fragmentsPerCovered（分母覆盖像素）, max, p95（覆盖区逐像素 p95）,
  *   nth（这张目标的 N）, nthLayers（第 N 高像素的层数；覆盖像素不到 N 时为 0）, layers, layersFrom（'nth' | 'covered'）,
  *   multiCovered（层数 >= 2 的像素数）, p95Multi（这些像素的 p95）, layersMulti, layersMultiFrom（'multi' | 'covered'）, hotPct, saturated }。
- * layers 是预算口径的读数（ENG-2b-FIX2，主会话定）：第 N 高像素的层数（N 见 overdrawNth）；覆盖像素少于 N 时退回覆盖区 p95。
+ * layers 是预算口径的读数（ENG-2b-FIX2）：第 N 高像素的层数（N 见 overdrawNth）；覆盖像素少于 N 时退回覆盖区 p95。
  * 口径修订经过：最早取覆盖区 p95，冲击的扭曲波一层盖住目标的 46%，片元多了 6 万、读数从 13 降到 10（ENG-2b）；改成
  * layersMulti = max(p95, p95Multi) 后，大面片盖在原有 1 层的地方又多出一批 2 层像素，把 >= 2 层的子集也稀释了一层（冲击 15 读成 14，
  * ENG-2b-FIX）；第 N 高不随加层下降。layersMulti、p95 留作参考。hotPct[k] = 层数 > k 的像素占整张目标的百分比（k 取 hot_limits），

@@ -42,7 +42,9 @@
 
 字段校验：
   - 红线字段（flash_times_ms / bright_coverage_pct / fullscreen_flash）缺失或类型错 → P1 `REDLINE_UNTESTED`（未测）
-  - 其他数值字段类型错、NaN / Infinity、负数 → P1 `FIELD_INVALID`（未测）；缺失 → P2 `FIELD_MISSING`
+  - 其他数值字段类型错、NaN / Infinity、负数 → P1 `FIELD_INVALID`（未测）；缺失 → P1 `FIELD_UNTESTED`（未测），
+    只有 duration_ms 缺失记 P2 `FIELD_MISSING`（没有对应上限）；scene 整个缺失或为空 → P1 `FIELD_UNTESTED`
+  - effects 不是非空列表 → 读取失败（退出 2）
   - 字符串 "true" / "32" 不做宽松解析，一律按类型错处理
 
 结论（status）：FAIL = 有 P0；INCOMPLETE = 没有 P0 但有未测项（不能判通过）；PASS = 其余。
@@ -53,7 +55,7 @@
   性能类（超标 P1，超过 max(上限×1.5, 上限+1) 升 P0）：PARTICLE_BUDGET_EXCEEDED · GLOBAL_PARTICLE_POOL_OVERFLOW ·
           OVERDRAW_EXCEEDED · DRAW_CALL_EXCEEDED · POST_PASS_EXCEEDED · FRAME_TIME_EXCEEDED
   TEXTURE_MEM_EXCEEDED（超标 P2，同样规则升 P1）· NO_LOW_TIER_FALLBACK（P1）
-  未测：REDLINE_UNTESTED（P1）· FIELD_INVALID（P1）
+  未测：REDLINE_UNTESTED（P1）· FIELD_INVALID（P1）· FIELD_UNTESTED（P1）
   P2：EMITTER_COUNT_EXCEEDED · CONCURRENT_EFFECTS_EXCEEDED · NO_REDUCED_MOTION_TOGGLE · FIELD_MISSING ·
       SCENE_FLASH_NOT_MERGED（多个特效有闪光但没全写 start_ms，场景级合并没做）
 
@@ -87,26 +89,26 @@ FLASH_WINDOW_MS = 1000.0                  # WCAG 2.3.1 的「任意 1 秒」，�
 
 # ---------------------------------------------------------------------------
 # 平台 × 画质档上限
-# high 档 = 平台默认预算起点：.claude/agents/art/technical-artist.md 第 48–50 行
+# high 档 = 平台默认预算起点：TA 平台默认表（见 references/budget-tiers.md 开头）
 #   draw call 移动 <=150 / PC <=2000；单特效同屏粒子 <=200 / <=1000；透明 overdraw <=3 层 / <=5 层。
-# low 档粒子 = high 的一半：technical-artist.md 第 55 行「low 档数量减半」（原文只针对透明粒子）。
+# low 档粒子 = high 的一半：TA 表「low 档数量减半」（原文只针对透明粒子）。
 #   draw call、贴图、发射器的 low 档减半是【自定】：沿用粒子减半的比例，待 P3 校准。
 # med 档 = high 的 75%：【自定】，low 与 high 的线性中点，留 25% 给中端机降频与场景其余负载。
-# 贴图：technical-artist.md 第 51 行原文是「单张贴图 <=1024² / <=2048²」；本脚本按【单特效贴图合计 KB】判，
+# 贴图：TA 表原文是「单张贴图 <=1024² / <=2048²」；本脚本按【单特效贴图合计 KB】判，
 #   口径不同于原文（自定）：上限 = 一张满尺寸贴图按 8bpp 压缩（ASTC 4x4 / BC7）折算的 KB。
 # 其余项（每特效 draw call、后处理 pass、发射器、并发特效、GPU 帧耗时）均为自定，出处写在行尾。
 # ---------------------------------------------------------------------------
 DEFAULT_LIMITS: dict[str, dict[str, dict[str, float]]] = {
     "mobile": {
         "high": {
-            "max_effect_particles": 200,        # technical-artist.md:49 单特效同屏粒子 <=200
+            "max_effect_particles": 200,        # TA 表 单特效同屏粒子 <=200
             "max_concurrent_effects": 4,        # 自定：同屏 4 个主特效（受击 + 技能 + 环境 + 拾取），待 P3 校准
             "max_global_particles": 800,        # 自定：单特效上限 × 并发特效数（200 × 4）
-            "max_overdraw_layers": 3,           # technical-artist.md:50 透明 overdraw <=3 层
-            "max_frame_draw_calls": 150,        # technical-artist.md:48 每帧 draw call <=150
+            "max_overdraw_layers": 3,           # TA 表 透明 overdraw <=3 层
+            "max_frame_draw_calls": 150,        # TA 表 每帧 draw call <=150
             "max_effect_draw_calls": 15,        # 自定：单特效不超过整帧 draw call 的 10%
             "max_post_passes": 2,               # 自定：移动端特效最多额外 2 个 pass（如 bloom + 色差），待 P3 校准
-            "max_effect_texture_kb": 1024,      # 自定口径：technical-artist.md:51 单张 1024² × 8bpp 折算
+            "max_effect_texture_kb": 1024,      # 自定口径：TA 表 单张 1024² × 8bpp 折算
             "max_emitters_per_effect": 4,       # 自定：每发射器至少 1 次 draw，限 4 个以守 draw call 预算
             "max_gpu_frame_ms": 16.7,           # 自定：60fps 帧预算 1000/60
         },
@@ -123,7 +125,7 @@ DEFAULT_LIMITS: dict[str, dict[str, dict[str, float]]] = {
             "max_gpu_frame_ms": 16.7,           # 60fps
         },
         "low": {
-            "max_effect_particles": 100,        # technical-artist.md:55 low 档粒子减半：200 / 2
+            "max_effect_particles": 100,        # TA 表 low 档粒子减半：200 / 2
             "max_concurrent_effects": 3,        # 自定：低档砍掉一个环境特效
             "max_global_particles": 300,        # 100 × 3
             "max_overdraw_layers": 2,           # 自定：3 / 2 = 1.5，取 2（1 层无法做加色叠光）
@@ -137,14 +139,14 @@ DEFAULT_LIMITS: dict[str, dict[str, dict[str, float]]] = {
     },
     "pc": {
         "high": {
-            "max_effect_particles": 1000,       # technical-artist.md:49 单特效同屏粒子 <=1000
+            "max_effect_particles": 1000,       # TA 表 单特效同屏粒子 <=1000
             "max_concurrent_effects": 4,        # 自定，待 P3 校准
             "max_global_particles": 4000,       # 1000 × 4
-            "max_overdraw_layers": 5,           # technical-artist.md:50 透明 overdraw <=5 层
-            "max_frame_draw_calls": 2000,       # technical-artist.md:48 每帧 draw call <=2000
+            "max_overdraw_layers": 5,           # TA 表 透明 overdraw <=5 层
+            "max_frame_draw_calls": 2000,       # TA 表 每帧 draw call <=2000
             "max_effect_draw_calls": 200,       # 自定：整帧的 10%
             "max_post_passes": 6,               # 自定：bloom / 色差 / 径向模糊 / 热扭曲 / 暗角 / 调色，待 P3 校准
-            "max_effect_texture_kb": 4096,      # 自定口径：technical-artist.md:51 单张 2048² × 8bpp 折算
+            "max_effect_texture_kb": 4096,      # 自定口径：TA 表 单张 2048² × 8bpp 折算
             "max_emitters_per_effect": 8,       # 自定
             "max_gpu_frame_ms": 16.7,           # 自定：60fps
         },
@@ -161,7 +163,7 @@ DEFAULT_LIMITS: dict[str, dict[str, dict[str, float]]] = {
             "max_gpu_frame_ms": 16.7,
         },
         "low": {
-            "max_effect_particles": 500,        # technical-artist.md:55 low 档粒子减半：1000 / 2
+            "max_effect_particles": 500,        # TA 表 low 档粒子减半：1000 / 2
             "max_concurrent_effects": 3,        # 自定
             "max_global_particles": 1500,       # 500 × 3
             "max_overdraw_layers": 3,           # 自定：5 / 2 = 2.5，取 3
@@ -177,7 +179,8 @@ DEFAULT_LIMITS: dict[str, dict[str, dict[str, float]]] = {
 
 ESCALATE_RATIO = 1.5  # 超过 max(上限 × 1.5, 上限 + 1) 时严重度升一级（上限为 0 时超 1 个不升）
 SEVERITY_ORDER = ("P0", "P1", "P2")
-UNTESTED_CODES = {"REDLINE_UNTESTED", "FIELD_INVALID"}
+UNTESTED_CODES = {"REDLINE_UNTESTED", "FIELD_INVALID", "FIELD_UNTESTED"}
+OPTIONAL_NUM_FIELDS = {"duration_ms"}  # 只作说明，没有对应上限
 
 EFFECT_NUM_FIELDS = (
     "particles", "emitters", "overdraw_layers", "draw_calls", "post_passes", "texture_kb", "duration_ms",
@@ -230,8 +233,11 @@ def resolve_limits(platform: str, tier: str) -> dict[str, float]:
 
 
 def _num(obj: dict[str, Any], key: str, where: str, issues: list[dict[str, str]]) -> float | None:
-    """读非负有限数值。缺失 → P2 FIELD_MISSING；类型错 / 非有限 / 负数 → P1 FIELD_INVALID（未测）。"""
+    """读非负有限数值。缺失 → P1 FIELD_UNTESTED（duration_ms 只记 P2 FIELD_MISSING）；类型错 / 非有限 / 负数 → P1 FIELD_INVALID。"""
     if key not in obj:
+        if key not in OPTIONAL_NUM_FIELDS:
+            issues.append(_issue("P1", "FIELD_UNTESTED", where, f"缺少数值字段 `{key}`，该项未测"))
+            return None
         issues.append(_issue("P2", "FIELD_MISSING", where, f"缺少数值字段 `{key}`，该项不检查"))
         return None
     val = obj[key]
@@ -263,12 +269,12 @@ def audit(data: dict[str, Any]) -> list[dict[str, str]]:
     """主判定函数：返回违规清单（每条含 severity / code / where / message）。"""
     lim = resolve_limits(str(data.get("platform")), str(data.get("tier")))
     effects = data.get("effects")
-    if not isinstance(effects, list):
-        raise InputError("effects 必须是列表")
+    if not isinstance(effects, list) or not effects:
+        raise InputError("effects 必须是非空列表")
     issues: list[dict[str, str]] = []
     scene = data.get("scene")
-    if not isinstance(scene, dict):
-        issues.append(_issue("P2", "FIELD_MISSING", "scene", "缺少 scene 对象，场景级检查跳过"))
+    if not isinstance(scene, dict) or not scene:
+        issues.append(_issue("P1", "FIELD_UNTESTED", "scene", "缺少 scene 对象或内容为空，场景级检查未测"))
         scene = {}
     acc = data.get("accessibility") if isinstance(data.get("accessibility"), dict) else {}
 
@@ -495,6 +501,16 @@ def extra_cases() -> list[tuple[str, dict[str, Any], Any]]:
 
     return [
         ("字段缺失报 FIELD_MISSING", _sample([{"id": "bare"}]), has("FIELD_MISSING")),
+        ("性能字段缺失标未测且不判通过",
+         _sample([{k: v for k, v in _fx().items() if k not in ("particles", "overdraw_layers")}]),
+         lambda iss: sum(i["code"] == "FIELD_UNTESTED" for i in iss) == 2 and status_of(iss) == "INCOMPLETE"),
+        ("缺 scene 标未测且不判通过",
+         {k: v for k, v in _sample([_fx()]).items() if k != "scene"},
+         lambda iss: all(has("FIELD_UNTESTED", where="scene", sev="P1")(x) and status_of(x) == "INCOMPLETE"
+                         for x in (iss, audit({**_sample([_fx()]), "scene": {}})))),
+        ("只缺 duration_ms 仍可通过",
+         _sample([{k: v for k, v in _fx().items() if k != "duration_ms"}]),
+         lambda iss: has("FIELD_MISSING", sev="P2")(iss) and status_of(iss) == "PASS"),
         ("红线字段缺失标未测且不判通过",
          _sample([{k: v for k, v in _fx().items() if k not in ("flash_times_ms", "bright_coverage_pct")}]),
          lambda iss: has("REDLINE_UNTESTED", sev="P1")(iss) and not_pass(iss)),
@@ -582,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
         p.print_help()
         return 2
     try:
-        with open(args.input, encoding="utf-8") as fh:
+        with open(args.input, encoding="utf-8-sig") as fh:
             data = json.load(fh)
         if not isinstance(data, dict):
             raise InputError("顶层必须是 JSON 对象")

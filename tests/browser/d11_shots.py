@@ -2,13 +2,16 @@
 
 用法：
   python -B tests/browser/d11_shots.py --out <仓外目录> [--preview] [--seconds 8]
+  不写 --out 就输出到 $VFX_OUT_DIR/vfx-d11，没设这个环境变量用系统临时目录。
 """
 from __future__ import annotations
 
 import argparse
 import io
 import json
+import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,7 +27,7 @@ from lab_sections import common  # noqa: E402
 LAB = "demo/vfx-lab.html"
 
 REF_MANEKI = Path("D:/PROJ-AIs/AI-Gemini/AI-Gemini-Base/_ref_/fx/_bench/francosae__maneki-vfx/deck-explosion-detail-sheet.png")
-DEFAULT_OUT = Path("C:/Users/chaoj/AppData/Local/Temp/claude/s/237018439508/scratchpad/art-d11/final")
+DEFAULT_OUT = Path(os.environ.get("VFX_OUT_DIR") or tempfile.gettempdir()) / "vfx-d11"
 
 JS_SEEK = """async (t) => {
   __lab.seek(t);

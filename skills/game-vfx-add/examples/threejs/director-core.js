@@ -4,7 +4,7 @@
 //   满额时按优先级淘汰（3 命中 > 2 投射物 > 1 状态 > 0 环境；先淘汰优先级最低的、同级里最旧的；命中类不被拒）、
 //   tierMask（对象按档出现，sparcoon）、档位乘子 1 / 0.6 / 0.3、粒子封顶（three.quarks 没有上限，由 Director 封）。
 // - FlashLimiter：局部闪光（星芒、闪光圈、瞬时光源）1 秒闭区间滑窗 <= 3 次；减闪模式强度封顶 0.15（ultra-elements）。
-// - PulseGuard：全屏弱提亮守卫（「通天大仙」2026-12-08 拍板：Δ < 0.10、每秒 <= 3 次、减闪模式关闭）；
+// - PulseGuard：全屏弱提亮守卫（已定口径：Δ < 0.10、每秒 <= 3 次、减闪模式关闭）；
 //   Director 留余量把 Δ 夹到 0.08（自定）。
 // 设计依据：source-notes/skill-content-plan.md §2.2 director-design ③ ⑧ ⑨、§3.1、§3.3。
 // 纯 JS（tests/engine/director-core.test.mjs）。

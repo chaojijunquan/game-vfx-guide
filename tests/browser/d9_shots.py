@@ -13,6 +13,7 @@
 用法：
   python -B tests/browser/d9_shots.py --out <仓外目录> --preset accept
   python -B tests/browser/d9_shots.py --out <仓外目录> --batches strips,sheets,compare
+  不写 --out 就输出到 $VFX_OUT_DIR/vfx-d9，没设这个环境变量用系统临时目录；参考拼图从 $VFX_REF_DIR 读 f1.png、f2.png。
 退出码：0 全部完成且无页面错误；1 有页面错误；2 环境问题或输出目录在仓库内。
 """
 from __future__ import annotations
@@ -20,7 +21,9 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -35,8 +38,10 @@ LAB = "demo/vfx-lab.html"
 BASE = "fx=D9&seed=1&hud=0&paused=1&tier=high"
 F = lambda n: round(n / 60.0, 4)  # noqa: E731
 
-REF_F1 = Path("C:/Users/chaoj/AppData/Local/Temp/claude/s/237018439508/scratchpad/xpost/f1/sheet.png")
-REF_F2 = Path("C:/Users/chaoj/AppData/Local/Temp/claude/s/237018439508/scratchpad/xpost/f2/sheet.png")
+DEFAULT_OUT = Path(os.environ.get("VFX_OUT_DIR") or tempfile.gettempdir()) / "vfx-d9"
+REF_DIR = Path(os.environ.get("VFX_REF_DIR") or Path(tempfile.gettempdir()) / "vfx-ref")  # 对照用的参考拼图，没有就跳过并排图
+REF_F1 = REF_DIR / "f1.png"
+REF_F2 = REF_DIR / "f2.png"
 REF_CAMP = Path("D:/PROJ-AIs/AI-Gemini/AI-Gemini-Base/_ref_/fx/_bench/jango-git__sparcoon-editor/campfire-sheet.png")
 
 
@@ -330,7 +335,7 @@ def _shoot_slowmo(browser, base: str, out: Path) -> list[dict]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="D9 验收图与短片取证工具（只写仓外目录）")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--preset", choices=["accept"])
     ap.add_argument("--batches", default="strips,sheets,compare")
     ap.add_argument("--clip-seconds", type=float, default=8.0)
