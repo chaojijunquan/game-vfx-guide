@@ -1,9 +1,26 @@
 # 取证工作流
 
 九种取证。每种写「通过 / 不通过 / 未测」和证据路径；未测不当通过。
-下文的 URL 开关以本仓实验室页面（demo/vfx-lab.html）为准；在自己的游戏里，照同样的含义自建开关。
+下文的网址开关（`?forceWebGL=1`、`bg=` 等）和 `__lab.*` 控制台入口只有源码仓的演示页认，不随技能分发，加到别的网页上不起作用。
+评自己的项目，先照第 1 节的表备好同义入口；缺哪个入口，靠它的那项取证就写「未测」。
 
 ## 1 录制规范
+
+自己的项目要提供的入口（怎么触发自定：网址参数、调试菜单、控制台都行）：
+
+| 入口 | 演示页写法 | 自己的项目要做到 | 用在 |
+|---|---|---|---|
+| 固定后端 | `forceWebGL=1` | 构造 `WebGPURenderer` 时传 `forceWebGL: true` | §1 §4 |
+| 背景 | `bg=dark`、`bg=noon` | 同机位切暗场、正午 | §1 |
+| 基线 | — | 同机位、同时长，特效不触发 | §1 §2 |
+| 关界面 | `hud=0` | 隐藏全部界面 | §1 §3 |
+| 锁档 | `tier=high`（或 med、low） | `director.setTier()`；取证时不用 auto | §1 §10 |
+| 对照 | `hitfeel=off`、`reduced=flash,motion` | 震屏、顿帧置 0，`hit` 照发；`director.setSafety({ reducedFlash, reducedMotion })` | §1 §9 |
+| 定时刻 | `t`、`seed`、`paused=1`、`__lab.seek()`、`__lab.replay()` | `director.reset(seed)` 后按 1/60 固定步推进到 t 秒再停住，不看墙钟 | §3 §4 |
+| 读回比对 | `__lab.capture()`、`__lab.compare()` | 读回最终画面算哈希，两张逐像素比 | §3 §4 §10 |
+| 实时读数 | `__lab.stats()`、`__lab.meterPeaks()` | `director.stats()`；高亮、闪光、全屏警报用 game-vfx-add 的 `examples/threejs/meters.js`（`VfxMeter`） | §5 §8 §9 |
+| overdraw | `meter=overdraw`、`__lab.overdraw` | game-vfx-add 的 `examples/threejs/overdraw.js`（`OverdrawMeter`） | §7 |
+| 流体伪彩 | `view=sim` | 面片改用 game-vfx-add 的 `examples/threejs/fluid/fluid-material.js`（`fluidDebugMaterial`） | §10 |
 
 - 帧率 60 fps，分辨率不低于 960 × 540，全程不缩放窗口。
 - 固定后端：`?forceWebGL=1` 走 WebGL2，保证换机可重录（`backend=webgl` 是别名）。
@@ -11,22 +28,24 @@
 - 对照段（按需）：打击感 OFF（`hitfeel=off`，`hit` 事件照发，震屏、顿帧置 0）；减闪减动（`reduced=flash,motion`）。
 - 录屏时关 HUD（`hud=0`），否则白色 HUD 字会被算进高亮占比。
 - 文件命名：`<特效>_<后端>_<档位>_<seed>_<背景>[_<对照>].mp4`，例如 `D1_webgl2_high_s1_noon_hitfeeloff.mp4`。
-- 实验室其余开关：`fx=D1…D8`、`t=<秒>`、`seed=<整数>`、`tier=low|med|high|auto`、`cam=…`、`meter=off|on|full|overdraw`、`paused=1`、`once=1`、`evidence=1`。
+- 实验室其余开关：`fx=D1…D13`、`t=<秒>`、`seed=<整数>`、`tier=low|med|high|auto`、`cam=…`、`meter=off|on|full|overdraw`、`paused=1`、`once=1`、`evidence=1`。
 - `tier=auto` 且给了 `t` 时实验室锁定 high，因为调速器看墙钟，会破坏复现。
 
 ## 2 vfx_probe 录屏取证
 
 ```bash
-python -B scripts/vfx_probe.py --self-test                      # 先确认环境，退出 0
-python -B scripts/vfx_probe.py rec.mp4 --stats probe.json       # 全片 + 探针统计
-python -B scripts/vfx_probe.py rec.mp4 --roi 0,120,1280,600     # 排除亮天空、白色 UI（x,y,w,h 原始像素）
-python -B scripts/vfx_probe.py rec.mp4 --around 3.2 --span 24   # 3.2 s 附近 24 帧拼图
-python -B scripts/vfx_probe.py frames_dir/ --fps 60             # 帧图目录
+python -B scripts/vfx_probe.py --self-test                                            # 先确认环境，退出 0
+python -B scripts/vfx_probe.py rec.mp4 --out out/vfxprobe                             # 全片
+python -B scripts/vfx_probe.py rec.mp4 --out out/vfxprobe --stats out/probe.json      # 采到探针 JSON（runtime-probe 第 4 节）后加上统计
+python -B scripts/vfx_probe.py rec.mp4 --out out/vfxprobe-roi --roi 0,120,1280,600    # 排除亮天空、白色 UI（x,y,w,h 原始像素）
+python -B scripts/vfx_probe.py rec.mp4 --out out/vfxprobe-3.2s --around 3.2 --span 24 # 3.2 s 附近 24 帧拼图
+python -B scripts/vfx_probe.py frames_dir/ --out out/vfxprobe-frames --fps 60         # 帧图目录
 ```
 
 - 全部参数：`--self-test`、`--format md|json`、`--out`、`--fps`、`--roi`、`--max-w`（默认 480，须 ≥16）、`--stats`、`--around`、`--span`（默认 18）。
-- 输出（默认 `<输入名>_vfxprobe/`）：`timeline.csv`、`summary.json`、`events.md`、`sheet_peak_bright.png`、`sheet_peak_flash.png`、可选 `sheet_around_*.png`。
-- 退出码：0 无 P0；1 有 P0；2 读取失败、参数错误或缺依赖。读视频要 `pip install imageio imageio-ffmpeg`。
+- 输出（不写 `--out` 时落在录屏旁边的 `<输入名>_vfxprobe/`）：`timeline.csv`、`summary.json`、`events.md`、`sheet_peak_bright.png`、`sheet_peak_flash.png`、可选 `sheet_around_*.png`。
+- 每次运行都会重写输出目录里的 `summary.json`：加了 `--roi`、`--around` 的另给一个目录，免得冲掉带统计的那份。
+- 退出码：0 无 P0；1 有 P0；2 读取失败（含 `--stats` 指的文件不存在）、参数错误或缺依赖。读视频要 `pip install imageio imageio-ffmpeg`。
 - 判定码：`VFX_LIGHT_POLLUTION`（P0，高亮屏占比峰值 >10%）、`FLASH_RATE_EXCEEDED`（P0，1 秒闪光 >3 次）、`FULLSCREEN_FLASH`（P0，整屏高亮 ≥80% 且 100 ms 内平均相对亮度陡升 ≥0.30）、`HIGH_EXPOSURE`（P1，过曝面积逐帧 p95 >35%）。
 - ROI 只做排除：分母仍是整屏，ROI 外按「不亮」计，加不加 ROI 同一处特效结论一致。
 - 读结果：先看 summary.json 的 `status` 与 `verdicts`，再打开拼图逐张核对。亮天空、白色 UI 造成的命中写进清单「误报，已排除」。
@@ -105,7 +124,7 @@ play → stop → replay → dispose，每步记下面的读数：
 ## 10 面片流体补充取证
 
 1. **防遮丑伪彩**：追加 `?view=sim`（或对应示范的 `nowater` / 纯模拟视图）截取密度、速度、温度、压力与散度；成品图只证明最终合成，伪彩才证明流体确实在算。
-2. **双后端与同式对拍**：运行 `tests/browser/fluid_check.py` 做 WebGPU / WebGL2 对照；`--hook /code/threejs/recipes/<配方>.js --export <导出>` 检查导入期副作用。Git Bash 下前缀 `MSYS_NO_PATHCONV=1`，防止 `/code/...` 被改写成 Windows 路径。
+2. **双后端与同式对拍**：同一段输入在 WebGPU 与 WebGL2 各跑一遍，逐 pass 读回比差值；导入配方模块本身不许有副作用。源码仓的 `fluid_check.py` 是现成例子（不随技能分发），自己的项目照这个做法写一份。
 3. **出口与接力**：导出 `exit_cut_metrics`（尾流离口处不能硬切）与 `handoff_continuity`（命中爆燃从飞行火球世界系接力，读数须落在 0.3–1.5 合理区间，并逐帧看烟团不断裂）。
 4. **同帧增量测闪点面积**：同帧分别开 / 关闪点显示，比较 `peakVfxPx > 24`、`≥243` 与 `peakVfxPx` 增量；禁止用恒零常量充当正午高光测量。对照组必须为 0，实验组须非零且不超过上限。
 5. **遮挡与三档连拍**：同时检查 `?d11=compare` 的 D1 / D11 是否共线遮挡，并核对 `high / med / low` 与 WebGPU / WebGL2 两组 480 帧（共 3×480 帧 PNG）及 `k3_summary.json`，确认无周期跳动、无 NaN、无 `fallbackCount` 静默增长。

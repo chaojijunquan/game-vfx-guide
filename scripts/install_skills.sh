@@ -18,8 +18,11 @@ TARGETS=(
   "${HOME}/.codex/skills"
   "${HOME}/.agents/skills"
   "${HOME}/.gemini/config/skills"
+  "${HOME}/.gemini/skills"
   "${HOME}/.kimi-code/skills"
   "${HOME}/.kimi/skills"
+  "${HOME}/.cursor/skills"
+  "${HOME}/.grok/skills"
 )
 
 SRC_ROOT=""

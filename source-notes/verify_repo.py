@@ -39,6 +39,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_skill_meta  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 TEXT_EXTS = {".ps1", ".sh", ".md", ".py", ".js", ".mjs", ".html", ".css", ".json", ".glsl"}
 LF_ONLY_EXTS = {".sh", ".ps1", ".py"}
@@ -421,6 +424,7 @@ def main() -> int:
 
     check_encoding()
     check_skills()
+    errors.extend(check_skill_meta.run(ROOT))
     check_code_sync()
     check_markdown_links()
     check_images(args.allow_missing_assets)

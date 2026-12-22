@@ -10,7 +10,7 @@
 - 缩放：按 1 m 世界、`scale = 1` 写；粒子系统由基类缩放，网格自己乘 `this.scale`；光源距离 × scale、强度 × scale²；子特效传 `scale: this.spawnScale`。
 - 跟随：子物体按世界坐标摆在组里，默认整组平移；投射物这类覆写 `onFollow(p)`。
 - 混合：火、光加法（`additiveMaterial`）；烟、尘预乘（`premultMaterial`），烟尘不用加法。只有核心细线进 bloom（`addMesh(mesh, emissiveWeight)` 的权重）。
-- 贴图：带 `atlasTexture(…)` 的配方要先 `await loadAtlasSet(目录, { tier })`；贴图不随本技能分发（真源在仓库 `demo/assets/vfx-tex/`，来源登记在 `source-notes/asset-sources.md`）。没有贴图时用程序版：C01 / C02 / M15 / M11。
+- 贴图：带 `atlasTexture(…)` 的配方要先 `await loadAtlasSet(目录, { tier })`；贴图不随本技能分发，怎么取见 [director-design.md](director-design.md) §11。没有贴图时用程序版：C01 / C02 / M15 / M11。
 
 ## 1 配方一览
 

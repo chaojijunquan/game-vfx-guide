@@ -64,7 +64,8 @@ V1–V8 目标分（五分制；AI 代评封顶 4.5、单样本封顶 3.5，任�
 
 ## budget JSON 草稿
 
-字段与 game-vfx-budget 的输入格式一致。红线三个字段没实测前写 null，预算检查会报 `REDLINE_UNTESTED`（P1），提醒去测；不要填猜的数。
+字段与 game-vfx-budget 的输入格式一致。没实测的数一律写 null，预算检查会判 `INCOMPLETE`、退出码 1，提醒去测；写 0 等于声明「实测为零」，会被当成通过。
+常驻、循环特效没有时长，删掉 `duration_ms` 这一行；留着 null 会一直判未测。
 
 ```json
 {
@@ -73,24 +74,25 @@ V1–V8 目标分（五分制；AI 代评封顶 4.5、单样本封顶 3.5，任�
   "effects": [
     {
       "id": "<特效名>",
-      "particles": 0,
-      "emitters": 0,
-      "draw_calls": 0,
-      "post_passes": 0,
-      "texture_kb": 0,
-      "duration_ms": 0,
+      "particles": null,
+      "emitters": null,
+      "draw_calls": null,
+      "overdraw_layers": null,
+      "post_passes": null,
+      "texture_kb": null,
+      "duration_ms": null,
       "flash_times_ms": null,
       "bright_coverage_pct": null,
       "fullscreen_flash": null,
       "has_low_tier_fallback": true
     }
   ],
-  "scene": { "peak_concurrent_effects": 0, "global_particles": 0 },
+  "scene": { "peak_concurrent_effects": null, "global_particles": null, "frame_draw_calls": null, "gpu_frame_ms": null },
   "accessibility": { "reduced_flash": true, "reduced_motion": true }
 }
 ```
 
-## 示例行（实验室 D2 三连刀光，数字取自 p2-notes §11.1、§11.9 与 d2.budget.json）
+## 示例行（实验室 D2 三连刀光，实测值）
 
 S3 · G1 · N5 必做 + N1 必做；PC / H；一刀 = body 0.8 m + inner 0.5 m + gold 0.22 m；起手 0.12 s、挥砍 0.18 s、拖尾 0.216 / 0.240 / 0.252 s；
 `hit` 建议 hitStop 40 / 12 / 85 ms；单刀屏占 1.98 / 2.46 / 4.07%；高亮峰值 2.211%；闪光时刻 167 / 433 / 850 ms；low 档只画 body。

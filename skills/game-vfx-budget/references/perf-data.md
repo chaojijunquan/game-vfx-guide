@@ -49,7 +49,7 @@
 
 ## 2 本仓 D1–D8 实测
 
-数据来自 `demo/engine/demos/d1.budget.json` 至 `d8.budget.json`，由 `python tests/browser/lab_check.py --budget-out`（及各示范的 `--dN-budget-out`）导出：Chrome 无头、WebGPU、960×540、seed 1，2026-12-09 至 2026-12-12。读数说明见 `source-notes/p2-notes.md` §9.3、§11.3、§12.3、§13.3、§14.3、§15.2、§16.3、§17.2。
+数据来自源码仓实验室导出的八份预算 JSON（导出脚本不随技能分发）：Chrome 无头、WebGPU、960×540、seed 1，2026-12-09 至 2026-12-12。读数说明见 `source-notes/p2-notes.md` §9.3、§11.3、§12.3、§13.3、§14.3、§15.2、§16.3、§17.2。
 
 ### 2.1 high 档顶层读数（PC / high）
 
@@ -66,7 +66,7 @@
 
 GPU 帧耗时（`scene.gpu_frame_ms`）0.025–0.471 ms，来自 `resolveTimestampsAsync`，有量化、偏乐观，只说明离 16.7 ms 很远，不能当真实开销。
 
-### 2.2 审计结论（在仓库根跑 `python -B skills/game-vfx-budget/scripts/vfx_budget_check.py --input demo/engine/demos/dN.budget.json`，2026-12-12 复跑）
+### 2.2 审计结论（八份预算 JSON 逐个用 `vfx_budget_check.py --input` 跑，2026-12-12 复跑）
 
 | 示范 | 结论 | 退出码 | 问题 | 最紧的余量 |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ GPU 帧耗时（`scene.gpu_frame_ms`）0.025–0.471 ms，来自 `resolveTimesta
 
 ## 3 本仓 D9–D13 流体实测
 
-数据来自 `demo/engine/demos/d9.budget.json` 至 `d13.budget.json` 的 `_meta.fluid` 与各特效组顶层读数；详细读数与审查记录见 `source-notes/p2-notes.md` §18–§23。RT 三档顺序均为 high / med / low。
+数据来自源码仓实验室导出的五份预算 JSON（D9–D13，不随技能分发）的 `_meta.fluid` 与各特效组顶层读数；详细读数与审查记录见 `source-notes/p2-notes.md` §18–§23。RT 三档顺序均为 high / med / low。
 
 | 示范 | 流体 RT KB（high / med / low） | 贴图 KB | 单步 pass 峰值 | overdraw | 近景高亮峰值 | 闪光峰值 | draw call（特效 / 整帧） | 粒子峰值 |
 |---|---|---|---|---|---|---|---|---|

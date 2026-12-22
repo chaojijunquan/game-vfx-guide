@@ -137,3 +137,32 @@ export function withVfxRng( rng, fn ) {
 5. **交接与反应钩子**：跨面片交接在命中同一步先 `head.release()` 再 `blast.acquire()`，随后 `blast.copyFrom(head, { map: 'world' })`（含面内旋转与速度换基）。`reaction = { tsl, cpu }` 在状态平流后注入泡沫（`foamReaction`）、电离转烟（`ionReaction`）或扬尘（`dustLiftReaction`）；`cpu` 半边放无 three 依赖的 `*-core.js`。
 6. **出口与世界系接力**：开边界配 `exit: { band, rate, noise }` 防硬切；`plume` 开启后只从 `slab.plume.exits()` 生成世界系烟团，颜色用 `smokeShade`（普通混合）。
 7. **纯显示开关**：`?layers=` / `?handoff=0` 只改网格与发射器 `visible`、光强和扭曲开关，严禁停止发射（会改变 `inst.rng` 随机流）。
+
+## 11 接进自己项目前先配好：模块名映射与贴图
+
+**模块名映射**。示例只用裸模块名导入，页面里要有 importmap（版本锁 `three@0.187.0`、`three.quarks@0.18.0`、`quarks.core@0.18.0`，尖括号换成各包在项目里的地址）：
+
+```html
+<script type="importmap">
+{ "imports": {
+  "three": "<three>/build/three.webgpu.js",
+  "three/webgpu": "<three>/build/three.webgpu.js",
+  "three/tsl": "<three>/build/three.tsl.js",
+  "three/addons/": "<three>/examples/jsm/",
+  "three.quarks": "<three.quarks>/dist/three.quarks.esm.js",
+  "three.quarks/webgpu": "<three.quarks>/dist/three.quarks.webgpu.esm.js",
+  "quarks.core": "<quarks.core>/dist/quarks.core.esm.js"
+} }
+</script>
+```
+
+`three` 与 `three/webgpu` 必须指向同一个文件，否则页面里会有两份 three，类型判断全部失效。
+
+**贴图**。11 个配方要贴图：C01b、C02b、C07、C13、M01、M03、M08、M10、M12、M13、T1（其余不用）。贴图不随技能分发（约 1.6 MB），从公开仓只取那一个目录：
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/chaojijunquan/game-vfx-guide out/vfx-src
+git -C out/vfx-src sparse-checkout set demo/assets/vfx-tex
+```
+
+把 `out/vfx-src/demo/assets/vfx-tex/` 拷进项目的静态资源目录，在 `register` 与 `warmup` 之前 `await loadAtlasSet('<那个目录的网址>/', { tier })`。没加载就用这些配方，会报「atlas：贴图还没加载」。取不到贴图时改用程序版：C01、C02、M11、M15。

@@ -1,12 +1,8 @@
 ---
 name: game-vfx-add
 description: >-
-  给 three.js r187（WebGPURenderer + TSL，自动回退 WebGL2）3D 游戏接入特效：先查现成库，再接入，再自写。
-  统一入口 VFXDirector.spawn(id, params)，含对象池、命中事件 hit、按实例派生的 rng_vfx、三档发射乘子、闪光限流与全屏弱提亮守卫；
-  按收益分 5 步接入粒子池、刀光尾迹带、TSL 材质、后处理（选择性 bloom、色差、屏幕冲击波、扭曲）、贴花与瞬时光源，附像素管线和 WebGL 生态对照。
-  写代码用本技能；定方案归 game-vfx-brief，定预算归 game-vfx-budget，取证打分归 game-vfx-eval；
-  顿帧震屏闪白时序归 game-hit-feel-add，2D 像素刀光与招式特效归 game-action-*，回合制战斗特效归 game-turnbased-vfx，
-  UI 动效归 game-ui-add，试玩总评里的特效与光敏项归 game-playtest-eval。
+  给 three.js 3D 游戏写特效代码：粒子、刀光拖尾、TSL 材质、后处理、贴花、面片流体，统一走 VFXDirector.spawn，WebGPU 自动回退 WebGL2。定方案归 game-vfx-brief，2D 像素刀光归 game-action-*。
+  定预算归 game-vfx-budget，取证打分归 game-vfx-eval，顿帧震屏归 game-hit-feel-add，回合制归 game-turnbased-vfx，绘本 Q 版场景与渲染归 painterly-chibi-3d-add，界面动效归 game-ui-add。
 ---
 
 # 3D 游戏特效接入（three.js）
@@ -17,7 +13,7 @@ description: >-
 
 - 先找现成：[references/find-existing-catalog.md](references/find-existing-catalog.md)（仓、协议、three 版本、怎么接）
 - Director 接口、池、随机流、quarks 坑：[references/director-design.md](references/director-design.md)
-- 面片流体核心（`fluid/`）与 7 个流体配方（F01–F07 + C08，D9–D13）：[references/director-design.md](references/director-design.md) §10、[references/recipes-combat.md](references/recipes-combat.md) §7、[references/recipes-body-world.md](references/recipes-body-world.md) §7
+- 面片流体核心（`fluid/`）与 7 个流体配方（F01–F07 + C08，D9–D13）：[references/director-design.md](references/director-design.md) §10、[references/recipes-combat.md](references/recipes-combat.md) §7、[references/recipes-body-world.md](references/recipes-body-world.md) §8
 - 配方：战斗 N1 N2 N3 N7 N12 [references/recipes-combat.md](references/recipes-combat.md)；身体与世界 N4 N6 N8 N9 N11 N13 N14 N15 [references/recipes-body-world.md](references/recipes-body-world.md)；刀光与残影 N5 N10 [references/trails-and-slash.md](references/trails-and-slash.md)
 - 后处理与三种接法：[references/post-pipeline.md](references/post-pipeline.md)；像素风 S1 与 S9：[references/pixel-pipeline.md](references/pixel-pipeline.md)
 - 还在用 WebGLRenderer：[references/webgl-ecosystem.md](references/webgl-ecosystem.md)
@@ -27,9 +23,9 @@ description: >-
 
 1. **先找现成**：按任务卡的 N 查目录，每个特效定「直接接入 / 借代码改写 / 只借思路 / 自写」。
    完成标准：每个特效写明来源仓、协议、three 版本兼容结论；无协议仓零代码。
-2. **搭 VFXDirector**：拷 `examples/threejs/` 进项目，importmap 映射 7 个裸模块名；`new VFXDirector` → `register` → `usePipeline`（接法 c）→ `await warmup(render)` → `reset(seed)` → 每帧 `tick(dt)` + `beforeRender()` + 渲染 → `on('hit')`。
+2. **搭 VFXDirector**：拷 `examples/threejs/` 进项目；裸模块名映射与贴图照 [references/director-design.md](references/director-design.md) §11 先配好；`new VFXDirector` → `register` → `usePipeline`（接法 c）→ `await warmup(render)` → `reset(seed)` → 每帧 `tick(dt)` + `beforeRender()` + 渲染 → `on('hit')`。
    完成标准：warmup 后首次 spawn 最长帧 ≤ 1 帧量级（实测 17 ms）；同 seed 同 dt 序列跑两次，`stats()` 与画面哈希一致；console 0 条 error。
-3. **按收益 5 步接入**，每步做完跑一次自检：
+3. **按收益 6 步接入**，每步做完跑一次自检：
    ① 粒子池：K01 `rateSystem / burstSystem` 经 `addSystem` 挂上，定义里给 `budget.maxParticles`；`stats().overflow` 可读。
    ② 刀光与尾迹：刀光用 `BladeRibbon` + `swingSampler`，尾迹用 `trailSystem`；只在攻击窗口采样，传 `dt.sparks`。
    ③ TSL 材质：M01 溶解（写 `maskNode`，阴影同步镂空）、M03 护盾、M10 冰冻、M06 / M17 描边与轮廓光。

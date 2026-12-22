@@ -1,7 +1,7 @@
 # 三档预算表与预算 JSON 填法
 
 本文的数字与 `scripts/vfx_budget_check.py` 的 `DEFAULT_LIMITS`、`RED_LINES` 逐值一致。脚本改了，以脚本为准。
-出处缩写：TA = 仓库 `.claude/agents/art/technical-artist.md` 第 48–55 行的平台默认表；「自定」= 脚本作者定的起步值，待校准。
+出处缩写：TA = 技术美术平台默认表（draw call 150 / 2000，粒子 200 / 1000，overdraw 3 / 5，low 档数量减半）；「自定」= 脚本作者定的起步值，待校准。
 
 ## 1 三档 × 平台上限
 
@@ -37,9 +37,11 @@
 
 - 性能类超标给基础级；超过 `max(上限 × 1.5, 上限 + 1)` 升一级（`ESCALATE_RATIO = 1.5`）。上限为 0 时超 1 个不升。
 - 基础 P1：粒子、全局粒子、overdraw、单特效与整帧 draw call、后处理 pass、GPU 帧耗时。
-- 基础 P2：贴图（升级后 P1）、发射器、同屏特效数、缺减动开关、缺数值字段。
+- 基础 P2：贴图（升级后 P1）、发射器、同屏特效数、缺减动开关、只缺 `duration_ms`（`FIELD_MISSING`，它没有上限）。
+- 缺其他必填数值字段，或 `scene` 缺失、为空：P1 `FIELD_UNTESTED`，算未测。`effects` 不是非空列表：读取失败，退出 2。
+- `scene.frame_draw_calls`、`scene.bright_coverage_pct` 是可选项：缺了不报、也不查，PASS 不代表这两项达标。
 - `NO_LOW_TIER_FALLBACK`：P1。
-- 结论：有 P0 → FAIL；无 P0 但有 `REDLINE_UNTESTED` 或 `FIELD_INVALID` → INCOMPLETE；其余 → PASS。PASS 可以带 P1，要逐条处理。
+- 结论：有 P0 → FAIL；无 P0 但有未测项（`REDLINE_UNTESTED`、`FIELD_INVALID`、`FIELD_UNTESTED`）→ INCOMPLETE，退出 1；其余 → PASS。PASS 可以带 P1，要逐条处理。
 
 ## 4 设计书校准建议的落地状态
 
@@ -47,7 +49,7 @@
 
 | 建议 | 脚本现状 | 怎么办 |
 |---|---|---|
-| 全局粒子放宽到 PC 10000 / 7500 / 5000 | 未改，仍是 4000 / 3000 / 1500 | 只有引擎侧 `DIRECTOR_DEFAULTS.globalParticles` 用了放宽值（`code/threejs/director.js`）。审计仍按脚本值判 |
+| 全局粒子放宽到 PC 10000 / 7500 / 5000 | 未改，仍是 4000 / 3000 / 1500 | 只有引擎侧 `DIRECTOR_DEFAULTS.globalParticles` 用了放宽值（game-vfx-add 的 `examples/threejs/director.js`）。审计仍按脚本值判 |
 | 后处理 pass 场景级去重 | 未改，逐特效相加 | 共用的 pass 只记在一个特效上，见第 6 节 |
 | 实例级上限 `active_instances` | 无此字段 | Director 的 `maxActive`：PC 128、移动 32 |
 | GPU 帧耗时改「最慢 0.25 s 窗口平均」 | 未改，填多少判多少 | 填法建议按 0.25 s 窗口取，避免编译尖峰误判；在 `_meta` 写明口径 |
@@ -71,7 +73,7 @@ G1 至 G4 指仓库 `source-notes/research/digests/` 下的四份拆解笔记。
 ## 6 后处理 pass 计数口径
 
 - 脚本把各特效的 `post_passes` 相加，和上限比。pass 是整帧共享的，两个特效都用 bloom 只该算 1 次：只记在一个特效上，其余写 0。
-- 本仓实验室的做法：一个示范里只有声明了后处理的那个特效组带数，值 = 管线 pass 数 + 色差 + 暗角 + 屏幕冲击波各 1（`demo/engine/lab.js` 第 462 行）。这比下面的计数规则严一点（暗角、冲击波按规则是 0），宁严勿宽。
+- 本仓实验室的做法：一个示范里只有声明了后处理的那个特效组带数，值 = 管线 pass 数 + 色差 + 暗角 + 屏幕冲击波各 1。这比下面的计数规则严一点（暗角、冲击波按规则是 0），宁严勿宽。
 - 计数规则（G4 §3.3）：bloom 按 1 项（内部 12 次全屏绘制不拆）；描边 OutlineNode 2；afterImage 1；motionBlur 1；godrays 1；Kuwahara 1；像素化、复古降采样 0（替代场景 pass）；并进输出 shader 的冲击波、受击脉冲、暗角 0。
 - RTT 另计：色差、RGB 偏移、afterImage、Sobel、径向模糊等 display 节点，输入不是 `pass().getTextureNode()` 时各 +1（`convertToTexture`）。
 - 移动 low 的上限是 0：low 档关 bloom 和扰动，高亮改用加色粒子或物体级发光。
@@ -101,7 +103,7 @@ G1 至 G4 指仓库 `source-notes/research/digests/` 下的四份拆解笔记。
 | `scene.frame_draw_calls` | `renderer.info.render.drawCalls` 峰值 | 在动画循环里每帧读一次 |
 | `scene.gpu_frame_ms` | `renderer.resolveTimestampsAsync('render')` | 浏览器时间戳有量化，偏乐观，只看量级 |
 
-本仓实验室把上面的组装写成了 `__lab.budgetJson()`（`demo/engine/budget.js`），导出命令是 `python tests/browser/lab_check.py --budget-out <路径>`。
+自己的项目照上表逐字段取数。源码仓的实验室把这一步写成了 `__lab.budgetJson()`（`demo/engine/budget.js`，不随技能分发），可以照着写。
 
 
 ## 9 面片流体 `_meta.fluid` 填法

@@ -1,12 +1,8 @@
 ---
 name: game-vfx-brief
 description: >-
-  把「特效太花 / 不够炫 / 糊屏 / 没质感 / 看不懂敌人出招」这类模糊要求，按风格 S1–S9 × 游戏类型 G1–G9 × 需要 N1–N15
-  三维坐标翻译成 three.js 3D 特效任务卡：时间结构（预兆→起手→主体→冲击→余韵→消散）、分层、元素色语义、读图与红线、预算档。
-  定方案用本技能；写代码归 game-vfx-add，定预算与审计归 game-vfx-budget，录屏取证打分归 game-vfx-eval；
-  顿帧震屏闪白时序归 game-hit-feel-add（还在定方案、要先出打击感任务卡时用 game-hit-feel-brief），
-  2D 像素刀光与流派招式归 game-action-*，回合制战斗特效归 game-turnbased-vfx，UI 焦点框与动效归 game-ui-add，
-  试玩总评里的特效与光敏项归 game-playtest-eval。
+  three.js 3D 特效方案：把「特效太花」「不够炫」「糊屏」「没质感」「看不懂敌人出招」翻成任务卡（时间结构、分层、元素色、读图红线、预算档）。写代码归 game-vfx-add，2D 像素招式归 game-action-*。
+  定预算归 game-vfx-budget，取证打分归 game-vfx-eval，顿帧震屏归 game-hit-feel-brief，回合制归 game-turnbased-vfx，绘本 Q 版画风归 painterly-chibi-3d-brief，界面动效归 game-ui-add。
 ---
 
 # 3D 游戏特效需求翻译

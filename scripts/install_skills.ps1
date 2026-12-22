@@ -11,8 +11,11 @@ param(
     (Join-Path $HOME '.codex\skills'),
     (Join-Path $HOME '.agents\skills'),
     (Join-Path $HOME '.gemini\config\skills'),
+    (Join-Path $HOME '.gemini\skills'),
     (Join-Path $HOME '.kimi-code\skills'),
-    (Join-Path $HOME '.kimi\skills')
+    (Join-Path $HOME '.kimi\skills'),
+    (Join-Path $HOME '.cursor\skills'),
+    (Join-Path $HOME '.grok\skills')
   ),
   [string]$Repo = $(if ($env:SKILL_REPO) { $env:SKILL_REPO } else { 'chaojijunquan/game-vfx-guide' }),
   [string]$Ref = $(if ($env:SKILL_REF) { $env:SKILL_REF } else { 'main' })

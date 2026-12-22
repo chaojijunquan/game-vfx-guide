@@ -20,7 +20,7 @@
 
 一份给独立游戏开发者与 AI 编程助手的 **three.js 3D 游戏特效工程手册**。主线用 `WebGPURenderer` + TSL（three.js r187），浏览器不支持 WebGPU 时自动退回 WebGL2；2D 像素精灵特效放第二版。
 
-- **四个技能按工作阶段分**：brief 把「太花 / 不够炫 / 糊屏 / 看不懂出招」翻成任务卡 → add 用 `VFXDirector.spawn(id, params)` 分 5 步接入 → budget 定三档预算、静态审计、运行时降档 → eval 先取证再按 V1–V8 打分。
+- **四个技能按工作阶段分**：brief 把「太花 / 不够炫 / 糊屏 / 看不懂出招」翻成任务卡 → add 用 `VFXDirector.spawn(id, params)` 分 6 步接入 → budget 定三档预算、静态审计、运行时降档 → eval 先取证再按 V1–V8 打分。
 - **v1.1 十三个示范特效（D1–D13）都能在实验室里切三档、开减闪减动、看实时读数**：高亮屏占比、每秒闪光、全屏闪警报、draw call、在场粒子、overdraw 层数，并导出审计脚本能直接读的预算 JSON。新增**面片二维欧拉流体引擎**（`code/threejs/fluid/`）与 D9–D13 五个流体示范（火盆环穿火、俯视溪流、流体火球 vs 图集对照、分形天雷余辉、风刃与赛璐璐尘卷），全部通过非作者异构 G6 §2.2 复审（均分 ≥ 4.0、K1–K5 零触发）。
 - **三条光敏红线不放宽**：高亮屏占比 ≤10%（推荐 <8%）、每秒闪光 ≤3 次、禁止全屏闪白（整屏弱提亮只在 Δ<0.10、≤3 次 / 秒、减闪关闭时允许）。
 - **两个零依赖脚本**：[`vfx_budget_check.py`](skills/game-vfx-budget/scripts/vfx_budget_check.py) 审计预算 JSON，[`vfx_probe.py`](skills/game-vfx-eval/scripts/vfx_probe.py) 从录屏查高亮、WCAG 闪光、全屏闪白和过曝；两者都带 `--self-test`。
@@ -121,11 +121,26 @@ python -m http.server 8000
 | 顺序 | 技能 | 职责 | 自带 |
 |---:|---|---|---|
 | 1 | [`game-vfx-brief`](skills/game-vfx-brief/SKILL.md) | 按风格 S1–S9 × 类型 G1–G9 × 需要 N1–N15 定坐标，把形容词翻成时长、分层、元素色、红线自检和预算档 | 6 份参考 + [任务卡模板](skills/game-vfx-brief/templates/vfx-task-card.md) |
-| 2 | [`game-vfx-add`](skills/game-vfx-add/SKILL.md) | 先找现成库，再接 `VFXDirector`（对象池、`hit` 事件、`rng_vfx`、三档、闪光限流），按收益分 5 步接入 | 8 份参考 + [`examples/threejs/`](skills/game-vfx-add/examples/threejs/)（与 [`code/threejs/`](code/threejs/) 逐字节一致） |
+| 2 | [`game-vfx-add`](skills/game-vfx-add/SKILL.md) | 先找现成库，再接 `VFXDirector`（对象池、`hit` 事件、`rng_vfx`、三档、闪光限流），按收益分 6 步接入 | 8 份参考 + [`examples/threejs/`](skills/game-vfx-add/examples/threejs/)（与 [`code/threejs/`](code/threejs/) 逐字节一致） |
 | 3 | [`game-vfx-budget`](skills/game-vfx-budget/SKILL.md) | low / med / high × 移动 / PC 预算、静态审计、10 级降档阶梯、运行时调速器 | 4 份参考 + `vfx_budget_check.py` |
 | 4 | [`game-vfx-eval`](skills/game-vfx-eval/SKILL.md) | 录屏与运行时取证，V1–V8 五分制（AI 代评封顶 4.5、单样本封顶 3.5），P0 / P1 / P2 清单 | 4 份参考 + `vfx_probe.py` |
 
-不归本仓的交给姊妹技能：顿帧震屏闪白时序 → `game-hit-feel-add`（还在定方案时先用 `game-hit-feel-brief` 出打击感任务卡）；2D 像素刀光与流派招式 → `game-action-*`；回合制战斗特效（血迹、画面层级、群战顿帧预算）→ `game-turnbased-vfx`；UI 焦点框与动效 → `game-ui-add`；试玩总评里的特效与光敏项 → `game-playtest-eval`。
+### 姊妹仓分工
+
+<!-- BEGIN:sibling-repos -->
+| 仓库 | 技能 | 只管这一段 |
+|---|---|---|
+| [`game-design-guide`](https://github.com/chaojijunquan/game-design-guide) | `game-design-brief` / `-loop` / `-balance` / `-review` | 好不好玩：立项、核心循环、数值与难度曲线、玩法评审 |
+| [`game-dev-guide`](https://github.com/chaojijunquan/game-dev-guide) | `game-dev-principles`、`game-dev-process`、`game-action-*`、`game-turnbased-vfx` 等 17 个 | 各玩法系统怎么落地、2D 像素动作流派、发版与回归 |
+| [`game-hit-feel-guide`](https://github.com/chaojijunquan/game-hit-feel-guide) | `game-hit-feel-brief` / `-add` / `-eval` | 一次命中的反馈：顿帧、震屏、闪白、音效、输入缓冲 |
+| [`game-vfx-guide`](https://github.com/chaojijunquan/game-vfx-guide) | `game-vfx-brief` / `-add` / `-budget` / `-eval` | three.js 3D 特效 |
+| [`game-ui-guide`](https://github.com/chaojijunquan/game-ui-guide) | `game-ui-brief` / `-layout` / `-add` / `-eval` | 界面与 HUD |
+| `game-aesthetics-guide`（暂未公开） | `game-aesthetics-brief` / `-eval` / `-compare` / `-fix` / `-verdict` | 好不好看：截图诊断、比高下、改法 |
+| [`game-painterly-chibi-3d-guide`](https://github.com/chaojijunquan/game-painterly-chibi-3d-guide) | `painterly-chibi-3d-brief` / `-add` / `-eval` | 只管 3D 绘本 Q 版一种画风 |
+| [`game-playtest-guide`](https://github.com/chaojijunquan/game-playtest-guide) | `game-playtest-brief` / `-run` / `-eval` / `-gate` | 整局试玩、打分、平台放行 |
+<!-- END:sibling-repos -->
+
+最常见的转交：顿帧震屏闪白时序 → `game-hit-feel-add`（还在定方案时先用 `game-hit-feel-brief` 出打击感任务卡）；2D 像素刀光与流派招式 → `game-action-*`；回合制战斗特效（血迹、画面层级、群战顿帧预算）→ `game-turnbased-vfx`；UI 焦点框与动效 → `game-ui-add`；试玩总评里的特效与光敏项 → `game-playtest-eval`。
 
 ```bash
 python skills/game-vfx-budget/scripts/vfx_budget_check.py --self-test
@@ -158,7 +173,7 @@ irm https://raw.githubusercontent.com/chaojijunquan/game-vfx-guide/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/chaojijunquan/game-vfx-guide/main/scripts/install_skills.sh | bash
 ```
 
-脚本把 4 个技能复制到 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`、`~/.gemini/config/skills`、`~/.kimi-code/skills`、`~/.kimi/skills`；在克隆下来的仓库里运行时直接用本地的 `skills/`（本地模式）。环境变量 `SKILL_REPO`、`SKILL_REF` 可以换仓库和分支。
+脚本把 4 个技能复制到 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`、`~/.gemini/config/skills`、`~/.gemini/skills`、`~/.kimi-code/skills`、`~/.kimi/skills`、`~/.cursor/skills`、`~/.grok/skills`；在克隆下来的仓库里运行时直接用本地的 `skills/`（本地模式）。环境变量 `SKILL_REPO`、`SKILL_REF` 可以换仓库和分支。
 
 ## 目录
 
